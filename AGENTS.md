@@ -1,0 +1,63 @@
+# Working on Aurral Classical
+
+Guidance for anyone changing this plugin, with or without an AI assistant. The
+README says what the plugin does; this file says how the code is laid out and the
+rules a change must keep.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `manifest.json` | The plugin's manifest for Aurral's plugin API (`api: 1`): settings, menu actions, events, schedule, download source |
+| `src/index.js` | Entry point: the functions Aurral calls (`test`, `actions`, `events`, `scheduled`, `downloadSource`) |
+| `src/resolver.js` | MusicBrainz lookups and the "is this classical?" check; builds the artist credit |
+| `src/tagger.js` | Background and menu tagging, the queue, originals kept for Remove, file locks |
+| `src/tag-requests.js` | Plans what a menu action writes, then writes it |
+| `src/tags.js` | Reading and writing tags (node-taglib-sharp) |
+| `src/source.js` | The slskd download source: search ladder, folder matching, downloads, fallback |
+| `src/slskd-ranking.js` | Search steps and folder scoring |
+| `src/slskd.js`, `src/mb.js`, `src/aurral.js` | Clients for slskd, MusicBrainz and Aurral's API |
+| `index.js` | **Built** from `src/` with dependencies bundled; Aurral loads this file |
+| `test/` | `node:test` suites with fake MusicBrainz, slskd and Aurral (`test/helpers.js`) |
+| `scripts/mcp.mjs`, `src/dev.js` | Optional: install a `classical-dev` build through Aurral's plugin developer tools |
+
+The plugin API reference is Aurral's `backend/services/plugins/plugin-api.md`.
+
+## Commands
+
+```bash
+npm ci          # install
+npm test        # all tests; no network, everything is faked
+npm run build   # rebuild index.js; commit it with the source
+```
+
+CI runs the tests on Node 22 and 24 and fails if `index.js` doesn't match `src/`.
+
+## Rules
+
+- **Aurral installs no packages.** Everything is bundled into `index.js` by `build.mjs`. Rebuild and commit it after any change in `src/`.
+- **Only classical music.** Tagging and the download source act only on recordings the resolver accepts as classical. When in doubt, change nothing and return nothing.
+- **Never search by composer alone.** Every search names who plays, and a folder that names none of the performers is rejected. Folders must line up with the album (`LENGTH_TOLERANCE_MS`, one outlier per `OUTLIER_MS`).
+- **Files are safe.** Write only the tags in `TAG_FIELDS` and the identifying tags on downloads; never re-encode; edit a copy and rename it into place. Never write to read-only folders. Keep each file's original values before the first change, so Remove can restore them.
+- **Respect the services.** musicbrainz.org allows 1 request a second (`src/mb.js` throttles and caches; keep its User-Agent). Keep Soulseek searches few: cache them and cap them per track.
+- **Stay inside Aurral's limits.** A search call has 1 minute, an action 2 (30 in the background), a scheduled run 10, and Aurral stops the plugin's process 5 idle minutes after its last call. A call that runs over gets the whole process stopped, so search, status and discard calls give their MusicBrainz and slskd clients a deadline (`mb.deadline`, `new Slskd(..., { deadline })`) that every request, retry and wait keeps to.
+- **Keep the plugin's own data in its data folder** (`ctx.dataFolder`). Never write to Aurral's database.
+- **Tests come with changes.** Add or update a test for each behavior change; the fakes in `test/helpers.js` stand in for every network call.
+- **Keep the README in step** with settings and behavior, briefly.
+- **No personal data in the repo**: no real server addresses, paths, usernames, emails or keys in code, tests, docs or commit messages. Use placeholders like `http://slskd:5030`.
+
+## Issues and pull requests
+
+Bug reports and feature requests use the forms in `.github/ISSUE_TEMPLATE/`; pull
+requests use `.github/pull_request_template.md`. Security reports go through
+`SECURITY.md`.
+
+## Releasing
+
+1. Bump the version in `manifest.json`, `src/version.js`, `package.json`, and
+   `package-lock.json`. Update the lockfile with `npm install --package-lock-only`
+   after editing `package.json`, then run `npm run build`.
+2. In `CHANGELOG.md`, give the version's section its date (`## 2.0.0 (2026-12-01)`); that section becomes the release notes.
+3. Push to `main`. The release workflow tests, builds, tags `v<version>` and publishes `aurral-classical.zip`, which Aurral installs and updates from.
+
+A push to `main` that doesn't change `manifest.json` publishes nothing.

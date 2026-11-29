@@ -1,0 +1,60 @@
+# Changelog
+
+## 2.0.0 (2026-11-29)
+
+The first public release. Aurral Classical does two things: classical tagging and an
+slskd download source.
+
+### Tagging
+
+- Classical tracks get an artist like `Composer — Soloist — Ensemble — Conductor` in
+  the order you set, plus `COMPOSER`, `WORK` and `MUSICBRAINZ_WORKID`, from
+  MusicBrainz. Only music the plugin is confident is classical is tagged.
+- `ALBUMARTIST` is the artist Aurral files the album under, in English. Files credited
+  to several album artists get the release group's first credited artist and its ID
+  alone, so they no longer show up as a combined artist.
+- **Tag as classical** writes straight away; **Remove classical tags** restores the
+  original tags, album artist IDs included. It writes only the tags the plugin saved:
+  a file it never tagged, or one a Remove already put back, is left exactly as it is.
+- Automatic tagging (off by default) tags new downloads and works through the Library
+  about 14 minutes in every 15. Changing Name order or Separator re-tags files in the
+  new format; a mistyped Name order pauses tagging (Test says why) without stopping
+  downloads.
+
+### slskd download source
+
+- Searches always name who plays and stop early once answers stop coming.
+- Folders match within 3 seconds per track (Aurral's own limit), with one outlier
+  track allowed on albums of 4+ tracks, and folders holding another edition of the
+  album are mapped by recording.
+- When a download fails, stalls for 15 minutes or its user is offline, the next
+  qualifying folder is tried before giving up (a cancel of the old folder that slskd
+  won't confirm is kept and retried on its own); cancelling in Aurral cancels in slskd.
+- Albums whose tracks have no Work on MusicBrainz are searched from the release's
+  credit.
+- Searches are cached and capped to avoid Soulseek's limits, and each search's
+  outcome, including why folders didn't match, is logged in the data folder.
+- A finished file is used only from the folder slskd saves that download in, with the
+  size slskd reported and new since the download started, only once that download's
+  own transfer was seen finished (never another request for the same file), and never
+  when several files could be it, so a same-name file from another recording or
+  another user isn't imported or stamped with the requested recording.
+- Two requests for the same folder at once share one slskd download, a track and its
+  one-track album included; moving to the next folder, progress and cancelling go
+  through that one download. A cancel slskd can't confirm is retried until it can,
+  stops only that download's own transfers (never one another download still needs,
+  such as an album sharing a cancelled track's file), is kept until every file's own
+  transfer is stopped, and holds back a new request for the same files until it's
+  confirmed.
+- A download carries on while slskd restarts: it fails only if slskd can't be
+  reached for 10 minutes, and a move to the next folder waits for slskd too.
+- Every MusicBrainz and slskd request, retry and wait keeps to Aurral's one-minute
+  search limit, so a slow service no longer gets the plugin's process stopped.
+- The 1 GB free-space reserve in Aurral's data folder covers every copy, including
+  files copied after a failed hard link, and the copy tagging makes.
+
+### Removed since 1.2
+
+- Album headings (the By work view), the classical catalogue and editor, and
+  catalogue scans.
+- **Write planned tags**: Tag as classical and Remove classical tags now write at once.

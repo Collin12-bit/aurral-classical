@@ -1,0 +1,63 @@
+name: Bug report
+description: Something the plugin did wrong, or didn't do.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Before posting, **remove anything private**: server addresses, folder paths, usernames and API keys.
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: Settings > Plugins > Aurral Classical.
+      placeholder: "2.0.0"
+    validations:
+      required: true
+  - type: input
+    id: aurral-version
+    attributes:
+      label: Aurral version
+      description: Shown in Aurral's settings, or the image tag you run (e.g. latest, nightly, 3.1.0).
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: What went wrong
+      options:
+        - Tagging (wrong or missing tags)
+        - Tag as classical / Remove classical tags
+        - Automatic tagging
+        - slskd download source (search or download)
+        - Settings or the Test button
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: input
+    id: release
+    attributes:
+      label: Album or recording
+      description: The MusicBrainz link of the release or recording involved, if any.
+      placeholder: https://musicbrainz.org/release/...
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Messages and logs
+      description: |
+        The message Aurral showed, lines from Aurral's log mentioning the plugin, and for download problems the matching entry from `slskd-searches.json` in the plugin's data folder.
+        Before posting, remove Soulseek usernames, remote file and folder paths, private search text, server addresses, and API keys.
+      render: text

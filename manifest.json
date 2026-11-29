@@ -1,0 +1,90 @@
+{
+  "id": "aurral-classical",
+  "name": "Aurral Classical",
+  "version": "2.0.0",
+  "api": 1,
+  "description": "Tags classical music as Composer — Soloist — Ensemble — Conductor from MusicBrainz and downloads classical albums from slskd.",
+  "repository": "https://github.com/Collinlong1/aurral-classical",
+  "uses": [
+    "musicbrainz.org, or your mirror",
+    "Your slskd",
+    "Tags of classical files in your Library",
+    "Aurral's API, to refresh the Library after tagging"
+  ],
+  "settings": [
+    {
+      "key": "enableFileWrites",
+      "label": "Tag new downloads automatically",
+      "type": "boolean",
+      "help": "Off by default. When on, new downloads and the 15-minute Library pass write classical tags. The menu items write when chosen, whatever this says."
+    },
+    {
+      "key": "mbMirror",
+      "label": "MusicBrainz mirror",
+      "type": "text",
+      "help": "Optional, like http://musicbrainz.lan:5000. A mirror isn't limited to 1 request a second."
+    },
+    {
+      "key": "slskdUrl",
+      "label": "slskd URL",
+      "type": "text",
+      "help": "Like http://slskd:5030. Needed for the download source."
+    },
+    {
+      "key": "slskdApiKey",
+      "label": "slskd API key",
+      "type": "password"
+    },
+    {
+      "key": "slskdDownloadFolder",
+      "label": "slskd download folder",
+      "type": "text",
+      "help": "slskd's downloads folder, as Aurral sees it. Finished files are copied from here."
+    },
+    {
+      "key": "nameOrder",
+      "label": "Name order",
+      "type": "text",
+      "help": "Roles in the artist tag, in order; roles you leave out aren't included. Default: composers, arrangers, soloists, ensembles, conductors"
+    },
+    {
+      "key": "separator",
+      "label": "Separator",
+      "type": "text",
+      "help": "Goes between the names in the artist tag. Default: —"
+    }
+  ],
+  "test": true,
+  "actions": [
+    {
+      "id": "tag-album",
+      "label": "Tag as classical",
+      "target": "album",
+      "admin": true,
+      "background": true
+    },
+    {
+      "id": "untag-album",
+      "label": "Remove classical tags",
+      "target": "album",
+      "admin": true,
+      "background": true
+    },
+    {
+      "id": "tag-artist",
+      "label": "Tag as classical",
+      "target": "artist",
+      "admin": true,
+      "background": true
+    }
+  ],
+  "events": [
+    "download.finished"
+  ],
+  "downloadSource": {
+    "albums": true
+  },
+  "importList": null,
+  "schedule": "15m",
+  "apiAccess": true
+}

@@ -1,0 +1,30 @@
+{
+  "name": "aurral-classical-plugin",
+  "version": "2.0.0",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:dev": "node build.mjs --dev",
+    "test": "node --test test/*.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Collinlong1/aurral-classical.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Collinlong1/aurral-classical/issues"
+  },
+  "homepage": "https://github.com/Collinlong1/aurral-classical#readme",
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  },
+  "dependencies": {
+    "node-taglib-sharp": "^6.0.3"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "description": "Aurral plugin: classical tagging and an slskd source",
+  "license": "MIT"
+}

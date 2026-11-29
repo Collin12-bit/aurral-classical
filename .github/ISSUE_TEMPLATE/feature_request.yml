@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest a change or something new.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: The problem or use case, not just the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How you'd like it to work
+  - type: textarea
+    id: examples
+    attributes:
+      label: Examples
+      description: Albums or recordings (MusicBrainz links) where this matters.
