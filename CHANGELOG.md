@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Tagging
+
+- A FLAC file that also has an `ALBUM ARTIST` field gets the album artist there too.
+  A file with the right `ALBUMARTIST` but another name in `ALBUM ARTIST` was left
+  alone, so Aurral could file the album under a performer. Files tagged before are
+  checked again by the next Library pass, and **Remove classical tags** restores each
+  field's own value.
+- Writing the album artist no longer changes a FLAC file's `ENSEMBLE`.
+
 ## 2.0.0 (2026-11-29)
 
 The first public release. Aurral Classical does two things: classical tagging and an

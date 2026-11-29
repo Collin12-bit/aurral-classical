@@ -42,7 +42,7 @@ composer, and writes:
 | `ARTIST` | Composer — Arranger — Soloist — Ensemble — Conductor |
 | `COMPOSER` | The composers |
 | `WORK`, `MUSICBRAINZ_WORKID` | The Work performed (usually a movement) |
-| `ALBUMARTIST` | The album artist Aurral files the album under, in English (Pyotr Tchaikovsky, not Пётр Ильич Чайковский) |
+| `ALBUMARTIST` | The album artist Aurral files the album under, in English (Pyotr Tchaikovsky, not Пётр Ильич Чайковский). A FLAC file's `ALBUM ARTIST`, if it has one, gets the same name |
 | `MUSICBRAINZ_ALBUMARTISTID` | That artist's ID alone, when the file listed several |
 
 Files credited to several album artists ("Beethoven; Berliner Philharmoniker, Karajan")

@@ -21,17 +21,29 @@ const originalsFile = (ctx) => path.join(ctx.dataFolder, "originals.json");
 // Recordings whose classical tags an admin removed: never tagged again
 // unless an admin tags them as classical.
 const excludedFile = (ctx) => path.join(ctx.dataFolder, "excluded.json");
-export const TAG_FIELDS = ["artist", "albumArtist", "albumArtistIds", "composer", "work", "workId"];
+export const TAG_FIELDS = ["artist", "albumArtist", "albumArtistSpaced", "albumArtistIds", "composer", "work", "workId"];
 // Raised when the plugin writes more than before, so files it already
 // tagged are tagged once more by the schedule (2: the album artist; 3: one
-// album artist for albums credited to several).
-const TAGGING_VERSION = 3;
+// album artist for albums credited to several; 4: a FLAC file's ALBUM ARTIST
+// as well as its ALBUMARTIST).
+const TAGGING_VERSION = 4;
 // The artist tag's format: the Name order and Separator settings. A file
 // tagged in another format is tagged again by the Library pass.
 const formatOf = (resolver) => JSON.stringify([resolver.order, resolver.separator]);
 const DEFAULT_FORMAT = JSON.stringify([parseOrder(""), parseSeparator("")]);
 const outdated = (record, format = DEFAULT_FORMAT) =>
   record && (record.status === "tagged" || record.status === "unchanged") && ((record.v ?? 1) < TAGGING_VERSION || (record.fmt ?? DEFAULT_FORMAT) !== format);
+const sameValues = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// The ALBUM ARTIST a file had before the plugin, for originals an older
+// version kept without it. Those versions wrote ALBUM ARTIST along with
+// ALBUMARTIST when a file had both: if the two now agree on a name other than
+// the kept album artist, the plugin wrote it, and the file's own was the kept
+// album artist (read then from either field). Otherwise it is the file's own.
+function olderAlbumArtistSpaced(real, original) {
+  const now = readValues(real, ["albumArtist", "albumArtistSpaced"]);
+  const written = now.albumArtistSpaced.length && sameValues(now.albumArtistSpaced, now.albumArtist) && "albumArtist" in original && !sameValues(original.albumArtist, now.albumArtist);
+  return written ? original.albumArtist : now.albumArtistSpaced;
+}
 const lockDir = (ctx) => path.join(ctx.dataFolder, "tagging.lock");
 // Left by an admin action waiting for the lock: background work stops at the
 // next file and picks up later.
@@ -267,7 +279,11 @@ class Session {
       if (fields.workId) Object.assign(values, { work: [fields.work], workId: [fields.workId] });
       // The album artist Aurral would file the album under, in English.
       const albumArtist = await this.albumArtist(tags);
-      if (albumArtist?.name) values.albumArtist = [albumArtist.name];
+      if (albumArtist?.name) {
+        values.albumArtist = [albumArtist.name];
+        // A FLAC file's ALBUM ARTIST, when it has one, gets the same name.
+        if (readValues(real, ["albumArtistSpaced"]).albumArtistSpaced.length) values.albumArtistSpaced = [albumArtist.name];
+      }
       if (albumArtist?.id) values.albumArtistIds = [albumArtist.id];
     }
     if (plan) {
@@ -285,7 +301,8 @@ class Session {
         // still the file's own, so keep them now.
         const missing = TAG_FIELDS.filter((field) => !(field in this.originals[real]));
         if (missing.length) {
-          Object.assign(this.originals[real], readValues(real, missing));
+          const spaced = missing.includes("albumArtistSpaced") && olderAlbumArtistSpaced(real, this.originals[real]);
+          Object.assign(this.originals[real], readValues(real, missing), spaced && { albumArtistSpaced: spaced });
           this.dirty++;
           await writeJson(originalsFile(ctx), this.originals);
         }
@@ -341,7 +358,10 @@ class Session {
     if (!values) {
       if (mode === "clear") values = { composer: [], work: [], workId: [] };
       // Only what was kept: a field an older version never kept is left as it is.
-      else values = Object.fromEntries(TAG_FIELDS.filter((field) => field in original).map((field) => [field, original[field]]));
+      else {
+        const kept = "albumArtistSpaced" in original ? original : { ...original, albumArtistSpaced: olderAlbumArtistSpaced(real, original) };
+        values = Object.fromEntries(TAG_FIELDS.filter((field) => field in kept).map((field) => [field, kept[field]]));
+      }
     }
     if (plan) {
       plan.push({ file: real, status: "planned", recording: tags.recordingMbid, restore: Boolean(original), values, current: readValues(real, Object.keys(values)) });

@@ -121,9 +121,29 @@ const WRITERS = {
     read: (file) => texts(file.tag.performers),
     write: (file, values) => (file.tag.performers = values),
   },
+  // A FLAC file's ALBUMARTIST alone. Some taggers also write ALBUM ARTIST
+  // (albumArtistSpaced), and a file can disagree with itself: taglib reads
+  // ALBUMARTIST first, but a reader that takes ALBUM ARTIST files the album
+  // under that name. Each is read, written and kept for Remove on its own.
+  // taglib's setter also writes ALBUM ARTIST and ENSEMBLE when present; they
+  // are put back, so writing this field changes only ALBUMARTIST.
   albumArtist: {
-    read: (file) => texts(file.tag.albumArtists),
-    write: (file, values) => (file.tag.albumArtists = values),
+    read(file) {
+      const xiph = xiphOf(file);
+      return xiph ? texts(xiph.getField("ALBUMARTIST") ?? []) : texts(file.tag.albumArtists);
+    },
+    write(file, values) {
+      const xiph = xiphOf(file);
+      const kept = xiph ? ["ALBUM ARTIST", "ENSEMBLE"].filter((name) => xiph.fieldNames.includes(name)).map((name) => [name, xiph.getField(name)]) : [];
+      file.tag.albumArtists = values;
+      for (const [name, old] of kept) xiph.setFieldAsStrings(name, ...old);
+    },
+  },
+  albumArtistSpaced: {
+    read: (file) => texts(xiphOf(file)?.getField("ALBUM ARTIST") ?? []),
+    write(file, values) {
+      xiphOf(file)?.setFieldAsStrings("ALBUM ARTIST", ...values);
+    },
   },
   // MUSICBRAINZ_ALBUMARTISTID as the file has it (one value, or one per artist).
   albumArtistIds: { read: (file) => albumArtistIdsField.read(file), write: (file, values) => albumArtistIdsField.write(file, values) },

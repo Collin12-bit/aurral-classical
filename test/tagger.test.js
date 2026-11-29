@@ -540,7 +540,7 @@ test("files tagged by an older version get the album artist on the next schedule
   await plugin.scheduled(input());
   assert.equal(readTags(file).albumArtist, "Pyotr Tchaikovsky");
   const processedNow = await readProcessed(makeContext(input()));
-  assert.equal(processedNow[real].v, 3);
+  assert.equal(processedNow[real].v, 4);
   const calls = fetchHere.calls.length;
   await plugin.scheduled(input());
   assert.equal(fetchHere.calls.length, calls, "and only once");
@@ -694,3 +694,78 @@ test("an album in one of Aurral's read-only folders is never written", async () 
   assert.deepEqual(await fs.readFile(file), before);
 });
 
+
+// A FLAC file whose ALBUMARTIST is right but whose ALBUM ARTIST names a
+// performer: taglib reads ALBUMARTIST, while a reader that takes ALBUM ARTIST
+// files the album under the performer.
+async function withTwoAlbumArtists(file, albumArtist, spaced, extra = {}) {
+  const f = File.createFromPath(file);
+  const xiph = f.getTag(TagTypes.Xiph, false);
+  xiph.setFieldAsStrings("ALBUMARTIST", albumArtist);
+  xiph.setFieldAsStrings("ALBUM ARTIST", spaced);
+  for (const [name, value] of Object.entries(extra)) xiph.setFieldAsStrings(name, value);
+  xiph.setFieldAsStrings("MUSICBRAINZ_ALBUMARTISTID", "pti");
+  f.save();
+  f.dispose();
+}
+const xiphFields = (file, names) => {
+  const f = File.createFromPath(file);
+  try {
+    const xiph = f.getTag(TagTypes.Xiph, false);
+    return Object.fromEntries(names.map((name) => [name, xiph.getField(name)]));
+  } finally {
+    f.dispose();
+  }
+};
+
+test("a FLAC file whose ALBUM ARTIST disagrees with a right ALBUMARTIST gets both, once, and Remove puts both back", async () => {
+  globalThis.fetch = fakeFetch({ entities: tchaikovskyEntities() });
+  const file = await copyFixture("sine.flac", path.join(folders.libraryFolder, "two", "01.flac"));
+  await withTwoAlbumArtists(file, "Pyotr Tchaikovsky", "Berliner Philharmoniker", { ENSEMBLE: "Berliner Philharmoniker" });
+  await plugin.scheduled(input());
+  assert.deepEqual(xiphFields(file, ["ALBUMARTIST", "ALBUM ARTIST", "ENSEMBLE"]), {
+    ALBUMARTIST: ["Pyotr Tchaikovsky"],
+    "ALBUM ARTIST": ["Pyotr Tchaikovsky"],
+    ENSEMBLE: ["Berliner Philharmoniker"],
+  });
+  assert.equal(readTags(file).artist, EXPECTED_ARTIST, "the performers stay credited on the track");
+  const stat = await fs.stat(file);
+  await plugin.scheduled(input({ settings: { ...baseSettings } }));
+  await act("tag-album", input({ user: { id: 1, role: "admin" }, album: { title: "X", tracks: [{ path: file }] } }));
+  const again = await fs.stat(file);
+  assert.equal(again.mtimeMs, stat.mtimeMs, "a second pass changes nothing");
+  await act("untag-album", input({ user: { id: 1, role: "admin" }, album: { title: "X", tracks: [{ path: file }] } }));
+  assert.deepEqual(xiphFields(file, ["ALBUMARTIST", "ALBUM ARTIST", "ENSEMBLE"]), {
+    ALBUMARTIST: ["Pyotr Tchaikovsky"],
+    "ALBUM ARTIST": ["Berliner Philharmoniker"],
+    ENSEMBLE: ["Berliner Philharmoniker"],
+  });
+});
+
+test("Tag as classical repairs ALBUM ARTIST on a file the last version marked unchanged", async () => {
+  globalThis.fetch = fakeFetch({ entities: tchaikovskyEntities() });
+  const file = await copyFixture("sine.flac", path.join(folders.libraryFolder, "repair", "01.flac"));
+  await withTwoAlbumArtists(file, "Pyotr Tchaikovsky", "Berliner Philharmoniker");
+  const real = await fs.realpath(file);
+  // Originals as version 3 kept them: no ALBUM ARTIST.
+  const old = readValues(real, ["artist", "albumArtist", "albumArtistIds", "composer", "work", "workId"]);
+  await fs.writeFile(path.join(folders.dataFolder, "originals.json"), JSON.stringify({ [real]: old }));
+  const message = await act("tag-album", input({ user: { id: 1, role: "admin" }, album: { title: "X", tracks: [{ path: file }] } }));
+  assert.match(message.message, /1 tagged/);
+  assert.deepEqual(xiphFields(file, ["ALBUM ARTIST"])["ALBUM ARTIST"], ["Pyotr Tchaikovsky"]);
+  await act("untag-album", input({ user: { id: 1, role: "admin" }, album: { title: "X", tracks: [{ path: file }] } }));
+  assert.deepEqual(xiphFields(file, ["ALBUM ARTIST"])["ALBUM ARTIST"], ["Berliner Philharmoniker"], "kept before the repair, so Remove restores it");
+});
+
+test("Remove restores ALBUM ARTIST that an older version overwrote along with ALBUMARTIST", async () => {
+  globalThis.fetch = fakeFetch({ entities: tchaikovskyEntities() });
+  const file = await copyFixture("sine.flac", path.join(folders.libraryFolder, "older-spaced", "01.flac"));
+  await withTwoAlbumArtists(file, "Пётр Ильич Чайковский", "Пётр Ильич Чайковский");
+  const real = await fs.realpath(file);
+  const old = readValues(real, ["artist", "albumArtist", "albumArtistIds", "composer", "work", "workId"]);
+  await fs.writeFile(path.join(folders.dataFolder, "originals.json"), JSON.stringify({ [real]: old }));
+  // As the older version wrote it: both fields, one name.
+  await writeTags(real, { albumArtist: ["Pyotr Tchaikovsky"], albumArtistSpaced: ["Pyotr Tchaikovsky"] });
+  await act("untag-album", input({ user: { id: 1, role: "admin" }, album: { title: "X", tracks: [{ path: file }] } }));
+  assert.deepEqual(xiphFields(file, ["ALBUMARTIST", "ALBUM ARTIST"]), { ALBUMARTIST: ["Пётр Ильич Чайковский"], "ALBUM ARTIST": ["Пётр Ильич Чайковский"] });
+});

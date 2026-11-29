@@ -36401,9 +36401,29 @@ var WRITERS = {
     read: (file) => texts(file.tag.performers),
     write: (file, values) => file.tag.performers = values
   },
+  // A FLAC file's ALBUMARTIST alone. Some taggers also write ALBUM ARTIST
+  // (albumArtistSpaced), and a file can disagree with itself: taglib reads
+  // ALBUMARTIST first, but a reader that takes ALBUM ARTIST files the album
+  // under that name. Each is read, written and kept for Remove on its own.
+  // taglib's setter also writes ALBUM ARTIST and ENSEMBLE when present; they
+  // are put back, so writing this field changes only ALBUMARTIST.
   albumArtist: {
-    read: (file) => texts(file.tag.albumArtists),
-    write: (file, values) => file.tag.albumArtists = values
+    read(file) {
+      const xiph = xiphOf(file);
+      return xiph ? texts(xiph.getField("ALBUMARTIST") ?? []) : texts(file.tag.albumArtists);
+    },
+    write(file, values) {
+      const xiph = xiphOf(file);
+      const kept = xiph ? ["ALBUM ARTIST", "ENSEMBLE"].filter((name) => xiph.fieldNames.includes(name)).map((name) => [name, xiph.getField(name)]) : [];
+      file.tag.albumArtists = values;
+      for (const [name, old] of kept) xiph.setFieldAsStrings(name, ...old);
+    }
+  },
+  albumArtistSpaced: {
+    read: (file) => texts(xiphOf(file)?.getField("ALBUM ARTIST") ?? []),
+    write(file, values) {
+      xiphOf(file)?.setFieldAsStrings("ALBUM ARTIST", ...values);
+    }
   },
   // MUSICBRAINZ_ALBUMARTISTID as the file has it (one value, or one per artist).
   albumArtistIds: { read: (file) => albumArtistIdsField.read(file), write: (file, values) => albumArtistIdsField.write(file, values) },
@@ -37987,11 +38007,17 @@ var processedFile = (ctx) => path5.join(ctx.dataFolder, "processed.json");
 var indexFile = (ctx) => path5.join(ctx.dataFolder, "library-index.json");
 var originalsFile = (ctx) => path5.join(ctx.dataFolder, "originals.json");
 var excludedFile = (ctx) => path5.join(ctx.dataFolder, "excluded.json");
-var TAG_FIELDS = ["artist", "albumArtist", "albumArtistIds", "composer", "work", "workId"];
-var TAGGING_VERSION = 3;
+var TAG_FIELDS = ["artist", "albumArtist", "albumArtistSpaced", "albumArtistIds", "composer", "work", "workId"];
+var TAGGING_VERSION = 4;
 var formatOf = (resolver) => JSON.stringify([resolver.order, resolver.separator]);
 var DEFAULT_FORMAT = JSON.stringify([parseOrder(""), parseSeparator("")]);
 var outdated = (record, format = DEFAULT_FORMAT) => record && (record.status === "tagged" || record.status === "unchanged") && ((record.v ?? 1) < TAGGING_VERSION || (record.fmt ?? DEFAULT_FORMAT) !== format);
+var sameValues = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function olderAlbumArtistSpaced(real, original) {
+  const now = readValues(real, ["albumArtist", "albumArtistSpaced"]);
+  const written = now.albumArtistSpaced.length && sameValues(now.albumArtistSpaced, now.albumArtist) && "albumArtist" in original && !sameValues(original.albumArtist, now.albumArtist);
+  return written ? original.albumArtist : now.albumArtistSpaced;
+}
 var lockDir = (ctx) => path5.join(ctx.dataFolder, "tagging.lock");
 var yieldFile = (ctx) => path5.join(ctx.dataFolder, "tagging.yield");
 var YIELD_FRESH_MS = 10 * 6e4;
@@ -38202,7 +38228,10 @@ var Session = class {
       values = { artist: [fields.artist], composer: fields.composers };
       if (fields.workId) Object.assign(values, { work: [fields.work], workId: [fields.workId] });
       const albumArtist = await this.albumArtist(tags);
-      if (albumArtist?.name) values.albumArtist = [albumArtist.name];
+      if (albumArtist?.name) {
+        values.albumArtist = [albumArtist.name];
+        if (readValues(real, ["albumArtistSpaced"]).albumArtistSpaced.length) values.albumArtistSpaced = [albumArtist.name];
+      }
       if (albumArtist?.id) values.albumArtistIds = [albumArtist.id];
     }
     if (plan) {
@@ -38218,7 +38247,8 @@ var Session = class {
       } else {
         const missing = TAG_FIELDS.filter((field) => !(field in this.originals[real]));
         if (missing.length) {
-          Object.assign(this.originals[real], readValues(real, missing));
+          const spaced = missing.includes("albumArtistSpaced") && olderAlbumArtistSpaced(real, this.originals[real]);
+          Object.assign(this.originals[real], readValues(real, missing), spaced && { albumArtistSpaced: spaced });
           this.dirty++;
           await writeJson(originalsFile(ctx), this.originals);
         }
@@ -38268,7 +38298,10 @@ var Session = class {
     let values = planned;
     if (!values) {
       if (mode === "clear") values = { composer: [], work: [], workId: [] };
-      else values = Object.fromEntries(TAG_FIELDS.filter((field) => field in original).map((field) => [field, original[field]]));
+      else {
+        const kept = "albumArtistSpaced" in original ? original : { ...original, albumArtistSpaced: olderAlbumArtistSpaced(real, original) };
+        values = Object.fromEntries(TAG_FIELDS.filter((field) => field in kept).map((field) => [field, kept[field]]));
+      }
     }
     if (plan) {
       plan.push({ file: real, status: "planned", recording: tags.recordingMbid, restore: Boolean(original), values, current: readValues(real, Object.keys(values)) });
