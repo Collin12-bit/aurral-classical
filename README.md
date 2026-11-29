@@ -64,10 +64,10 @@ never written, by automatic tagging or by the menu items; they're skipped as
 read-only. Music another app manages (Lidarr, say) is tagged only if it's in Aurral's
 Library folder.
 
-**Automatic tagging** (when turned on) tags new downloads, and every 15 minutes works
-through Library files it hasn't seen, including files added outside Aurral. Each file
-is looked up once, and again only if it changes. A first pass manages roughly 10–20
-files a minute on musicbrainz.org.
+**Automatic tagging** (when turned on) tags new downloads, and every 15 minutes scans
+Aurral's Library folder for files it hasn't seen, including ones another app or you put
+there. Read-only folders aren't scanned. Each file is looked up once, and again only if
+it changes. A first pass manages roughly 10–20 files a minute on musicbrainz.org.
 
 ## Menu items
 
