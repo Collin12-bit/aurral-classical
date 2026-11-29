@@ -66,7 +66,8 @@ Library folder.
 
 **Automatic tagging** (when turned on) tags new downloads, and every 15 minutes scans
 Aurral's Library folder for files it hasn't checked yet. Read-only folders aren't
-scanned. Each file is looked up once, and again only if it changes. A first pass manages roughly 10–20 files a minute on musicbrainz.org.
+scanned. Each file is looked up once, and again only if it changes. The first pass
+takes a while, because musicbrainz.org limits how fast the plugin can look files up.
 
 ## Menu items
 
