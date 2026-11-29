@@ -62,8 +62,8 @@ folders are never written.
 
 **Automatic tagging** (when turned on) tags new downloads, and every 15 minutes works
 through Library files it hasn't seen, including Lidarr imports and files added by
-hand, for about 14 minutes at a time. Each file is looked up once, and again only if
-it changes. A first pass manages roughly 10–20 files a minute on musicbrainz.org.
+hand. Each file is looked up once, and again only if it changes. A first pass manages
+roughly 10–20 files a minute on musicbrainz.org.
 
 ## Menu items
 
@@ -71,72 +71,39 @@ it changes. A first pass manages roughly 10–20 files a minute on musicbrainz.o
   ones seen before. You've said it's classical, so missing evidence doesn't stop it;
   signs that it isn't still do.
 - **Remove classical tags** (album menu, admins): puts back the tags the plugin
-  saved before it first changed each file. The plugin then leaves those recordings
-  alone until they're tagged as classical again. A file the plugin has no saved tags
-  for (one it never tagged, or one a Remove already put back) is left exactly as it is.
+  saved before it first changed each file, and leaves those recordings alone until
+  they're tagged as classical again. Files it never tagged are left as they are.
 
-Both write at once, without a preview.
-
-Reload Aurral's web page after turning the plugin on to see the menu items.
+Both write at once, without a preview. Reload Aurral's web page after turning the
+plugin on to see the menu items.
 
 ## slskd download source
 
 The source answers only classical requests, so Aurral moves on to its other sources
-for everything else. Searches always name who plays (performer and album, performer
-and work, conductor or orchestra, then a broad work search whose results must still
-name a performer).
+for everything else. Every search names who plays (performer, conductor or
+orchestra), never just the composer.
 
-A folder qualifies only if its files line up with the album: the same tracks per
-disc, each within 3 seconds of MusicBrainz's length (Aurral's own limit). On albums of
-4+ tracks, one track may be up to 10 seconds off; that file isn't tagged and Aurral
-checks it. Folders holding another edition of the album (reordered, split differently,
-or with bonus tracks) qualify too, matched by recording. When a release's tracks have
-no Work on MusicBrainz, the album is searched from its credit ("Mahler; Concertgebouw
-Orchestra, Bernstein"), but only if the first credit is a classical composer.
+A folder qualifies only if its files line up with the album: the same tracks, each
+within 3 seconds of MusicBrainz's length (on albums of 4+ tracks, one may be up to 10
+seconds off). Other editions of the album, reordered or with bonus tracks, qualify too.
 
-If a transfer fails, the user is offline, or nothing arrives for 15 minutes, the
-plugin cancels it in slskd and tries the next qualifying folder (up to four, other
-users first); if slskd won't confirm that cancel, it is kept and retried on its own while
-the next folder downloads. A download carries on while slskd restarts: it fails only if
-slskd can't be reached for 10 minutes. Cancelling in Aurral cancels in slskd. Finished files are tagged with
-MusicBrainz's title, artist and recording ID when their length matches; the rest go to
-Aurral's review.
+If a transfer fails, the user goes offline, or nothing arrives for 15 minutes, the
+plugin cancels it in slskd and tries the next qualifying folder, up to four.
+Cancelling in Aurral cancels in slskd. Finished files are tagged with MusicBrainz's
+title, artist and recording ID when their length matches; the rest go to Aurral's
+review.
 
-A finished file is taken only from the folder slskd saves that download in
-(`<download folder>/<remote folder>/`), only with the size slskd reported, and only if
-it is new since the download started: a file of that name elsewhere, or already there,
-is never used, and when several new files fit, none is. A file also needs this download's
-own transfer to have been seen finished (once it owns one, no other request for that file
-counts, and a request slskd listed as finished before the enqueue never does): one slskd no longer lists isn't counted done just
-because a same-named file (perhaps another user's) turned up. If slskd reports a file done
-but no such file turns up within a couple of minutes, the next folder is tried. Two requests for the
-same folder at once, a track and its one-track album included, share one slskd download.
-A cancel that finds slskd down or busy is kept and tried again every 15 minutes until
-slskd confirms it; it stops only that download's own transfers, never one another
-download (an album sharing a track's file, say) still needs. It is kept until every
-file's own transfer is known and stopped, and the same files aren't asked for again
-until it's confirmed.
+**Manual Search** shows the same results as an automatic search, because Aurral
+doesn't tell the plugin a search is manual.
 
-Searches end within Aurral's one-minute limit, however slowly MusicBrainz or slskd
-answer, so a slow service never gets the plugin stopped mid-tagging.
-
-**Manual Search** shows the same results as an automatic search: folders the plugin
-can't tell apart from another recording are left out of both, because Aurral doesn't
-tell the plugin a search is manual.
-
-Searches are cached for 15 minutes and a single track runs at most two new searches,
-because Soulseek stops answering accounts that search too often. Each search is
-logged in the data folder (`slskd-searches.json`) with what was found and why folders
-were turned down.
-
-### Storage
+Searches are cached for 15 minutes and a track runs at most two new searches, because
+Soulseek stops answering accounts that search too often. Each search is logged in the
+data folder (`slskd-searches.json`) with what was found and why folders were turned
+down.
 
 Downloads are hard-linked into Aurral's data folder when slskd's folder is on the same
-disk, and copied otherwise, until Aurral imports them. Each copy, including the files
-left to copy when a link fails partway, must leave at least 1 GB free there, or the
-download stops with a message. Tagging a downloaded file writes a copy of it (a linked
-file then takes space of its own), so a file is tagged only if that copy leaves 1 GB
-free; otherwise it goes to Aurral untagged, which identifies it itself.
+disk, and copied otherwise. A copy or a tag write needs at least 1 GB free there;
+without it the download stops, or the file goes to Aurral untagged.
 
 ## Data folder
 
@@ -151,16 +118,4 @@ with the bug report or feature request form. Problems with Aurral itself belong 
 
 ## Development
 
-```bash
-npm ci
-npm test
-npm run build
-```
-
-`index.js` is built from `src/` with its dependencies bundled, because Aurral installs
-no packages; commit it with the source (CI checks it's current). `npm run build:dev`
-builds a `classical-dev` copy that only tags copies of files, and `scripts/mcp.mjs`
-installs it through Aurral's plugin developer tools.
-
-See [the release checklist in AGENTS.md](AGENTS.md#releasing) for versioning,
-building, and publishing `aurral-classical.zip`.
+See [AGENTS.md](AGENTS.md) for the layout, commands, rules and release steps.
