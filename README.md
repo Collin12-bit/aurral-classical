@@ -57,13 +57,17 @@ doubt, nothing changes.
 
 **Nothing else is touched.** Only those tags change; every other tag, cover art and
 the audio stay as they are. The plugin edits a copy and swaps it in, so a crash never
-leaves half a file. FLAC, MP3, M4A, Ogg and Opus are supported. Files in read-only
-folders are never written.
+leaves half a file. FLAC, MP3, M4A, Ogg and Opus are supported.
+
+**Only Aurral's Library folder is tagged.** Files in Aurral's read-only folders are
+never written, by automatic tagging or by the menu items; they're skipped as
+read-only. Music another app manages (Lidarr, say) is tagged only if it's in Aurral's
+Library folder.
 
 **Automatic tagging** (when turned on) tags new downloads, and every 15 minutes works
-through Library files it hasn't seen, including Lidarr imports and files added by
-hand. Each file is looked up once, and again only if it changes. A first pass manages
-roughly 10–20 files a minute on musicbrainz.org.
+through Library files it hasn't seen, including files added outside Aurral. Each file
+is looked up once, and again only if it changes. A first pass manages roughly 10–20
+files a minute on musicbrainz.org.
 
 ## Menu items
 
