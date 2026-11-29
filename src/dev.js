@@ -3,6 +3,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import plugin, { makeContext } from "./index.js";
+import { File, TagTypes } from "node-taglib-sharp";
 import { readTags } from "./tags.js";
 import { withTagging } from "./tagger.js";
 import { Slskd } from "./slskd.js";
@@ -30,6 +31,24 @@ export default {
         copied.push(target);
       }
       return { copied };
+    },
+
+    // A FLAC file's Vorbis comments in file order, names and values (read
+    // only). Library files or copies in dataFolder/samples.
+    async fields(input) {
+      const ctx = makeContext(input);
+      const wanted = input.names ? new Set(input.names.map((n) => n.toUpperCase())) : null;
+      return (input.paths || []).slice(0, 20).map((file) => {
+        if (!inside(ctx.libraryFolder, file) && !inside(samples(ctx), file)) return { file, error: "not in the Library or samples" };
+        const f = File.createFromPath(file);
+        try {
+          const xiph = f.getTag(TagTypes.Xiph, false);
+          const names = xiph ? xiph.fieldNames : [];
+          return { file, fields: names.filter((n) => !wanted || wanted.has(n)).map((n) => [n, xiph.getField(n)]) };
+        } finally {
+          f.dispose();
+        }
+      });
     },
 
     // Deletes the copies in dataFolder/samples (the dev plugin's own files).

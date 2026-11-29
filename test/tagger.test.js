@@ -695,14 +695,17 @@ test("an album in one of Aurral's read-only folders is never written", async () 
 });
 
 
-// A FLAC file whose ALBUMARTIST is right but whose ALBUM ARTIST names a
-// performer: taglib reads ALBUMARTIST, while a reader that takes ALBUM ARTIST
-// files the album under the performer.
+// A FLAC file whose ALBUMARTIST is right but whose ALBUM ARTIST, earlier in
+// the file, names the whole credit, as on files a Picard-like tagger wrote.
+// taglib reads ALBUMARTIST; Aurral (music-metadata) reads whichever of the
+// two comes first, and filed the album under the credit.
 async function withTwoAlbumArtists(file, albumArtist, spaced, extra = {}) {
   const f = File.createFromPath(file);
   const xiph = f.getTag(TagTypes.Xiph, false);
-  xiph.setFieldAsStrings("ALBUMARTIST", albumArtist);
+  xiph.removeField("ALBUMARTIST");
   xiph.setFieldAsStrings("ALBUM ARTIST", spaced);
+  xiph.setFieldAsStrings("ALBUM_ARTIST", spaced);
+  xiph.setFieldAsStrings("ALBUMARTIST", albumArtist);
   for (const [name, value] of Object.entries(extra)) xiph.setFieldAsStrings(name, value);
   xiph.setFieldAsStrings("MUSICBRAINZ_ALBUMARTISTID", "pti");
   f.save();
@@ -723,10 +726,11 @@ test("a FLAC file whose ALBUM ARTIST disagrees with a right ALBUMARTIST gets bot
   const file = await copyFixture("sine.flac", path.join(folders.libraryFolder, "two", "01.flac"));
   await withTwoAlbumArtists(file, "Pyotr Tchaikovsky", "Berliner Philharmoniker", { ENSEMBLE: "Berliner Philharmoniker" });
   await plugin.scheduled(input());
-  assert.deepEqual(xiphFields(file, ["ALBUMARTIST", "ALBUM ARTIST", "ENSEMBLE"]), {
+  assert.deepEqual(xiphFields(file, ["ALBUMARTIST", "ALBUM ARTIST", "ENSEMBLE", "ALBUM_ARTIST"]), {
     ALBUMARTIST: ["Pyotr Tchaikovsky"],
     "ALBUM ARTIST": ["Pyotr Tchaikovsky"],
     ENSEMBLE: ["Berliner Philharmoniker"],
+    ALBUM_ARTIST: ["Berliner Philharmoniker"],
   });
   assert.equal(readTags(file).artist, EXPECTED_ARTIST, "the performers stay credited on the track");
   const stat = await fs.stat(file);

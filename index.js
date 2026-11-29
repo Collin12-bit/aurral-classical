@@ -35334,7 +35334,7 @@ async function pruneCache(folder2, maxAgeMs) {
 }
 
 // src/version.js
-var VERSION = "2.0.0";
+var VERSION = "2.0.1";
 var REPOSITORY = "https://github.com/Collinlong1/aurral-classical";
 
 // src/mb.js
@@ -36403,8 +36403,8 @@ var WRITERS = {
   },
   // A FLAC file's ALBUMARTIST alone. Some taggers also write ALBUM ARTIST
   // (albumArtistSpaced), and a file can disagree with itself: taglib reads
-  // ALBUMARTIST first, but a reader that takes ALBUM ARTIST files the album
-  // under that name. Each is read, written and kept for Remove on its own.
+  // ALBUMARTIST, but Aurral takes whichever of the two comes first in the
+  // file and files the album under that name. Each is read, written and kept for Remove on its own.
   // taglib's setter also writes ALBUM ARTIST and ENSEMBLE when present; they
   // are put back, so writing this field changes only ALBUMARTIST.
   albumArtist: {

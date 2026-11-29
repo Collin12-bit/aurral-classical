@@ -1,6 +1,7 @@
-// Reads and writes tags the way Aurral does (backend/services/audioTags.ts):
-// node-taglib-sharp, Picard's field names, only the fields that change, and a
-// copy beside the file that is renamed into place.
+// Reads and writes tags much as Aurral does (backend/services/audioTags.ts):
+// Picard's field names, only the fields that change, and a copy beside the
+// file that is renamed into place. Aurral reads with music-metadata; the
+// plugin writes with node-taglib-sharp.
 import { randomUUID } from "node:crypto";
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import fs from "node:fs/promises";
@@ -123,8 +124,8 @@ const WRITERS = {
   },
   // A FLAC file's ALBUMARTIST alone. Some taggers also write ALBUM ARTIST
   // (albumArtistSpaced), and a file can disagree with itself: taglib reads
-  // ALBUMARTIST first, but a reader that takes ALBUM ARTIST files the album
-  // under that name. Each is read, written and kept for Remove on its own.
+  // ALBUMARTIST, but Aurral takes whichever of the two comes first in the
+  // file and files the album under that name. Each is read, written and kept for Remove on its own.
   // taglib's setter also writes ALBUM ARTIST and ENSEMBLE when present; they
   // are put back, so writing this field changes only ALBUMARTIST.
   albumArtist: {
