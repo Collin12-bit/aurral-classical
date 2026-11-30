@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isAudioPath, readTags, readValues, UnsupportedFormat, writeTags } from "./tags.js";
-import { RELEASE_INC } from "./works.js";
+import { creditString, RELEASE_INC } from "./works.js";
 import { Aurral } from "./aurral.js";
 import { readJson, sleep, tryLock, writeJson } from "./store.js";
 import { parseOrder, parseSeparator } from "./settings.js";
@@ -331,7 +331,7 @@ class Session {
   }
 
   // Puts back the tags a file had before the plugin changed them, from the
-  // copy the plugin saved. A file with no saved copy is left alone.
+  // copy the plugin saved, or recovers the catalog credit for matching files.
   async untagFile(filePath, mode = "restore") {
     const real = await allowedPath(this.ctx, filePath);
     if (!real || !isAudioPath(real)) return "skipped";
@@ -349,25 +349,24 @@ class Session {
       return skip("unreadable");
     }
     const original = this.originals[real];
-    // Only a file the plugin saved the original tags of is ever changed:
-    // what Remove writes is that copy, nothing worked out. An untouched file,
-    // or one a Remove already put back, has none and stays exactly as it is.
-    if (!original && !planned) return skip("no saved original tags");
-    if (tags.recordingMbid && !plan) this.excluded[tags.recordingMbid] = { at: Date.now() };
     let values = planned;
     if (!values) {
-      if (mode === "clear") values = { composer: [], work: [], workId: [] };
-      // Only what was kept: a field an older version never kept is left as it is.
-      else {
+      if (original && mode === "clear") {
+        values = { composer: [], work: [], workId: [] };
+      } else if (original) {
         const kept = "albumArtistSpaced" in original ? original : { ...original, albumArtistSpaced: olderAlbumArtistSpaced(real, original) };
         values = Object.fromEntries(TAG_FIELDS.filter((field) => field in kept).map((field) => [field, kept[field]]));
+      } else if (mode === "restore") {
+        values = await this.catalogRestore(real, tags);
       }
+      if (!values) return skip("no saved original tags");
     }
     if (plan) {
       plan.push({ file: real, status: "planned", recording: tags.recordingMbid, restore: Boolean(original), values, current: readValues(real, Object.keys(values)) });
       return "planned";
     }
     const changed = await writeTags(real, values);
+    if (tags.recordingMbid) this.excluded[tags.recordingMbid] = { at: Date.now() };
     if (mode !== "clear") delete this.originals[real];
     const after = await fs.stat(real);
     this.index[real] = { ...(this.index[real] ?? {}), ...indexEntry(readTags(real), after) };
@@ -377,7 +376,55 @@ class Session {
       this.changedFiles++;
       ctx.log(`Removed classical tags from ${path.basename(real)}`);
     }
-    return changed.length ? (original && mode !== "clear" ? "restored" : "cleared") : "unchanged";
+    if (!changed.length) return "unchanged";
+    if (mode === "clear") return "cleared";
+    return original ? "restored" : "reconstructed";
+  }
+
+  async catalogRestore(real, tags) {
+    const { resolver, mb } = this.ctx;
+    if (!tags.recordingMbid || !tags.workId || this.excluded[tags.recordingMbid]
+        || this.processed[real]?.reason === "classical tags removed") return null;
+
+    const fields = await resolver.resolve(tags.recordingMbid, {
+      trackArtistIds: tags.artistMbids,
+      albumArtistIds: tags.albumArtistMbids,
+      releaseGroupId: tags.releaseGroupMbid || null,
+      confirmed: true,
+    });
+    if (!fields?.workId) return null;
+    const expected = {
+      artist: [fields.artist], composer: fields.composers, work: [fields.work], workId: [fields.workId],
+    };
+    const current = readValues(real, Object.keys(expected));
+    // Without a backup, require the complete set of values the tagger writes.
+    if (JSON.stringify(current) !== JSON.stringify(expected)) return null;
+
+    let credit = "";
+    if (tags.releaseMbid) {
+      const release = await mb.get("release", tags.releaseMbid, RELEASE_INC);
+      const tracks = (release?.media || []).flatMap((medium) => medium.tracks || []);
+      const matches = tracks.filter((track) => track.recording?.id === tags.recordingMbid);
+      const track = matches.find((item) => item.title === tags.title) || matches[0];
+      credit = creditString(track?.["artist-credit"] || track?.recording?.["artist-credit"]);
+    }
+    credit ||= creditString(fields.recording?.["artist-credit"]);
+    if (!credit || credit === tags.artist) return null;
+    const values = { artist: [credit], composer: [], work: [], workId: [] };
+    if (tags.albumArtistMbids.length === 1) {
+      const catalogArtist = await resolver.getArtist(tags.albumArtistMbids[0]);
+      if (catalogArtist?.name) {
+        const [englishName] = await resolver.englishNames(catalogArtist);
+        if (tags.albumArtist === (englishName || catalogArtist.name)) {
+          values.albumArtist = [catalogArtist.name];
+          const { albumArtistSpaced } = readValues(real, ["albumArtistSpaced"]);
+          if (albumArtistSpaced.length === 1 && albumArtistSpaced[0] === tags.albumArtist) {
+            values.albumArtistSpaced = [catalogArtist.name];
+          }
+        }
+      }
+    }
+    return values;
   }
 
   // The album artist tags to write. Aurral shows an album credited to
@@ -642,7 +689,7 @@ export async function libraryIndex(ctx, budgetMs, { priority = false } = {}) {
 
 export async function untagFiles(ctx, paths, budgetMs, { priority = false, mode = "restore" } = {}) {
   const until = Date.now() + budgetMs;
-  const counts = { restored: 0, cleared: 0, unchanged: 0, skipped: 0, left: 0 };
+  const counts = { restored: 0, reconstructed: 0, cleared: 0, unchanged: 0, skipped: 0, left: 0 };
   const stats = await withTagging(ctx, async (session) => {
     for (const file of paths) {
       if (Date.now() > until) {

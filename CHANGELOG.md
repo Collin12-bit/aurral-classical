@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.3 (2026-11-29)
+
+- **Remove classical tags** can recover MusicBrainz credits for previously tagged files when saved originals are missing.
+- Document what happens to custom tags after uninstalling and reinstalling.
+
 ## 2.0.2 (2026-11-30)
 
 ### Tagging

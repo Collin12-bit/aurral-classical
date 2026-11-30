@@ -22,6 +22,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // The message an untag run gives, as the actions always have.
 export function untagMessage(counts, what, mode) {
   const parts = [`${counts.restored} restored`];
+  if (counts.reconstructed) parts.push(`${counts.reconstructed} rebuilt from MusicBrainz`);
   if (counts.cleared) parts.push(`${counts.cleared} cleared (existing backups retained)`);
   if (counts.unchanged) parts.push(`${counts.unchanged} already had no classical tags`);
   if (counts.skipped) parts.push(`${counts.skipped} skipped`);
@@ -153,7 +154,7 @@ export async function applyRequest(ctx, id, actor) {
   if (request.state !== "waiting") return { message: request.message || "This tag request was written already." };
   request.state = "writing";
   save(ctx, request);
-  const counts = { restored: 0, cleared: 0, unchanged: 0, skipped: 0, changed: 0, left: 0 };
+  const counts = { restored: 0, reconstructed: 0, cleared: 0, unchanged: 0, skipped: 0, changed: 0, left: 0 };
   let session;
   const stats = await withTagging(
     ctx,

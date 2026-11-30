@@ -350,7 +350,7 @@ test("an untouched file with the plugin's exact artist credit keeps its tags byt
     assert.match(result.message, /nothing to write \(1 skipped \(no saved original tags\)\)/);
     assert.deepEqual(await fs.readFile(file), before);
   }
-  // Even with a record that the plugin once tagged it, only a saved copy counts.
+  // A processed record and matching artist alone do not establish a match.
   const real = await fs.realpath(file);
   const stat = await fs.stat(real);
   await fs.writeFile(
@@ -359,6 +359,39 @@ test("an untouched file with the plugin's exact artist credit keeps its tags byt
   );
   await act("untag-album", input({ user: { id: 1, role: "admin" }, album: { title: "Old", tracks: [{ path: file }] } }));
   assert.deepEqual(await fs.readFile(file), before);
+});
+
+test("Remove rebuilds the release track credit after reinstalling without an originals backup", async () => {
+  const entities = tchaikovskyEntities();
+  entities["release:rel1"] = {
+    id: "rel1",
+    media: [{ tracks: [{ recording: { id: RECORDING }, "artist-credit": [{ name: "Release performer" }] }] }],
+  };
+  globalThis.fetch = fakeFetch({ entities });
+  const file = await copyFixture("sine.flac", path.join(folders.libraryFolder, "reinstall.flac"));
+  await writeTags(file, { artist: ["Custom artist"], composer: ["Custom composer"], work: ["Custom work"] });
+  await withAlbumArtist(file, ["Custom album artist"], ["pti"]);
+  const taggedFile = File.createFromPath(file);
+  taggedFile.tag.musicBrainzReleaseId = "rel1";
+  taggedFile.save();
+  taggedFile.dispose();
+
+  const request = input({ user: { id: 1, role: "admin" }, album: { title: "Reinstall", tracks: [{ path: file }] } });
+  await act("tag-album", request);
+  assert.equal(readTags(file).artist, EXPECTED_ARTIST);
+  assert.equal(readTags(file).albumArtist, "Pyotr Tchaikovsky");
+
+  const afterReinstall = { ...request, dataFolder: path.join(folders.root, "reinstalled") };
+  await fs.mkdir(afterReinstall.dataFolder);
+  const result = await act("untag-album", afterReinstall);
+  assert.match(result.message, /1 rebuilt from MusicBrainz/);
+  assert.deepEqual(readValues(file, ["artist", "composer", "work", "workId"]), {
+    artist: ["Release performer"], composer: [], work: [], workId: [],
+  });
+  assert.equal(readTags(file).albumArtist, "Пётр Ильич Чайковский");
+  const restored = await fs.readFile(file);
+  assert.match((await act("untag-album", afterReinstall)).message, /nothing to write/);
+  assert.deepEqual(await fs.readFile(file), restored);
 });
 
 test("a second Remove leaves a file whose own tags were already in the plugin's format", async () => {

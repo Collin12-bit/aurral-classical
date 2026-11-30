@@ -41,9 +41,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// node_modules/safer-buffer/safer.js
+// ../../tmp/aurral-classical/node_modules/safer-buffer/safer.js
 var require_safer = __commonJS({
-  "node_modules/safer-buffer/safer.js"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/safer-buffer/safer.js"(exports, module) {
     "use strict";
     var buffer = __require("buffer");
     var Buffer2 = buffer.Buffer;
@@ -109,9 +109,9 @@ var require_safer = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/lib/bom-handling.js
+// ../../tmp/aurral-classical/node_modules/iconv-lite/lib/bom-handling.js
 var require_bom_handling = __commonJS({
-  "node_modules/iconv-lite/lib/bom-handling.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/lib/bom-handling.js"(exports) {
     "use strict";
     var BOMChar = "\uFEFF";
     exports.PrependBOM = PrependBOMWrapper;
@@ -153,9 +153,9 @@ var require_bom_handling = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/internal.js
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/internal.js
 var require_internal = __commonJS({
-  "node_modules/iconv-lite/encodings/internal.js"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/internal.js"(exports, module) {
     "use strict";
     var Buffer2 = require_safer().Buffer;
     module.exports = {
@@ -305,9 +305,9 @@ var require_internal = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/utf32.js
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/utf32.js
 var require_utf32 = __commonJS({
-  "node_modules/iconv-lite/encodings/utf32.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/utf32.js"(exports) {
     "use strict";
     var Buffer2 = require_safer().Buffer;
     exports._utf32 = Utf32Codec;
@@ -524,9 +524,9 @@ var require_utf32 = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/utf16.js
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/utf16.js
 var require_utf16 = __commonJS({
-  "node_modules/iconv-lite/encodings/utf16.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/utf16.js"(exports) {
     "use strict";
     var Buffer2 = require_safer().Buffer;
     exports.utf16be = Utf16BECodec;
@@ -658,9 +658,9 @@ var require_utf16 = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/utf7.js
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/utf7.js
 var require_utf7 = __commonJS({
-  "node_modules/iconv-lite/encodings/utf7.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/utf7.js"(exports) {
     "use strict";
     var Buffer2 = require_safer().Buffer;
     exports.utf7 = Utf7Codec;
@@ -859,9 +859,9 @@ var require_utf7 = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/sbcs-codec.js
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/sbcs-codec.js
 var require_sbcs_codec = __commonJS({
-  "node_modules/iconv-lite/encodings/sbcs-codec.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/sbcs-codec.js"(exports) {
     "use strict";
     var Buffer2 = require_safer().Buffer;
     exports._sbcs = SBCSCodec;
@@ -915,9 +915,9 @@ var require_sbcs_codec = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/sbcs-data.js
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/sbcs-data.js
 var require_sbcs_data = __commonJS({
-  "node_modules/iconv-lite/encodings/sbcs-data.js"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/sbcs-data.js"(exports, module) {
     "use strict";
     module.exports = {
       // Not supported by iconv, not sure why.
@@ -1068,9 +1068,9 @@ var require_sbcs_data = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/sbcs-data-generated.js
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/sbcs-data-generated.js
 var require_sbcs_data_generated = __commonJS({
-  "node_modules/iconv-lite/encodings/sbcs-data-generated.js"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/sbcs-data-generated.js"(exports, module) {
     "use strict";
     module.exports = {
       "437": "cp437",
@@ -1523,9 +1523,9 @@ var require_sbcs_data_generated = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/dbcs-codec.js
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/dbcs-codec.js
 var require_dbcs_codec = __commonJS({
-  "node_modules/iconv-lite/encodings/dbcs-codec.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/dbcs-codec.js"(exports) {
     "use strict";
     var Buffer2 = require_safer().Buffer;
     exports._dbcs = DBCSCodec;
@@ -1940,9 +1940,9 @@ var require_dbcs_codec = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/tables/shiftjis.json
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/shiftjis.json
 var require_shiftjis = __commonJS({
-  "node_modules/iconv-lite/encodings/tables/shiftjis.json"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/shiftjis.json"(exports, module) {
     module.exports = [
       ["0", "\0", 128],
       ["a1", "\uFF61", 62],
@@ -2071,9 +2071,9 @@ var require_shiftjis = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/tables/eucjp.json
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/eucjp.json
 var require_eucjp = __commonJS({
-  "node_modules/iconv-lite/encodings/tables/eucjp.json"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/eucjp.json"(exports, module) {
     module.exports = [
       ["0", "\0", 127],
       ["8ea1", "\uFF61", 62],
@@ -2259,9 +2259,9 @@ var require_eucjp = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/tables/cp936.json
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/cp936.json
 var require_cp936 = __commonJS({
-  "node_modules/iconv-lite/encodings/tables/cp936.json"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/cp936.json"(exports, module) {
     module.exports = [
       ["0", "\0", 127, "\u20AC"],
       ["8140", "\u4E02\u4E04\u4E05\u4E06\u4E0F\u4E12\u4E17\u4E1F\u4E20\u4E21\u4E23\u4E26\u4E29\u4E2E\u4E2F\u4E31\u4E33\u4E35\u4E37\u4E3C\u4E40\u4E41\u4E42\u4E44\u4E46\u4E4A\u4E51\u4E55\u4E57\u4E5A\u4E5B\u4E62\u4E63\u4E64\u4E65\u4E67\u4E68\u4E6A", 5, "\u4E72\u4E74", 9, "\u4E7F", 6, "\u4E87\u4E8A"],
@@ -2529,9 +2529,9 @@ var require_cp936 = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/tables/gbk-added.json
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/gbk-added.json
 var require_gbk_added = __commonJS({
-  "node_modules/iconv-lite/encodings/tables/gbk-added.json"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/gbk-added.json"(exports, module) {
     module.exports = [
       ["a140", "\uE4C6", 62],
       ["a180", "\uE505", 32],
@@ -2591,16 +2591,16 @@ var require_gbk_added = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/tables/gb18030-ranges.json
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/gb18030-ranges.json
 var require_gb18030_ranges = __commonJS({
-  "node_modules/iconv-lite/encodings/tables/gb18030-ranges.json"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/gb18030-ranges.json"(exports, module) {
     module.exports = { uChars: [128, 165, 169, 178, 184, 216, 226, 235, 238, 244, 248, 251, 253, 258, 276, 284, 300, 325, 329, 334, 364, 463, 465, 467, 469, 471, 473, 475, 477, 506, 594, 610, 712, 716, 730, 930, 938, 962, 970, 1026, 1104, 1106, 8209, 8215, 8218, 8222, 8231, 8241, 8244, 8246, 8252, 8365, 8452, 8454, 8458, 8471, 8482, 8556, 8570, 8596, 8602, 8713, 8720, 8722, 8726, 8731, 8737, 8740, 8742, 8748, 8751, 8760, 8766, 8777, 8781, 8787, 8802, 8808, 8816, 8854, 8858, 8870, 8896, 8979, 9322, 9372, 9548, 9588, 9616, 9622, 9634, 9652, 9662, 9672, 9676, 9680, 9702, 9735, 9738, 9793, 9795, 11906, 11909, 11913, 11917, 11928, 11944, 11947, 11951, 11956, 11960, 11964, 11979, 12284, 12292, 12312, 12319, 12330, 12351, 12436, 12447, 12535, 12543, 12586, 12842, 12850, 12964, 13200, 13215, 13218, 13253, 13263, 13267, 13270, 13384, 13428, 13727, 13839, 13851, 14617, 14703, 14801, 14816, 14964, 15183, 15471, 15585, 16471, 16736, 17208, 17325, 17330, 17374, 17623, 17997, 18018, 18212, 18218, 18301, 18318, 18760, 18811, 18814, 18820, 18823, 18844, 18848, 18872, 19576, 19620, 19738, 19887, 40870, 59244, 59336, 59367, 59413, 59417, 59423, 59431, 59437, 59443, 59452, 59460, 59478, 59493, 63789, 63866, 63894, 63976, 63986, 64016, 64018, 64021, 64025, 64034, 64037, 64042, 65074, 65093, 65107, 65112, 65127, 65132, 65375, 65510, 65536], gbChars: [0, 36, 38, 45, 50, 81, 89, 95, 96, 100, 103, 104, 105, 109, 126, 133, 148, 172, 175, 179, 208, 306, 307, 308, 309, 310, 311, 312, 313, 341, 428, 443, 544, 545, 558, 741, 742, 749, 750, 805, 819, 820, 7922, 7924, 7925, 7927, 7934, 7943, 7944, 7945, 7950, 8062, 8148, 8149, 8152, 8164, 8174, 8236, 8240, 8262, 8264, 8374, 8380, 8381, 8384, 8388, 8390, 8392, 8393, 8394, 8396, 8401, 8406, 8416, 8419, 8424, 8437, 8439, 8445, 8482, 8485, 8496, 8521, 8603, 8936, 8946, 9046, 9050, 9063, 9066, 9076, 9092, 9100, 9108, 9111, 9113, 9131, 9162, 9164, 9218, 9219, 11329, 11331, 11334, 11336, 11346, 11361, 11363, 11366, 11370, 11372, 11375, 11389, 11682, 11686, 11687, 11692, 11694, 11714, 11716, 11723, 11725, 11730, 11736, 11982, 11989, 12102, 12336, 12348, 12350, 12384, 12393, 12395, 12397, 12510, 12553, 12851, 12962, 12973, 13738, 13823, 13919, 13933, 14080, 14298, 14585, 14698, 15583, 15847, 16318, 16434, 16438, 16481, 16729, 17102, 17122, 17315, 17320, 17402, 17418, 17859, 17909, 17911, 17915, 17916, 17936, 17939, 17961, 18664, 18703, 18814, 18962, 19043, 33469, 33470, 33471, 33484, 33485, 33490, 33497, 33501, 33505, 33513, 33520, 33536, 33550, 37845, 37921, 37948, 38029, 38038, 38064, 38065, 38066, 38069, 38075, 38076, 38078, 39108, 39109, 39113, 39114, 39115, 39116, 39265, 39394, 189e3] };
   }
 });
 
-// node_modules/iconv-lite/encodings/tables/cp949.json
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/cp949.json
 var require_cp949 = __commonJS({
-  "node_modules/iconv-lite/encodings/tables/cp949.json"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/cp949.json"(exports, module) {
     module.exports = [
       ["0", "\0", 127],
       ["8141", "\uAC02\uAC03\uAC05\uAC06\uAC0B", 4, "\uAC18\uAC1E\uAC1F\uAC21\uAC22\uAC23\uAC25", 6, "\uAC2E\uAC32\uAC33\uAC34"],
@@ -2877,9 +2877,9 @@ var require_cp949 = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/tables/cp950.json
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/cp950.json
 var require_cp950 = __commonJS({
-  "node_modules/iconv-lite/encodings/tables/cp950.json"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/cp950.json"(exports, module) {
     module.exports = [
       ["0", "\0", 127],
       ["a140", "\u3000\uFF0C\u3001\u3002\uFF0E\u2027\uFF1B\uFF1A\uFF1F\uFF01\uFE30\u2026\u2025\uFE50\uFE51\uFE52\xB7\uFE54\uFE55\uFE56\uFE57\uFF5C\u2013\uFE31\u2014\uFE33\u2574\uFE34\uFE4F\uFF08\uFF09\uFE35\uFE36\uFF5B\uFF5D\uFE37\uFE38\u3014\u3015\uFE39\uFE3A\u3010\u3011\uFE3B\uFE3C\u300A\u300B\uFE3D\uFE3E\u3008\u3009\uFE3F\uFE40\u300C\u300D\uFE41\uFE42\u300E\u300F\uFE43\uFE44\uFE59\uFE5A"],
@@ -3060,9 +3060,9 @@ var require_cp950 = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/tables/big5-added.json
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/big5-added.json
 var require_big5_added = __commonJS({
-  "node_modules/iconv-lite/encodings/tables/big5-added.json"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/tables/big5-added.json"(exports, module) {
     module.exports = [
       ["8740", "\u43F0\u4C32\u4603\u45A6\u4578\u{27267}\u4D77\u45B3\u{27CB1}\u4CE2\u{27CC5}\u3B95\u4736\u4744\u4C47\u4C40\u{242BF}\u{23617}\u{27352}\u{26E8B}\u{270D2}\u4C57\u{2A351}\u474F\u45DA\u4C85\u{27C6C}\u4D07\u4AA4\u46A1\u{26B23}\u7225\u{25A54}\u{21A63}\u{23E06}\u{23F61}\u664D\u56FB"],
       ["8767", "\u7D95\u591D\u{28BB9}\u3DF4\u9734\u{27BEF}\u5BDB\u{21D5E}\u5AA4\u3625\u{29EB0}\u5AD1\u5BB7\u5CFC\u676E\u8593\u{29945}\u7461\u749D\u3875\u{21D53}\u{2369E}\u{26021}\u3EEC"],
@@ -3188,9 +3188,9 @@ var require_big5_added = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/dbcs-data.js
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/dbcs-data.js
 var require_dbcs_data = __commonJS({
-  "node_modules/iconv-lite/encodings/dbcs-data.js"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/dbcs-data.js"(exports, module) {
     "use strict";
     module.exports = {
       // == Japanese/ShiftJIS ====================================================
@@ -3435,9 +3435,9 @@ var require_dbcs_data = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/encodings/index.js
+// ../../tmp/aurral-classical/node_modules/iconv-lite/encodings/index.js
 var require_encodings = __commonJS({
-  "node_modules/iconv-lite/encodings/index.js"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/encodings/index.js"(exports, module) {
     "use strict";
     var modules = [
       require_internal(),
@@ -3462,9 +3462,9 @@ var require_encodings = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/lib/streams.js
+// ../../tmp/aurral-classical/node_modules/iconv-lite/lib/streams.js
 var require_streams = __commonJS({
-  "node_modules/iconv-lite/lib/streams.js"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/lib/streams.js"(exports, module) {
     "use strict";
     var Buffer2 = require_safer().Buffer;
     module.exports = function(stream_module) {
@@ -3557,9 +3557,9 @@ var require_streams = __commonJS({
   }
 });
 
-// node_modules/iconv-lite/lib/index.js
+// ../../tmp/aurral-classical/node_modules/iconv-lite/lib/index.js
 var require_lib = __commonJS({
-  "node_modules/iconv-lite/lib/index.js"(exports, module) {
+  "../../tmp/aurral-classical/node_modules/iconv-lite/lib/index.js"(exports, module) {
     "use strict";
     var Buffer2 = require_safer().Buffer;
     var bomHandling = require_bom_handling();
@@ -3677,9 +3677,9 @@ var require_lib = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/utils.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/utils.js
 var require_utils = __commonJS({
-  "node_modules/node-taglib-sharp/dist/utils.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/utils.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.DateUtils = exports.StringUtils = exports.NumberUtils = exports.ArrayUtils = exports.FileUtils = exports.StringComparison = exports.Guards = void 0;
@@ -4007,9 +4007,9 @@ var require_utils = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/byteVector.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/byteVector.js
 var require_byteVector = __commonJS({
-  "node_modules/node-taglib-sharp/dist/byteVector.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/byteVector.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ByteVector = exports.Encoding = exports.StringType = void 0;
@@ -5213,9 +5213,9 @@ var require_byteVector = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/errors.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/errors.js
 var require_errors = __commonJS({
-  "node_modules/node-taglib-sharp/dist/errors.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/errors.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.UnsupportedFormatError = exports.NotSupportedError = exports.NotImplementedError = exports.CorruptFileError = void 0;
@@ -5246,9 +5246,9 @@ var require_errors = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/stream.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/stream.js
 var require_stream = __commonJS({
-  "node_modules/node-taglib-sharp/dist/stream.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/stream.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Stream = exports.SeekOrigin = void 0;
@@ -5359,9 +5359,9 @@ var require_stream = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/fileAbstraction.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/fileAbstraction.js
 var require_fileAbstraction = __commonJS({
-  "node_modules/node-taglib-sharp/dist/fileAbstraction.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/fileAbstraction.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.LocalFileAbstraction = void 0;
@@ -5399,9 +5399,9 @@ var require_fileAbstraction = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/tag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/tag.js
 var require_tag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/tag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/tag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Tag = exports.TagTypes = void 0;
@@ -6811,9 +6811,9 @@ var require_tag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/file.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/file.js
 var require_file = __commonJS({
-  "node_modules/node-taglib-sharp/dist/file.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/file.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.File = exports.FileAccessMode = exports.ReadStyle = void 0;
@@ -7298,7 +7298,7 @@ var require_file = __commonJS({
   }
 });
 
-// node_modules/uuid/dist/esm-node/rng.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/rng.js
 import crypto from "crypto";
 function rng() {
   if (poolPtr > rnds8Pool.length - 16) {
@@ -7309,33 +7309,33 @@ function rng() {
 }
 var rnds8Pool, poolPtr;
 var init_rng = __esm({
-  "node_modules/uuid/dist/esm-node/rng.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/rng.js"() {
     rnds8Pool = new Uint8Array(256);
     poolPtr = rnds8Pool.length;
   }
 });
 
-// node_modules/uuid/dist/esm-node/regex.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/regex.js
 var regex_default;
 var init_regex = __esm({
-  "node_modules/uuid/dist/esm-node/regex.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/regex.js"() {
     regex_default = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000)$/i;
   }
 });
 
-// node_modules/uuid/dist/esm-node/validate.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/validate.js
 function validate(uuid) {
   return typeof uuid === "string" && regex_default.test(uuid);
 }
 var validate_default;
 var init_validate = __esm({
-  "node_modules/uuid/dist/esm-node/validate.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/validate.js"() {
     init_regex();
     validate_default = validate;
   }
 });
 
-// node_modules/uuid/dist/esm-node/stringify.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/stringify.js
 function stringify(arr, offset = 0) {
   const uuid = (byteToHex[arr[offset + 0]] + byteToHex[arr[offset + 1]] + byteToHex[arr[offset + 2]] + byteToHex[arr[offset + 3]] + "-" + byteToHex[arr[offset + 4]] + byteToHex[arr[offset + 5]] + "-" + byteToHex[arr[offset + 6]] + byteToHex[arr[offset + 7]] + "-" + byteToHex[arr[offset + 8]] + byteToHex[arr[offset + 9]] + "-" + byteToHex[arr[offset + 10]] + byteToHex[arr[offset + 11]] + byteToHex[arr[offset + 12]] + byteToHex[arr[offset + 13]] + byteToHex[arr[offset + 14]] + byteToHex[arr[offset + 15]]).toLowerCase();
   if (!validate_default(uuid)) {
@@ -7345,7 +7345,7 @@ function stringify(arr, offset = 0) {
 }
 var byteToHex, stringify_default;
 var init_stringify = __esm({
-  "node_modules/uuid/dist/esm-node/stringify.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/stringify.js"() {
     init_validate();
     byteToHex = [];
     for (let i = 0; i < 256; ++i) {
@@ -7355,7 +7355,7 @@ var init_stringify = __esm({
   }
 });
 
-// node_modules/uuid/dist/esm-node/v1.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/v1.js
 function v1(options, buf, offset) {
   let i = buf && offset || 0;
   const b = buf || new Array(16);
@@ -7406,7 +7406,7 @@ function v1(options, buf, offset) {
 }
 var _nodeId, _clockseq, _lastMSecs, _lastNSecs, v1_default;
 var init_v1 = __esm({
-  "node_modules/uuid/dist/esm-node/v1.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/v1.js"() {
     init_rng();
     init_stringify();
     _lastMSecs = 0;
@@ -7415,7 +7415,7 @@ var init_v1 = __esm({
   }
 });
 
-// node_modules/uuid/dist/esm-node/parse.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/parse.js
 function parse(uuid) {
   if (!validate_default(uuid)) {
     throw TypeError("Invalid UUID");
@@ -7442,13 +7442,13 @@ function parse(uuid) {
 }
 var parse_default;
 var init_parse = __esm({
-  "node_modules/uuid/dist/esm-node/parse.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/parse.js"() {
     init_validate();
     parse_default = parse;
   }
 });
 
-// node_modules/uuid/dist/esm-node/v35.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/v35.js
 function stringToBytes(str) {
   str = unescape(encodeURIComponent(str));
   const bytes = [];
@@ -7493,7 +7493,7 @@ function v35_default(name, version2, hashfunc) {
 }
 var DNS, URL2;
 var init_v35 = __esm({
-  "node_modules/uuid/dist/esm-node/v35.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/v35.js"() {
     init_stringify();
     init_parse();
     DNS = "6ba7b810-9dad-11d1-80b4-00c04fd430c8";
@@ -7501,7 +7501,7 @@ var init_v35 = __esm({
   }
 });
 
-// node_modules/uuid/dist/esm-node/md5.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/md5.js
 import crypto2 from "crypto";
 function md5(bytes) {
   if (Array.isArray(bytes)) {
@@ -7513,15 +7513,15 @@ function md5(bytes) {
 }
 var md5_default;
 var init_md5 = __esm({
-  "node_modules/uuid/dist/esm-node/md5.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/md5.js"() {
     md5_default = md5;
   }
 });
 
-// node_modules/uuid/dist/esm-node/v3.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/v3.js
 var v3, v3_default;
 var init_v3 = __esm({
-  "node_modules/uuid/dist/esm-node/v3.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/v3.js"() {
     init_v35();
     init_md5();
     v3 = v35_default("v3", 48, md5_default);
@@ -7529,7 +7529,7 @@ var init_v3 = __esm({
   }
 });
 
-// node_modules/uuid/dist/esm-node/v4.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/v4.js
 function v4(options, buf, offset) {
   options = options || {};
   const rnds = options.random || (options.rng || rng)();
@@ -7546,14 +7546,14 @@ function v4(options, buf, offset) {
 }
 var v4_default;
 var init_v4 = __esm({
-  "node_modules/uuid/dist/esm-node/v4.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/v4.js"() {
     init_rng();
     init_stringify();
     v4_default = v4;
   }
 });
 
-// node_modules/uuid/dist/esm-node/sha1.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/sha1.js
 import crypto3 from "crypto";
 function sha1(bytes) {
   if (Array.isArray(bytes)) {
@@ -7565,15 +7565,15 @@ function sha1(bytes) {
 }
 var sha1_default;
 var init_sha1 = __esm({
-  "node_modules/uuid/dist/esm-node/sha1.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/sha1.js"() {
     sha1_default = sha1;
   }
 });
 
-// node_modules/uuid/dist/esm-node/v5.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/v5.js
 var v5, v5_default;
 var init_v5 = __esm({
-  "node_modules/uuid/dist/esm-node/v5.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/v5.js"() {
     init_v35();
     init_sha1();
     v5 = v35_default("v5", 80, sha1_default);
@@ -7581,15 +7581,15 @@ var init_v5 = __esm({
   }
 });
 
-// node_modules/uuid/dist/esm-node/nil.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/nil.js
 var nil_default;
 var init_nil = __esm({
-  "node_modules/uuid/dist/esm-node/nil.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/nil.js"() {
     nil_default = "00000000-0000-0000-0000-000000000000";
   }
 });
 
-// node_modules/uuid/dist/esm-node/version.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/version.js
 function version(uuid) {
   if (!validate_default(uuid)) {
     throw TypeError("Invalid UUID");
@@ -7598,13 +7598,13 @@ function version(uuid) {
 }
 var version_default;
 var init_version = __esm({
-  "node_modules/uuid/dist/esm-node/version.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/version.js"() {
     init_validate();
     version_default = version;
   }
 });
 
-// node_modules/uuid/dist/esm-node/index.js
+// ../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/index.js
 var esm_node_exports = {};
 __export(esm_node_exports, {
   NIL: () => nil_default,
@@ -7618,7 +7618,7 @@ __export(esm_node_exports, {
   version: () => version_default
 });
 var init_esm_node = __esm({
-  "node_modules/uuid/dist/esm-node/index.js"() {
+  "../../tmp/aurral-classical/node_modules/uuid/dist/esm-node/index.js"() {
     init_v1();
     init_v3();
     init_v4();
@@ -7631,9 +7631,9 @@ var init_esm_node = __esm({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/uuidWrapper.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/uuidWrapper.js
 var require_uuidWrapper = __commonJS({
-  "node_modules/node-taglib-sharp/dist/uuidWrapper.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/uuidWrapper.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var Uuid = (init_esm_node(), __toCommonJS(esm_node_exports));
@@ -7712,9 +7712,9 @@ var require_uuidWrapper = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/combinedTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/combinedTag.js
 var require_combinedTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/combinedTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/combinedTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var errors_1 = require_errors();
@@ -8378,9 +8378,9 @@ var require_combinedTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/genres.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/genres.js
 var require_genres = __commonJS({
-  "node_modules/node-taglib-sharp/dist/genres.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/genres.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var Genres = class _Genres {
@@ -8649,9 +8649,9 @@ var require_genres = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/picture.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/picture.js
 var require_picture = __commonJS({
-  "node_modules/node-taglib-sharp/dist/picture.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/picture.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.PictureLazy = exports.Picture = exports.PictureType = void 0;
@@ -9166,9 +9166,9 @@ var require_picture = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/properties.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/properties.js
 var require_properties = __commonJS({
-  "node_modules/node-taglib-sharp/dist/properties.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/properties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Properties = exports.MediaTypes = void 0;
@@ -9307,9 +9307,9 @@ var require_properties = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ape/apeTagFooter.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ape/apeTagFooter.js
 var require_apeTagFooter = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ape/apeTagFooter.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ape/apeTagFooter.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ApeTagFooter = exports.ApeTagFooterFlags = void 0;
@@ -9464,9 +9464,9 @@ var require_apeTagFooter = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ape/apeTagItem.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ape/apeTagItem.js
 var require_apeTagItem = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ape/apeTagItem.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ape/apeTagItem.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ApeTagItem = exports.ApeTagItemType = void 0;
@@ -9657,9 +9657,9 @@ var require_apeTagItem = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ape/apeTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ape/apeTag.js
 var require_apeTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ape/apeTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ape/apeTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var apeTagFooter_1 = require_apeTagFooter();
@@ -10689,9 +10689,9 @@ var require_apeTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/id3v2Settings.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/id3v2Settings.js
 var require_id3v2Settings = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/id3v2Settings.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/id3v2Settings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -10888,9 +10888,9 @@ var require_id3v2Settings = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v1/id3v1Tag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v1/id3v1Tag.js
 var require_id3v1Tag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v1/id3v1Tag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v1/id3v1Tag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var genres_1 = require_genres();
@@ -11106,9 +11106,9 @@ var require_id3v1Tag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/syncData.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/syncData.js
 var require_syncData = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/syncData.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/syncData.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -11212,9 +11212,9 @@ var require_syncData = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frameIdentifiers.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frameIdentifiers.js
 var require_frameIdentifiers = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frameIdentifiers.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frameIdentifiers.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.FrameIdentifiers = exports.FrameIdentifier = void 0;
@@ -11549,9 +11549,9 @@ var require_frameIdentifiers = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/frameHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/frameHeader.js
 var require_frameHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/frameHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/frameHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Id3v2FrameHeader = exports.Id3v2FrameFlags = void 0;
@@ -11736,9 +11736,9 @@ var require_frameHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/frame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/frame.js
 var require_frame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/frame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/frame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Frame = exports.FrameClassType = void 0;
@@ -11998,9 +11998,9 @@ var require_frame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/attachmentFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/attachmentFrame.js
 var require_attachmentFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/attachmentFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/attachmentFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var id3v2Settings_1 = require_id3v2Settings();
@@ -12353,9 +12353,9 @@ var require_attachmentFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/commentsFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/commentsFrame.js
 var require_commentsFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/commentsFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/commentsFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var id3v2Settings_1 = require_id3v2Settings();
@@ -12593,9 +12593,9 @@ var require_commentsFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/id3v2ExtendedHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/id3v2ExtendedHeader.js
 var require_id3v2ExtendedHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/id3v2ExtendedHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/id3v2ExtendedHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var syncData_1 = require_syncData();
@@ -12635,9 +12635,9 @@ var require_id3v2ExtendedHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/id3v2TagHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/id3v2TagHeader.js
 var require_id3v2TagHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/id3v2TagHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/id3v2TagHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Id3v2TagHeader = exports.Id3v2TagHeaderFlags = void 0;
@@ -12797,9 +12797,9 @@ var require_id3v2TagHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/id3v2TagFooter.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/id3v2TagFooter.js
 var require_id3v2TagFooter = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/id3v2TagFooter.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/id3v2TagFooter.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var id3v2Settings_1 = require_id3v2Settings();
@@ -12961,9 +12961,9 @@ var require_id3v2TagFooter = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/uniqueFileIdentifierFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/uniqueFileIdentifierFrame.js
 var require_uniqueFileIdentifierFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/uniqueFileIdentifierFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/uniqueFileIdentifierFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -13088,9 +13088,9 @@ var require_uniqueFileIdentifierFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/unsynchronizedLyricsFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/unsynchronizedLyricsFrame.js
 var require_unsynchronizedLyricsFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/unsynchronizedLyricsFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/unsynchronizedLyricsFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var id3v2Settings_1 = require_id3v2Settings();
@@ -13315,9 +13315,9 @@ var require_unsynchronizedLyricsFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/musicCdIdentifierFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/musicCdIdentifierFrame.js
 var require_musicCdIdentifierFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/musicCdIdentifierFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/musicCdIdentifierFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -13397,9 +13397,9 @@ var require_musicCdIdentifierFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/playCountFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/playCountFrame.js
 var require_playCountFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/playCountFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/playCountFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -13495,9 +13495,9 @@ var require_playCountFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/popularimeterFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/popularimeterFrame.js
 var require_popularimeterFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/popularimeterFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/popularimeterFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -13656,9 +13656,9 @@ var require_popularimeterFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/privateFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/privateFrame.js
 var require_privateFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/privateFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/privateFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -13779,9 +13779,9 @@ var require_privateFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/termsOfUseFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/termsOfUseFrame.js
 var require_termsOfUseFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/termsOfUseFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/termsOfUseFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var id3v2Settings_1 = require_id3v2Settings();
@@ -13951,9 +13951,9 @@ var require_termsOfUseFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/unknownFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/unknownFrame.js
 var require_unknownFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/unknownFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/unknownFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -14027,9 +14027,9 @@ var require_unknownFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/utilTypes.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/utilTypes.js
 var require_utilTypes = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/utilTypes.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/utilTypes.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.EventType = exports.TimestampFormat = exports.SynchronizedTextType = void 0;
@@ -14082,9 +14082,9 @@ var require_utilTypes = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/eventTimeCodeFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/eventTimeCodeFrame.js
 var require_eventTimeCodeFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/eventTimeCodeFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/eventTimeCodeFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.EventTimeCodeFrame = exports.EventTimeCode = void 0;
@@ -14271,9 +14271,9 @@ var require_eventTimeCodeFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/relativeVolumeFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/relativeVolumeFrame.js
 var require_relativeVolumeFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/relativeVolumeFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/relativeVolumeFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.RelativeVolumeFrame = exports.ChannelData = exports.ChannelType = void 0;
@@ -14576,9 +14576,9 @@ var require_relativeVolumeFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/synchronizedLyricsFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/synchronizedLyricsFrame.js
 var require_synchronizedLyricsFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/synchronizedLyricsFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/synchronizedLyricsFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SynchronizedLyricsFrame = exports.SynchronizedText = void 0;
@@ -14901,9 +14901,9 @@ var require_synchronizedLyricsFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/textInformationFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/textInformationFrame.js
 var require_textInformationFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/textInformationFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/textInformationFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.UserTextInformationFrame = exports.TextInformationFrame = void 0;
@@ -15412,9 +15412,9 @@ var require_textInformationFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/urlLinkFrame.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/urlLinkFrame.js
 var require_urlLinkFrame = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/urlLinkFrame.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/urlLinkFrame.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.UserUrlLinkFrame = exports.UrlLinkFrame = void 0;
@@ -15728,9 +15728,9 @@ var require_urlLinkFrame = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/frames/frameFactory.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/frameFactory.js
 var require_frameFactory = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/frames/frameFactory.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/frames/frameFactory.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Id3v2FrameFactory = void 0;
@@ -15899,9 +15899,9 @@ var require_frameFactory = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/id3v2/id3v2Tag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/id3v2Tag.js
 var require_id3v2Tag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/id3v2/id3v2Tag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/id3v2/id3v2Tag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var attachmentFrame_1 = require_attachmentFrame();
@@ -17314,9 +17314,9 @@ var require_id3v2Tag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/sandwich/tagParsers.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/sandwich/tagParsers.js
 var require_tagParsers = __commonJS({
-  "node_modules/node-taglib-sharp/dist/sandwich/tagParsers.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/sandwich/tagParsers.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var TagParser = class {
@@ -17352,9 +17352,9 @@ var require_tagParsers = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/sandwich/endTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/sandwich/endTag.js
 var require_endTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/sandwich/endTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/sandwich/endTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var apeTag_1 = require_apeTag();
@@ -17483,9 +17483,9 @@ var require_endTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/sandwich/startTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/sandwich/startTag.js
 var require_startTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/sandwich/startTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/sandwich/startTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var apeTag_1 = require_apeTag();
@@ -17594,9 +17594,9 @@ var require_startTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/sandwich/sandwichTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/sandwich/sandwichTag.js
 var require_sandwichTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/sandwich/sandwichTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/sandwich/sandwichTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var combinedTag_1 = require_combinedTag();
@@ -17652,9 +17652,9 @@ var require_sandwichTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/settings.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/settings.js
 var require_settings = __commonJS({
-  "node_modules/node-taglib-sharp/dist/settings.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/settings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var Settings = class {
@@ -17680,9 +17680,9 @@ var require_settings = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/sandwich/sandwichFile.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/sandwich/sandwichFile.js
 var require_sandwichFile = __commonJS({
-  "node_modules/node-taglib-sharp/dist/sandwich/sandwichFile.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/sandwich/sandwichFile.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var sandwichTag_1 = require_sandwichTag();
@@ -17792,9 +17792,9 @@ var require_sandwichFile = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/mpeg4AudioTypes.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4AudioTypes.js
 var require_mpeg4AudioTypes = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/mpeg4AudioTypes.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4AudioTypes.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.default = [
@@ -17848,9 +17848,9 @@ var require_mpeg4AudioTypes = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/aac/aacAudioHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/aac/aacAudioHeader.js
 var require_aacAudioHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/aac/aacAudioHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/aac/aacAudioHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpeg4AudioTypes_1 = require_mpeg4AudioTypes();
@@ -17993,9 +17993,9 @@ var require_aacAudioHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/aac/aacFileSettings.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/aac/aacFileSettings.js
 var require_aacFileSettings = __commonJS({
-  "node_modules/node-taglib-sharp/dist/aac/aacFileSettings.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/aac/aacFileSettings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var tag_1 = require_tag();
@@ -18077,9 +18077,9 @@ var require_aacFileSettings = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/aac/aacFile.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/aac/aacFile.js
 var require_aacFile = __commonJS({
-  "node_modules/node-taglib-sharp/dist/aac/aacFile.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/aac/aacFile.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var aacAudioHeader_1 = require_aacAudioHeader();
@@ -18120,9 +18120,9 @@ var require_aacFile = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/aiff/aiffFileSettings.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/aiff/aiffFileSettings.js
 var require_aiffFileSettings = __commonJS({
-  "node_modules/node-taglib-sharp/dist/aiff/aiffFileSettings.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/aiff/aiffFileSettings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var tag_1 = require_tag();
@@ -18154,9 +18154,9 @@ var require_aiffFileSettings = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/aiff/aiffStreamHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/aiff/aiffStreamHeader.js
 var require_aiffStreamHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/aiff/aiffStreamHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/aiff/aiffStreamHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -18221,9 +18221,9 @@ var require_aiffStreamHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/aiff/aiffFile.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/aiff/aiffFile.js
 var require_aiffFile = __commonJS({
-  "node_modules/node-taglib-sharp/dist/aiff/aiffFile.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/aiff/aiffFile.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var aiffFileSettings_1 = require_aiffFileSettings();
@@ -18398,9 +18398,9 @@ var require_aiffFile = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ape/apeFileSettings.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ape/apeFileSettings.js
 var require_apeFileSettings = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ape/apeFileSettings.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ape/apeFileSettings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var tag_1 = require_tag();
@@ -18482,9 +18482,9 @@ var require_apeFileSettings = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ape/apeStreamHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ape/apeStreamHeader.js
 var require_apeStreamHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ape/apeStreamHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ape/apeStreamHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ApeStreamHeader = exports.ApeCompressionLevel = void 0;
@@ -18588,9 +18588,9 @@ var require_apeStreamHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ape/apeFile.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ape/apeFile.js
 var require_apeFile = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ape/apeFile.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ape/apeFile.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var apeFileSettings_1 = require_apeFileSettings();
@@ -18631,9 +18631,9 @@ var require_apeFile = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/readWriteUtils.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/readWriteUtils.js
 var require_readWriteUtils = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/readWriteUtils.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/readWriteUtils.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var uuidWrapper_1 = require_uuidWrapper();
@@ -18711,9 +18711,9 @@ var require_readWriteUtils = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/objects/baseObject.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/baseObject.js
 var require_baseObject = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/objects/baseObject.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/baseObject.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var readWriteUtils_1 = require_readWriteUtils();
@@ -18782,9 +18782,9 @@ var require_baseObject = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/constants.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/constants.js
 var require_constants = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/constants.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/constants.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Guids = exports.ObjectType = void 0;
@@ -18840,9 +18840,9 @@ var require_constants = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/objects/contentDescriptionObject.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/contentDescriptionObject.js
 var require_contentDescriptionObject = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/objects/contentDescriptionObject.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/contentDescriptionObject.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var baseObject_1 = require_baseObject();
@@ -18990,9 +18990,9 @@ var require_contentDescriptionObject = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/objects/descriptorBase.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/descriptorBase.js
 var require_descriptorBase = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/objects/descriptorBase.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/descriptorBase.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.DescriptorBase = exports.DataType = void 0;
@@ -19165,9 +19165,9 @@ var require_descriptorBase = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/objects/extendedContentDescriptionObject.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/extendedContentDescriptionObject.js
 var require_extendedContentDescriptionObject = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/objects/extendedContentDescriptionObject.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/extendedContentDescriptionObject.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ExtendedContentDescriptionObject = exports.ContentDescriptor = void 0;
@@ -19382,9 +19382,9 @@ var require_extendedContentDescriptionObject = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/objects/metadataLibraryObject.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/metadataLibraryObject.js
 var require_metadataLibraryObject = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/objects/metadataLibraryObject.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/metadataLibraryObject.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.MetadataLibraryObject = exports.MetadataDescriptor = void 0;
@@ -19636,9 +19636,9 @@ var require_metadataLibraryObject = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/asfTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/asfTag.js
 var require_asfTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/asfTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/asfTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var contentDescriptionObject_1 = require_contentDescriptionObject();
@@ -20639,9 +20639,9 @@ var require_asfTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/objects/filePropertiesObject.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/filePropertiesObject.js
 var require_filePropertiesObject = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/objects/filePropertiesObject.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/filePropertiesObject.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.FilePropertiesFlags = void 0;
@@ -20796,9 +20796,9 @@ var require_filePropertiesObject = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/objects/unknownObject.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/unknownObject.js
 var require_unknownObject = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/objects/unknownObject.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/unknownObject.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var baseObject_1 = require_baseObject();
@@ -20848,9 +20848,9 @@ var require_unknownObject = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/objects/headerExtensionObject.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/headerExtensionObject.js
 var require_headerExtensionObject = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/objects/headerExtensionObject.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/headerExtensionObject.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var baseObject_1 = require_baseObject();
@@ -20940,9 +20940,9 @@ var require_headerExtensionObject = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/objects/paddingObject.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/paddingObject.js
 var require_paddingObject = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/objects/paddingObject.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/paddingObject.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var baseObject_1 = require_baseObject();
@@ -21014,9 +21014,9 @@ var require_paddingObject = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/riffBitmapInfoHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffBitmapInfoHeader.js
 var require_riffBitmapInfoHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/riffBitmapInfoHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffBitmapInfoHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var errors_1 = require_errors();
@@ -22455,9 +22455,9 @@ var require_riffBitmapInfoHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/riffWaveFormatEx.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffWaveFormatEx.js
 var require_riffWaveFormatEx = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/riffWaveFormatEx.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffWaveFormatEx.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var errors_1 = require_errors();
@@ -22825,9 +22825,9 @@ var require_riffWaveFormatEx = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/objects/streamPropertiesObject.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/streamPropertiesObject.js
 var require_streamPropertiesObject = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/objects/streamPropertiesObject.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/streamPropertiesObject.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var baseObject_1 = require_baseObject();
@@ -22949,9 +22949,9 @@ var require_streamPropertiesObject = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/objects/headerObject.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/headerObject.js
 var require_headerObject = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/objects/headerObject.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/objects/headerObject.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var baseObject_1 = require_baseObject();
@@ -23146,9 +23146,9 @@ var require_headerObject = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/asf/asfFile.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/asfFile.js
 var require_asfFile = __commonJS({
-  "node_modules/node-taglib-sharp/dist/asf/asfFile.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/asf/asfFile.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var asfTag_1 = require_asfTag();
@@ -23228,9 +23228,9 @@ var require_asfFile = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/flac/flacBlock.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/flac/flacBlock.js
 var require_flacBlock = __commonJS({
-  "node_modules/node-taglib-sharp/dist/flac/flacBlock.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/flac/flacBlock.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.FlacBlock = exports.FlacBlockType = void 0;
@@ -23379,9 +23379,9 @@ var require_flacBlock = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/flac/flacFileSettings.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/flac/flacFileSettings.js
 var require_flacFileSettings = __commonJS({
-  "node_modules/node-taglib-sharp/dist/flac/flacFileSettings.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/flac/flacFileSettings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var tag_1 = require_tag();
@@ -23463,9 +23463,9 @@ var require_flacFileSettings = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/flac/flacStreamHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/flac/flacStreamHeader.js
 var require_flacStreamHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/flac/flacStreamHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/flac/flacStreamHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var errors_1 = require_errors();
@@ -23542,9 +23542,9 @@ var require_flacStreamHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/xiph/xiphPicture.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/xiph/xiphPicture.js
 var require_xiphPicture = __commonJS({
-  "node_modules/node-taglib-sharp/dist/xiph/xiphPicture.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/xiph/xiphPicture.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -23802,9 +23802,9 @@ var require_xiphPicture = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/xiph/xiphSettings.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/xiph/xiphSettings.js
 var require_xiphSettings = __commonJS({
-  "node_modules/node-taglib-sharp/dist/xiph/xiphSettings.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/xiph/xiphSettings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var XiphSettings = class {
@@ -23835,9 +23835,9 @@ var require_xiphSettings = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/xiph/xiphComment.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/xiph/xiphComment.js
 var require_xiphComment = __commonJS({
-  "node_modules/node-taglib-sharp/dist/xiph/xiphComment.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/xiph/xiphComment.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var xiphPicture_1 = require_xiphPicture();
@@ -24878,9 +24878,9 @@ var require_xiphComment = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/flac/flacTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/flac/flacTag.js
 var require_flacTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/flac/flacTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/flac/flacTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var combinedTag_1 = require_combinedTag();
@@ -24992,9 +24992,9 @@ var require_flacTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/flac/flacFile.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/flac/flacFile.js
 var require_flacFile = __commonJS({
-  "node_modules/node-taglib-sharp/dist/flac/flacFile.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/flac/flacFile.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var endTag_1 = require_endTag();
@@ -25181,9 +25181,9 @@ var require_flacFile = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ebml/ebmlElement.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ebml/ebmlElement.js
 var require_ebmlElement = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ebml/ebmlElement.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ebml/ebmlElement.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var ebmlParser_1 = require_ebmlParser();
@@ -25317,9 +25317,9 @@ var require_ebmlElement = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ebml/ebmlParser.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ebml/ebmlParser.js
 var require_ebmlParser = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ebml/ebmlParser.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ebml/ebmlParser.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var ebmlElement_1 = require_ebmlElement();
@@ -25522,9 +25522,9 @@ var require_ebmlParser = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/matroska/matroskaIds.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaIds.js
 var require_matroskaIds = __commonJS({
-  "node_modules/node-taglib-sharp/dist/matroska/matroskaIds.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaIds.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.MatroskaIds = void 0;
@@ -25793,9 +25793,9 @@ var require_matroskaIds = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/matroska/matroskaAttachment.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaAttachment.js
 var require_matroskaAttachment = __commonJS({
-  "node_modules/node-taglib-sharp/dist/matroska/matroskaAttachment.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaAttachment.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var crypto4 = __require("crypto");
@@ -25962,9 +25962,9 @@ var require_matroskaAttachment = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/matroska/matroskaTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaTag.js
 var require_matroskaTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/matroska/matroskaTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var utils_1 = require_utils();
@@ -25997,9 +25997,9 @@ var require_matroskaTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/matroska/matroskaTagTarget.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaTagTarget.js
 var require_matroskaTagTarget = __commonJS({
-  "node_modules/node-taglib-sharp/dist/matroska/matroskaTagTarget.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaTagTarget.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.MatroskaTagTarget = exports.MatroskaTagTargetType = void 0;
@@ -26141,9 +26141,9 @@ var require_matroskaTagTarget = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/matroska/matroskaTagCollection.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaTagCollection.js
 var require_matroskaTagCollection = __commonJS({
-  "node_modules/node-taglib-sharp/dist/matroska/matroskaTagCollection.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaTagCollection.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var genres_1 = require_genres();
@@ -26442,9 +26442,9 @@ var require_matroskaTagCollection = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/matroska/matroskaTagValue.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaTagValue.js
 var require_matroskaTagValue = __commonJS({
-  "node_modules/node-taglib-sharp/dist/matroska/matroskaTagValue.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaTagValue.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var ebmlParser_1 = require_ebmlParser();
@@ -26622,9 +26622,9 @@ var require_matroskaTagValue = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/matroska/tracks/track.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/tracks/track.js
 var require_track = __commonJS({
-  "node_modules/node-taglib-sharp/dist/matroska/tracks/track.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/tracks/track.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Track = exports.MatroskaTrackType = void 0;
@@ -26795,9 +26795,9 @@ var require_track = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/matroska/tracks/audioTrack.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/tracks/audioTrack.js
 var require_audioTrack = __commonJS({
-  "node_modules/node-taglib-sharp/dist/matroska/tracks/audioTrack.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/tracks/audioTrack.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var matroskaIds_1 = require_matroskaIds();
@@ -26841,9 +26841,9 @@ var require_audioTrack = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/matroska/tracks/videoTrack.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/tracks/videoTrack.js
 var require_videoTrack = __commonJS({
-  "node_modules/node-taglib-sharp/dist/matroska/tracks/videoTrack.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/tracks/videoTrack.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.VideoTrack = exports.VideoStereoMode = exports.VideoInterlaceFlag = exports.VideoDisplayUnits = exports.VideoAspectRatioMode = void 0;
@@ -27002,9 +27002,9 @@ var require_videoTrack = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/matroska/tracks/trackFactory.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/tracks/trackFactory.js
 var require_trackFactory = __commonJS({
-  "node_modules/node-taglib-sharp/dist/matroska/tracks/trackFactory.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/tracks/trackFactory.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var audioTrack_1 = require_audioTrack();
@@ -27034,9 +27034,9 @@ var require_trackFactory = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ebml/ids.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ebml/ids.js
 var require_ids = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ebml/ids.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ebml/ids.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.EbmlIds = void 0;
@@ -27055,9 +27055,9 @@ var require_ids = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/matroska/matroskaFile.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaFile.js
 var require_matroskaFile = __commonJS({
-  "node_modules/node-taglib-sharp/dist/matroska/matroskaFile.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/matroska/matroskaFile.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var ebmlParser_1 = require_ebmlParser();
@@ -27247,9 +27247,9 @@ var require_matroskaFile = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg/mpegAudioFileSettings.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegAudioFileSettings.js
 var require_mpegAudioFileSettings = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg/mpegAudioFileSettings.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegAudioFileSettings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var tag_1 = require_tag();
@@ -27331,9 +27331,9 @@ var require_mpegAudioFileSettings = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg/vbrHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/vbrHeader.js
 var require_vbrHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg/vbrHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/vbrHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var VbrHeader = class {
@@ -27374,9 +27374,9 @@ var require_vbrHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg/mpegEnums.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegEnums.js
 var require_mpegEnums = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg/mpegEnums.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegEnums.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.MpegVersion = exports.ChannelMode = void 0;
@@ -27397,9 +27397,9 @@ var require_mpegEnums = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg/xingHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/xingHeader.js
 var require_xingHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg/xingHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/xingHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var vbrHeader_1 = require_vbrHeader();
@@ -27485,9 +27485,9 @@ var require_xingHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg/vbriHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/vbriHeader.js
 var require_vbriHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg/vbriHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/vbriHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var vbrHeader_1 = require_vbrHeader();
@@ -27524,9 +27524,9 @@ var require_vbriHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg/mpegAudioHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegAudioHeader.js
 var require_mpegAudioHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg/mpegAudioHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegAudioHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var xingHeader_1 = require_xingHeader();
@@ -27883,9 +27883,9 @@ var require_mpegAudioHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg/mpegAudioFile.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegAudioFile.js
 var require_mpegAudioFile = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg/mpegAudioFile.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegAudioFile.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpegAudioFileSettings_1 = require_mpegAudioFileSettings();
@@ -27938,9 +27938,9 @@ var require_mpegAudioFile = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg/mpegContainerFileSettings.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegContainerFileSettings.js
 var require_mpegContainerFileSettings = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg/mpegContainerFileSettings.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegContainerFileSettings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var tag_1 = require_tag();
@@ -27972,9 +27972,9 @@ var require_mpegContainerFileSettings = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg/mpegVideoHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegVideoHeader.js
 var require_mpegVideoHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg/mpegVideoHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegVideoHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var errors_1 = require_errors();
@@ -28049,9 +28049,9 @@ var require_mpegVideoHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg/mpegContainerFile.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegContainerFile.js
 var require_mpegContainerFile = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg/mpegContainerFile.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg/mpegContainerFile.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpegContainerFileSettings_1 = require_mpegContainerFileSettings();
@@ -28259,9 +28259,9 @@ var require_mpegContainerFile = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxType.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxType.js
 var require_mpeg4BoxType = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxType.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxType.js"(exports) {
     "use strict";
     var _a;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -28330,9 +28330,9 @@ var require_mpeg4BoxType = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxHeader.js
 var require_mpeg4BoxHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpeg4BoxType_1 = require_mpeg4BoxType();
@@ -28508,9 +28508,9 @@ var require_mpeg4BoxHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/mpeg4Box.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/mpeg4Box.js
 var require_mpeg4Box = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/mpeg4Box.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/mpeg4Box.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpeg4BoxHeader_1 = require_mpeg4BoxHeader();
@@ -28729,9 +28729,9 @@ var require_mpeg4Box = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/fullBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/fullBox.js
 var require_fullBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/fullBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/fullBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpeg4Box_1 = require_mpeg4Box();
@@ -28811,9 +28811,9 @@ var require_fullBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleAdditionalInfoBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleAdditionalInfoBox.js
 var require_appleAdditionalInfoBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleAdditionalInfoBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleAdditionalInfoBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var fullBox_1 = require_fullBox();
@@ -28869,9 +28869,9 @@ var require_appleAdditionalInfoBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleAnnotationBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleAnnotationBox.js
 var require_appleAnnotationBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleAnnotationBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleAnnotationBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpeg4Box_1 = require_mpeg4Box();
@@ -28908,9 +28908,9 @@ var require_appleAnnotationBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleDataBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleDataBox.js
 var require_appleDataBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleDataBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleDataBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.AppleDataBox = exports.AppleDataBoxFlagType = void 0;
@@ -28991,9 +28991,9 @@ var require_appleDataBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleItemListBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleItemListBox.js
 var require_appleItemListBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleItemListBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleItemListBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var appleAdditionalInfoBox_1 = require_appleAdditionalInfoBox();
@@ -29162,9 +29162,9 @@ var require_appleItemListBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoHandlerBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoHandlerBox.js
 var require_isoHandlerBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoHandlerBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoHandlerBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var fullBox_1 = require_fullBox();
@@ -29240,9 +29240,9 @@ var require_isoHandlerBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoMetaBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoMetaBox.js
 var require_isoMetaBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoMetaBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoMetaBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var fullBox_1 = require_fullBox();
@@ -29290,9 +29290,9 @@ var require_isoMetaBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/mpeg4HandlerType.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4HandlerType.js
 var require_mpeg4HandlerType = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/mpeg4HandlerType.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4HandlerType.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -29306,9 +29306,9 @@ var require_mpeg4HandlerType = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/appleTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/appleTag.js
 var require_appleTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/appleTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/appleTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var appleItemListBox_1 = require_appleItemListBox();
@@ -29961,9 +29961,9 @@ var require_appleTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoChunkLargeOffsetBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoChunkLargeOffsetBox.js
 var require_isoChunkLargeOffsetBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoChunkLargeOffsetBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoChunkLargeOffsetBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var fullBox_1 = require_fullBox();
@@ -30025,9 +30025,9 @@ var require_isoChunkLargeOffsetBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoChunkOffsetBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoChunkOffsetBox.js
 var require_isoChunkOffsetBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoChunkOffsetBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoChunkOffsetBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var fullBox_1 = require_fullBox();
@@ -30089,9 +30089,9 @@ var require_isoChunkOffsetBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoUserDataBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoUserDataBox.js
 var require_isoUserDataBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoUserDataBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoUserDataBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpeg4Box_1 = require_mpeg4Box();
@@ -30142,9 +30142,9 @@ var require_isoUserDataBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoFreeSpaceBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoFreeSpaceBox.js
 var require_isoFreeSpaceBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoFreeSpaceBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoFreeSpaceBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpeg4Box_1 = require_mpeg4Box();
@@ -30212,9 +30212,9 @@ var require_isoFreeSpaceBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxRenderer.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxRenderer.js
 var require_mpeg4BoxRenderer = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxRenderer.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxRenderer.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var isoFreeSpaceBox_1 = require_isoFreeSpaceBox();
@@ -30266,9 +30266,9 @@ var require_mpeg4BoxRenderer = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/descriptorTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/descriptorTag.js
 var require_descriptorTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/descriptorTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/descriptorTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.DescriptorTag = void 0;
@@ -30324,9 +30324,9 @@ var require_descriptorTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/descriptorTagReader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/descriptorTagReader.js
 var require_descriptorTagReader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/descriptorTagReader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/descriptorTagReader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.DescriptorTagReader = void 0;
@@ -30384,9 +30384,9 @@ var require_descriptorTagReader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleElementaryStreamDescriptor.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleElementaryStreamDescriptor.js
 var require_appleElementaryStreamDescriptor = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleElementaryStreamDescriptor.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/appleElementaryStreamDescriptor.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var fullBox_1 = require_fullBox();
@@ -30607,9 +30607,9 @@ var require_appleElementaryStreamDescriptor = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoSampleEntry.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoSampleEntry.js
 var require_isoSampleEntry = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoSampleEntry.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoSampleEntry.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpeg4Box_1 = require_mpeg4Box();
@@ -30647,9 +30647,9 @@ var require_isoSampleEntry = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoAudioSampleEntry.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoAudioSampleEntry.js
 var require_isoAudioSampleEntry = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoAudioSampleEntry.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoAudioSampleEntry.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var appleElementaryStreamDescriptor_1 = require_appleElementaryStreamDescriptor();
@@ -30725,9 +30725,9 @@ var require_isoAudioSampleEntry = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoVisualSampleEntry.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoVisualSampleEntry.js
 var require_isoVisualSampleEntry = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoVisualSampleEntry.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoVisualSampleEntry.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var isoSampleEntry_1 = require_isoSampleEntry();
@@ -30781,9 +30781,9 @@ var require_isoVisualSampleEntry = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoMovieHeaderBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoMovieHeaderBox.js
 var require_isoMovieHeaderBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoMovieHeaderBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoMovieHeaderBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var fullBox_1 = require_fullBox();
@@ -30894,9 +30894,9 @@ var require_isoMovieHeaderBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoSampleDescriptionBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoSampleDescriptionBox.js
 var require_isoSampleDescriptionBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoSampleDescriptionBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoSampleDescriptionBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var fullBox_1 = require_fullBox();
@@ -30934,9 +30934,9 @@ var require_isoSampleDescriptionBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoSampleTableBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoSampleTableBox.js
 var require_isoSampleTableBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoSampleTableBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoSampleTableBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpeg4Box_1 = require_mpeg4Box();
@@ -30965,9 +30965,9 @@ var require_isoSampleTableBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoUnknownSampleEntry.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoUnknownSampleEntry.js
 var require_isoUnknownSampleEntry = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoUnknownSampleEntry.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/isoUnknownSampleEntry.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var isoSampleEntry_1 = require_isoSampleEntry();
@@ -30997,9 +30997,9 @@ var require_isoUnknownSampleEntry = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/textBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/textBox.js
 var require_textBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/textBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/textBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpeg4Box_1 = require_mpeg4Box();
@@ -31029,9 +31029,9 @@ var require_textBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/unknownBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/unknownBox.js
 var require_unknownBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/unknownBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/unknownBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpeg4Box_1 = require_mpeg4Box();
@@ -31061,9 +31061,9 @@ var require_unknownBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/boxes/urlBox.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/urlBox.js
 var require_urlBox = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/boxes/urlBox.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/boxes/urlBox.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var mpeg4Box_1 = require_mpeg4Box();
@@ -31093,9 +31093,9 @@ var require_urlBox = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxFactory.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxFactory.js
 var require_mpeg4BoxFactory = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxFactory.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4BoxFactory.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var appleAdditionalInfoBox_1 = require_appleAdditionalInfoBox();
@@ -31220,9 +31220,9 @@ var require_mpeg4BoxFactory = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/mpeg4Utils.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4Utils.js
 var require_mpeg4Utils = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/mpeg4Utils.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4Utils.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var Mpeg4Utils = class {
@@ -31245,9 +31245,9 @@ var require_mpeg4Utils = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/mpeg4FileParser.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4FileParser.js
 var require_mpeg4FileParser = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/mpeg4FileParser.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4FileParser.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var isoAudioSampleEntry_1 = require_isoAudioSampleEntry();
@@ -31487,9 +31487,9 @@ var require_mpeg4FileParser = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/mpeg4/mpeg4File.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4File.js
 var require_mpeg4File = __commonJS({
-  "node_modules/node-taglib-sharp/dist/mpeg4/mpeg4File.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/mpeg4/mpeg4File.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var appleTag_1 = require_appleTag();
@@ -31673,9 +31673,9 @@ var require_mpeg4File = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ogg/oggFileSettings.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggFileSettings.js
 var require_oggFileSettings = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ogg/oggFileSettings.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggFileSettings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var OggFileSettings = class {
@@ -31705,9 +31705,9 @@ var require_oggFileSettings = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ogg/oggTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggTag.js
 var require_oggTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ogg/oggTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var combinedTag_1 = require_combinedTag();
@@ -31798,9 +31798,9 @@ var require_oggTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ogg/codecs/opus.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/codecs/opus.js
 var require_opus = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ogg/codecs/opus.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/codecs/opus.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -31920,9 +31920,9 @@ var require_opus = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ogg/codecs/theora.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/codecs/theora.js
 var require_theora = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ogg/codecs/theora.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/codecs/theora.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -32023,9 +32023,9 @@ var require_theora = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ogg/codecs/vorbis.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/codecs/vorbis.js
 var require_vorbis = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ogg/codecs/vorbis.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/codecs/vorbis.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -32139,9 +32139,9 @@ var require_vorbis = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ogg/codecs/codecFactory.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/codecs/codecFactory.js
 var require_codecFactory = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ogg/codecs/codecFactory.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/codecs/codecFactory.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var opus_1 = require_opus();
@@ -32198,9 +32198,9 @@ var require_codecFactory = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ogg/oggPageHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggPageHeader.js
 var require_oggPageHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ogg/oggPageHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggPageHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.OggPageHeader = exports.OggPageFlags = void 0;
@@ -32419,9 +32419,9 @@ var require_oggPageHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ogg/oggBitStream.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggBitStream.js
 var require_oggBitStream = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ogg/oggBitStream.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggBitStream.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codecFactory_1 = require_codecFactory();
@@ -32481,9 +32481,9 @@ var require_oggBitStream = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ogg/oggPage.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggPage.js
 var require_oggPage = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ogg/oggPage.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggPage.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -32602,9 +32602,9 @@ var require_oggPage = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ogg/oggPaginator.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggPaginator.js
 var require_oggPaginator = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ogg/oggPaginator.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggPaginator.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var oggPage_1 = require_oggPage();
@@ -32718,9 +32718,9 @@ var require_oggPaginator = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/ogg/oggFile.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggFile.js
 var require_oggFile = __commonJS({
-  "node_modules/node-taglib-sharp/dist/ogg/oggFile.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/ogg/oggFile.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var oggTag_1 = require_oggTag();
@@ -32886,9 +32886,9 @@ var require_oggFile = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/aviFileSettings.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/aviFileSettings.js
 var require_aviFileSettings = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/aviFileSettings.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/aviFileSettings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var tag_1 = require_tag();
@@ -32920,9 +32920,9 @@ var require_aviFileSettings = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/avi/aviStream.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/avi/aviStream.js
 var require_aviStream = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/avi/aviStream.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/avi/aviStream.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.AviStream = exports.AviStreamType = void 0;
@@ -33134,9 +33134,9 @@ var require_aviStream = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/avi/aviHeader.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/avi/aviHeader.js
 var require_aviHeader = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/avi/aviHeader.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/avi/aviHeader.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var aviStream_1 = require_aviStream();
@@ -33255,9 +33255,9 @@ var require_aviHeader = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/divxTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/divxTag.js
 var require_divxTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/divxTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/divxTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var genres_1 = require_genres();
@@ -33391,9 +33391,9 @@ var require_divxTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/riffList.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffList.js
 var require_riffList = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/riffList.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffList.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -33620,9 +33620,9 @@ var require_riffList = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/riffListTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffListTag.js
 var require_riffListTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/riffListTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffListTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -33758,9 +33758,9 @@ var require_riffListTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/infoTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/infoTag.js
 var require_infoTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/infoTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/infoTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var riffList_1 = require_riffList();
@@ -33989,9 +33989,9 @@ var require_infoTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/movieIdTag.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/movieIdTag.js
 var require_movieIdTag = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/movieIdTag.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/movieIdTag.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var riffList_1 = require_riffList();
@@ -34114,9 +34114,9 @@ var require_movieIdTag = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/riffChunk.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffChunk.js
 var require_riffChunk = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/riffChunk.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffChunk.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var byteVector_1 = require_byteVector();
@@ -34225,9 +34225,9 @@ var require_riffChunk = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/riffTags.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffTags.js
 var require_riffTags = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/riffTags.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffTags.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var combinedTag_1 = require_combinedTag();
@@ -34281,9 +34281,9 @@ var require_riffTags = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/waveFileSettings.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/waveFileSettings.js
 var require_waveFileSettings = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/waveFileSettings.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/waveFileSettings.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var tag_1 = require_tag();
@@ -34315,9 +34315,9 @@ var require_waveFileSettings = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/riff/riffFile.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffFile.js
 var require_riffFile = __commonJS({
-  "node_modules/node-taglib-sharp/dist/riff/riffFile.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/riff/riffFile.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var aviFileSettings_1 = require_aviFileSettings();
@@ -34621,9 +34621,9 @@ var require_riffFile = __commonJS({
   }
 });
 
-// node_modules/node-taglib-sharp/dist/index.js
+// ../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/index.js
 var require_dist = __commonJS({
-  "node_modules/node-taglib-sharp/dist/index.js"(exports) {
+  "../../tmp/aurral-classical/node_modules/node-taglib-sharp/dist/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.FlacFile = exports.FlacBlockType = exports.FlacBlock = exports.AsfUnknownObject = exports.AsfStreamPropertiesObject = exports.AsfPaddingObject = exports.AsfMetadataLibraryObject = exports.AsfMetadataDescriptor = exports.AsfHeaderObject = exports.AsfHeaderExtensionObject = exports.AsfFilePropertiesObject = exports.AsfExtendedContentDescriptionObject = exports.AsfContentDescriptor = exports.AsfObjectDataType = exports.AsfContentDescriptionObject = exports.AsfBaseObject = exports.AsfObjectType = exports.AsfTag = exports.AsfFile = exports.ApeTagItemType = exports.ApeTagItem = exports.ApeTag = exports.ApeFileSettings = exports.ApeFile = exports.AiffFile = exports.AacFileSettings = exports.AacFile = exports.StartTag = exports.SandwichTag = exports.SandwichFile = exports.EndTag = exports.TagTypes = exports.Tag = exports.Properties = exports.MediaTypes = exports.PictureType = exports.PictureLazy = exports.Picture = exports.Genres = exports.CombinedTag = exports.UuidWrapper = exports.SeekOrigin = exports.LocalFileAbstraction = exports.ReadStyle = exports.FileAccessMode = exports.File = exports.NotImplementedError = exports.CorruptFileError = exports.StringType = exports.ByteVector = void 0;
@@ -35334,7 +35334,7 @@ async function pruneCache(folder2, maxAgeMs) {
 }
 
 // src/version.js
-var VERSION = "2.0.2";
+var VERSION = "2.0.3";
 var REPOSITORY = "https://github.com/Collinlong1/aurral-classical";
 
 // src/mb.js
@@ -38277,7 +38277,7 @@ var Session = class {
     return true;
   }
   // Puts back the tags a file had before the plugin changed them, from the
-  // copy the plugin saved. A file with no saved copy is left alone.
+  // copy the plugin saved, or recovers the catalog credit for matching files.
   async untagFile(filePath, mode = "restore") {
     const real = await allowedPath(this.ctx, filePath);
     if (!real || !isAudioPath(real)) return "skipped";
@@ -38294,21 +38294,24 @@ var Session = class {
       return skip("unreadable");
     }
     const original = this.originals[real];
-    if (!original && !planned) return skip("no saved original tags");
-    if (tags.recordingMbid && !plan) this.excluded[tags.recordingMbid] = { at: Date.now() };
     let values = planned;
     if (!values) {
-      if (mode === "clear") values = { composer: [], work: [], workId: [] };
-      else {
+      if (original && mode === "clear") {
+        values = { composer: [], work: [], workId: [] };
+      } else if (original) {
         const kept = "albumArtistSpaced" in original ? original : { ...original, albumArtistSpaced: olderAlbumArtistSpaced(real, original) };
         values = Object.fromEntries(TAG_FIELDS.filter((field) => field in kept).map((field) => [field, kept[field]]));
+      } else if (mode === "restore") {
+        values = await this.catalogRestore(real, tags);
       }
+      if (!values) return skip("no saved original tags");
     }
     if (plan) {
       plan.push({ file: real, status: "planned", recording: tags.recordingMbid, restore: Boolean(original), values, current: readValues(real, Object.keys(values)) });
       return "planned";
     }
     const changed = await writeTags(real, values);
+    if (tags.recordingMbid) this.excluded[tags.recordingMbid] = { at: Date.now() };
     if (mode !== "clear") delete this.originals[real];
     const after = await fs4.stat(real);
     this.index[real] = { ...this.index[real] ?? {}, ...indexEntry(readTags(real), after) };
@@ -38318,7 +38321,53 @@ var Session = class {
       this.changedFiles++;
       ctx.log(`Removed classical tags from ${path5.basename(real)}`);
     }
-    return changed.length ? original && mode !== "clear" ? "restored" : "cleared" : "unchanged";
+    if (!changed.length) return "unchanged";
+    if (mode === "clear") return "cleared";
+    return original ? "restored" : "reconstructed";
+  }
+  async catalogRestore(real, tags) {
+    const { resolver, mb } = this.ctx;
+    if (!tags.recordingMbid || !tags.workId || this.excluded[tags.recordingMbid] || this.processed[real]?.reason === "classical tags removed") return null;
+    const fields = await resolver.resolve(tags.recordingMbid, {
+      trackArtistIds: tags.artistMbids,
+      albumArtistIds: tags.albumArtistMbids,
+      releaseGroupId: tags.releaseGroupMbid || null,
+      confirmed: true
+    });
+    if (!fields?.workId) return null;
+    const expected = {
+      artist: [fields.artist],
+      composer: fields.composers,
+      work: [fields.work],
+      workId: [fields.workId]
+    };
+    const current = readValues(real, Object.keys(expected));
+    if (JSON.stringify(current) !== JSON.stringify(expected)) return null;
+    let credit = "";
+    if (tags.releaseMbid) {
+      const release = await mb.get("release", tags.releaseMbid, RELEASE_INC);
+      const tracks = (release?.media || []).flatMap((medium) => medium.tracks || []);
+      const matches = tracks.filter((track2) => track2.recording?.id === tags.recordingMbid);
+      const track = matches.find((item) => item.title === tags.title) || matches[0];
+      credit = creditString(track?.["artist-credit"] || track?.recording?.["artist-credit"]);
+    }
+    credit ||= creditString(fields.recording?.["artist-credit"]);
+    if (!credit || credit === tags.artist) return null;
+    const values = { artist: [credit], composer: [], work: [], workId: [] };
+    if (tags.albumArtistMbids.length === 1) {
+      const catalogArtist = await resolver.getArtist(tags.albumArtistMbids[0]);
+      if (catalogArtist?.name) {
+        const [englishName] = await resolver.englishNames(catalogArtist);
+        if (tags.albumArtist === (englishName || catalogArtist.name)) {
+          values.albumArtist = [catalogArtist.name];
+          const { albumArtistSpaced } = readValues(real, ["albumArtistSpaced"]);
+          if (albumArtistSpaced.length === 1 && albumArtistSpaced[0] === tags.albumArtist) {
+            values.albumArtistSpaced = [catalogArtist.name];
+          }
+        }
+      }
+    }
+    return values;
   }
   // The album artist tags to write. Aurral shows an album credited to
   // several artists on the page of each, so a file should carry the album's
@@ -38570,6 +38619,7 @@ var fileOf = (ctx, id) => path6.join(folder(ctx), `${id}.json`);
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function untagMessage(counts, what, mode) {
   const parts = [`${counts.restored} restored`];
+  if (counts.reconstructed) parts.push(`${counts.reconstructed} rebuilt from MusicBrainz`);
   if (counts.cleared) parts.push(`${counts.cleared} cleared (existing backups retained)`);
   if (counts.unchanged) parts.push(`${counts.unchanged} already had no classical tags`);
   if (counts.skipped) parts.push(`${counts.skipped} skipped`);
@@ -38663,7 +38713,7 @@ async function applyRequest(ctx, id, actor) {
   if (request.state !== "waiting") return { message: request.message || "This tag request was written already." };
   request.state = "writing";
   save(ctx, request);
-  const counts = { restored: 0, cleared: 0, unchanged: 0, skipped: 0, changed: 0, left: 0 };
+  const counts = { restored: 0, reconstructed: 0, cleared: 0, unchanged: 0, skipped: 0, changed: 0, left: 0 };
   let session;
   const stats = await withTagging(
     ctx,

@@ -1,6 +1,6 @@
 {
   "name": "aurral-classical-plugin",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "scripts": {
     "build": "node build.mjs",
     "build:dev": "node build.mjs --dev",

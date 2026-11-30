@@ -76,10 +76,29 @@ takes a while, because musicbrainz.org limits how fast the plugin can look files
   signs that it isn't still do.
 - **Remove classical tags** (album menu, admins): puts back the tags the plugin
   saved before it first changed each file, and leaves those recordings alone until
-  they're tagged as classical again. Files it never tagged are left as they are.
+  they're tagged as classical again. It can also recover the MusicBrainz track
+  credit for files whose tags match the plugin's output when the original is missing.
 
 Both write at once, without a preview. Reload Aurral's web page after turning the
 plugin on to see the menu items.
+
+## Undoing tags after uninstalling and reinstalling
+
+Turning the plugin off keeps its saved originals. Uninstalling it deletes those
+backups and leaves the edited tags in your music files. To recover MusicBrainz
+credits after reinstalling, run **Remove classical tags** before tagging those
+files again. If the plugin tags them first, it saves the already-edited tags as
+the originals and uses that backup when you undo. If you customized **Name
+order** or **Separator**, restore those settings so the plugin can recognize the
+credit it previously wrote.
+
+When the file still matches the plugin's tagging format and MusicBrainz has a
+matching credit, Remove can rebuild the track artist credit and clear the
+plugin's composer and work tags. It can also recover the catalog name for a
+single album artist ID when the file's tag matches the plugin's English name.
+Any custom values the plugin overwrote before uninstalling are lost unless you
+have a separate backup. Exact recovery, including any original album-artist
+tags, requires the saved originals or a backup of the files.
 
 ## slskd download source
 
