@@ -25,8 +25,9 @@ export const TAG_FIELDS = ["artist", "albumArtist", "albumArtistSpaced", "albumA
 // Raised when the plugin writes more than before, so files it already
 // tagged are tagged once more by the schedule (2: the album artist; 3: one
 // album artist for albums credited to several; 4: a FLAC file's ALBUM ARTIST
-// as well as its ALBUMARTIST).
-const TAGGING_VERSION = 4;
+// as well as its ALBUMARTIST; 5: albums credited to several keep every
+// credited artist, and files version 3 or 4 reduced to one get them back).
+const TAGGING_VERSION = 5;
 // The artist tag's format: the Name order and Separator settings. A file
 // tagged in another format is tagged again by the Library pass.
 const formatOf = (resolver) => JSON.stringify([resolver.order, resolver.separator]);
@@ -277,14 +278,7 @@ class Session {
       }
       values = { artist: [fields.artist], composer: fields.composers };
       if (fields.workId) Object.assign(values, { work: [fields.work], workId: [fields.workId] });
-      // The album artist Aurral would file the album under, in English.
-      const albumArtist = await this.albumArtist(tags);
-      if (albumArtist?.name) {
-        values.albumArtist = [albumArtist.name];
-        // A FLAC file's ALBUM ARTIST, when it has one, gets the same name.
-        if (readValues(real, ["albumArtistSpaced"]).albumArtistSpaced.length) values.albumArtistSpaced = [albumArtist.name];
-      }
-      if (albumArtist?.id) values.albumArtistIds = [albumArtist.id];
+      Object.assign(values, await this.albumArtist(real, tags));
     }
     if (plan) {
       plan.push({ file: real, status: "planned", recording: tags.recordingMbid, values, current: readValues(real, Object.keys(values)) });
@@ -314,7 +308,13 @@ class Session {
       return true;
     }
     const after = await fs.stat(real);
-    this.index[real] = { ...this.index[real], ...statKey(after), artist: fields.artist, workId: fields.workId || "" };
+    this.index[real] = {
+      ...this.index[real],
+      ...statKey(after),
+      artist: fields.artist,
+      workId: fields.workId || "",
+      ...(values.albumArtistIds && { albumArtistMbids: values.albumArtistIds }),
+    };
     this.record(real, after, {
       v: TAGGING_VERSION,
       ...(this.format !== DEFAULT_FORMAT && { fmt: this.format }),
@@ -380,31 +380,47 @@ class Session {
     return changed.length ? (original && mode !== "clear" ? "restored" : "cleared") : "unchanged";
   }
 
-  // Aurral files an album under one album artist ID and names it after the
-  // album artist tag. A file with one ID keeps it (Aurral files the album by
-  // it already) and gets its name in English. A file with several IDs, as a
-  // release credited "Composer; Orchestra, Conductor" is tagged, gives Aurral
-  // no ID, and the whole credit becomes an artist of its own: it gets the
-  // artist Aurral itself takes for the album, the release group's first
-  // credited artist on MusicBrainz, whatever order the tags list them in.
-  // { name, id }, with id only when the IDs change; null leaves both alone.
-  async albumArtist(tags) {
+  // The album artist tags to write. Aurral shows an album credited to
+  // several artists on the page of each, so a file should carry the album's
+  // whole MusicBrainz credit:
+  // - A file credited to several is left as it is. Versions 2.0.0 and 2.0.1
+  //   cut such files down to the first credited artist; a file whose saved
+  //   original names several, and which now has one of them, gets them back.
+  // - A file credited to one of several on the release group, as Aurral's own
+  //   downloads are (only the artist the album was requested from), gets the
+  //   whole credit.
+  // - A file credited to the album's only artist gets that artist's name in
+  //   English.
+  async albumArtist(real, tags) {
     const ids = tags.albumArtistMbids;
-    if (!ids.length) return null;
-    let id = ids[0];
-    if (ids.length > 1) {
-      let groupId = tags.releaseGroupMbid;
-      if (!groupId && tags.releaseMbid) groupId = (await this.ctx.mb.get("release", tags.releaseMbid, RELEASE_INC))?.["release-group"]?.id;
-      const group = groupId ? await this.ctx.mb.get("release-group", groupId, "artist-credits") : null;
-      id = group?.["artist-credit"]?.[0]?.artist?.id;
-      if (!id) return null;
+    const original = this.originals[real];
+    const originalIds = original?.albumArtistIds || [];
+    if (originalIds.length > 1 && ids.length === 1 && originalIds.includes(ids[0])) {
+      const spaced = "albumArtistSpaced" in original ? original.albumArtistSpaced : olderAlbumArtistSpaced(real, original);
+      return { albumArtistIds: originalIds, albumArtist: original.albumArtist || [], albumArtistSpaced: spaced || [] };
     }
-    const artist = await this.ctx.resolver.getArtist(id);
-    if (!artist?.name) return null;
-    const [name] = await this.ctx.resolver.englishNames(artist);
-    return { name: name || artist.name, ...(ids.length > 1 && { id }) };
+    if (ids.length !== 1) return {};
+    const hasSpaced = readValues(real, ["albumArtistSpaced"]).albumArtistSpaced.length > 0;
+    const credit = await this.releaseGroupCredit(tags);
+    const creditIds = credit.map((c) => c.artist?.id);
+    if (credit.length > 1 && creditIds.every(Boolean) && creditIds.includes(ids[0])) {
+      const name = credit.map((c, i) => (c.name || c.artist.name) + (i < credit.length - 1 ? c.joinphrase || ", " : "")).join("");
+      return { albumArtistIds: creditIds, albumArtist: [name], ...(hasSpaced && { albumArtistSpaced: [name] }) };
+    }
+    const artist = await this.ctx.resolver.getArtist(ids[0]);
+    if (!artist?.name) return {};
+    const [english] = await this.ctx.resolver.englishNames(artist);
+    const name = english || artist.name;
+    // A FLAC file's ALBUM ARTIST, when it has one, gets the same name.
+    return { albumArtist: [name], ...(hasSpaced && { albumArtistSpaced: [name] }) };
   }
 
+  async releaseGroupCredit(tags) {
+    let groupId = tags.releaseGroupMbid;
+    if (!groupId && tags.releaseMbid) groupId = (await this.ctx.mb.get("release", tags.releaseMbid, RELEASE_INC))?.["release-group"]?.id;
+    const group = groupId ? await this.ctx.mb.get("release-group", groupId, "artist-credits") : null;
+    return group?.["artist-credit"] || [];
+  }
 
   async drainQueue(until, onlyIds = null) {
     for (const entry of await queuedEntries(this.ctx)) {

@@ -8,6 +8,7 @@ import { readTags } from "./tags.js";
 import { withTagging } from "./tagger.js";
 import { Slskd } from "./slskd.js";
 import { slskdSettings } from "./settings.js";
+import { requestTags } from "./tag-requests.js";
 
 const samples = (ctx) => path.join(ctx.dataFolder, "samples");
 
@@ -80,6 +81,16 @@ export default {
         for (const file of files) await session.processFile(file, { force: true });
       });
       return { stats, files: await this.listSamples(input) };
+    },
+
+    // What Tag as classical would write to these Library files, without
+    // writing them: the plan, with each file's current values.
+    async plan(input) {
+      const ctx = makeContext(input);
+      const planned = await requestTags(ctx, (input.paths || []).slice(0, 50), { mode: "tag", what: "plan", actor: { id: "dev" }, target: "dev" });
+      const file = planned.id && path.join(ctx.dataFolder, "tag-requests", `${planned.id}.json`);
+      const saved = file ? JSON.parse(await fs.readFile(file, "utf8").catch(() => "null")) : null;
+      return { ...planned, files: saved?.files?.map(({ file: f, status, reason, values, current }) => ({ file: path.basename(f), status, reason, values, current })) };
     },
 
     // What the plugin would write for a recording, without writing anything.

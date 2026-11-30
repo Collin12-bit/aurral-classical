@@ -42,12 +42,12 @@ composer, and writes:
 | `ARTIST` | Composer — Arranger — Soloist — Ensemble — Conductor |
 | `COMPOSER` | The composers |
 | `WORK`, `MUSICBRAINZ_WORKID` | The Work performed (usually a movement) |
-| `ALBUMARTIST` | The album artist Aurral files the album under, in English (Pyotr Tchaikovsky, not Пётр Ильич Чайковский). A FLAC file's `ALBUM ARTIST`, if it has one, gets the same name |
-| `MUSICBRAINZ_ALBUMARTISTID` | That artist's ID alone, when the file listed several |
+| `ALBUMARTIST`, `MUSICBRAINZ_ALBUMARTISTID` | The album's credit on MusicBrainz. An album credited to one artist gets that artist's name in English (Pyotr Tchaikovsky, not Пётр Ильич Чайковский). A FLAC file's `ALBUM ARTIST`, if it has one, gets the same name |
 
-Files credited to several album artists ("Beethoven; Berliner Philharmoniker, Karajan")
-otherwise show up in Aurral as one combined artist; the plugin gives them the release
-group's first credited artist, the one Aurral uses. Performers stay in `ARTIST`.
+An album credited to several artists ("Chopin, Liszt; Argerich, Abbado") keeps the
+whole credit, so Aurral shows it on the page of each credited artist in your Library:
+the composers, soloists, orchestra and conductor. Aurral's own downloads name only the
+artist you requested the album from; the plugin gives them the whole credit too.
 
 **Only classical music is tagged.** A track needs a Work with a composer, nothing
 saying it isn't classical (a soundtrack, musical, Christmas, pop, jazz or crossover

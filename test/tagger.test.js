@@ -459,8 +459,14 @@ async function withAlbumArtist(file, names, ids, releaseGroup = null) {
 const tchaikovskyEntities = () => {
   const e = symphonyEntities();
   e["artist:pti"] = { id: "pti", name: "Пётр Ильич Чайковский", "sort-name": "Tchaikovsky, Pyotr Ilyich", aliases: [{ name: "Pyotr Ilyich Tchaikovsky", locale: "en", primary: true }] };
-  // Aurral's album artist for this release group: its first credited artist.
-  e["release-group:ptigroup"] = { id: "ptigroup", "artist-credit": [{ name: "Tchaikovsky", artist: { id: "pti" } }, { name: "BPO", artist: { id: "bpo" } }, { name: "Abbado", artist: { id: "abbado" } }] };
+  e["release-group:ptigroup"] = {
+    id: "ptigroup",
+    "artist-credit": [
+      { name: "Pyotr Ilyich Tchaikovsky", joinphrase: "; ", artist: { id: "pti" } },
+      { name: "Berlin Philharmonic Orchestra", joinphrase: ", ", artist: { id: "bpo" } },
+      { name: "Claudio Abbado", artist: { id: "abbado" } },
+    ],
+  };
   return e;
 };
 
@@ -489,26 +495,54 @@ test("an album Aurral files under one artist gets that artist's English name", a
   assert.equal(readTags(file).albumArtist, "Пётр Ильич Чайковский");
 });
 
-test("an album credited to several artists gets the artist Aurral files it under, whatever the tag order, and Remove puts the credit back", async () => {
+const credit = "Pyotr Ilyich Tchaikovsky; Berlin Philharmonic Orchestra, Claudio Abbado";
+
+test("an album credited to several artists keeps every credited artist, so Aurral shows it under each", async () => {
   globalThis.fetch = fakeFetch({ entities: tchaikovskyEntities() });
   const file = await copyFixture("sine.flac", path.join(folders.libraryFolder, "credit", "01.flac"));
-  const credit = "Pyotr Ilyich Tchaikovsky; Berlin Philharmonic Orchestra, Claudio Abbado";
   await withAlbumArtist(file, [credit], ["abbado", "bpo", "pti"], "ptigroup");
   await plugin.scheduled(input());
   const tags = readTags(file);
-  assert.equal(tags.artist, EXPECTED_ARTIST, "the performers stay in the artist tag");
-  assert.equal(tags.albumArtist, "Pyotr Tchaikovsky");
-  assert.deepEqual(tags.albumArtistMbids, ["pti"], "the release group's first credited artist, not the first ID in the file");
+  assert.equal(tags.artist, EXPECTED_ARTIST, "tagged as classical");
+  assert.equal(tags.albumArtist, credit);
+  assert.deepEqual(tags.albumArtistMbids, ["abbado", "bpo", "pti"]);
+});
+
+test("a file credited to one of the album's several artists, as Aurral downloads them, gets the whole credit", async () => {
+  globalThis.fetch = fakeFetch({ entities: tchaikovskyEntities() });
+  const file = await copyFixture("sine.flac", path.join(folders.libraryFolder, "requested", "01.flac"));
+  await withAlbumArtist(file, ["Pyotr Ilyich Tchaikovsky"], ["pti"], "ptigroup");
+  await plugin.scheduled(input());
+  assert.equal(readTags(file).albumArtist, credit);
+  assert.deepEqual(readTags(file).albumArtistMbids, ["pti", "bpo", "abbado"]);
   await act("untag-album", input({ user: { id: 1, role: "admin" }, album: { title: "X", tracks: [{ path: file }] } }));
-  const back = readTags(file);
-  assert.equal(back.albumArtist, credit);
-  assert.deepEqual(back.albumArtistMbids, ["abbado", "bpo", "pti"]);
+  assert.equal(readTags(file).albumArtist, "Pyotr Ilyich Tchaikovsky");
+  assert.deepEqual(readTags(file).albumArtistMbids, ["pti"]);
+});
+
+test("a file 2.0 cut down to one album artist gets every credited artist back on the next schedule", async () => {
+  globalThis.fetch = fakeFetch({ entities: tchaikovskyEntities() });
+  const file = await copyFixture("sine.flac", path.join(folders.libraryFolder, "cut", "01.flac"));
+  await withAlbumArtist(file, [credit], ["abbado", "bpo", "pti"], "ptigroup");
+  await plugin.scheduled(input());
+  // As 2.0.1 left it: the original credit saved, the file cut to its first artist.
+  const { writeTags } = await import("../src/tags.js");
+  await writeTags(file, { albumArtist: ["Pyotr Tchaikovsky"], albumArtistIds: ["pti"] });
+  const real = await fs.realpath(file);
+  const stat = await fs.stat(real);
+  const processed = await readProcessed(makeContext(input()));
+  processed[real] = { ...processed[real], v: 4, mtimeMs: Math.round(stat.mtimeMs), size: stat.size };
+  await fs.writeFile(path.join(folders.dataFolder, "processed.json"), JSON.stringify(processed));
+  await plugin.scheduled(input());
+  const tags = readTags(file);
+  assert.equal(tags.albumArtist, credit);
+  assert.deepEqual(tags.albumArtistMbids, ["abbado", "bpo", "pti"]);
+  assert.equal(tags.artist, EXPECTED_ARTIST);
 });
 
 test("a file an older version tagged keeps its album artist IDs through a new tag and a Remove", async () => {
   globalThis.fetch = fakeFetch({ entities: tchaikovskyEntities() });
   const file = await copyFixture("sine.flac", path.join(folders.libraryFolder, "older", "01.flac"));
-  const credit = "Pyotr Ilyich Tchaikovsky; Berlin Philharmonic Orchestra, Claudio Abbado";
   await withAlbumArtist(file, [credit], ["abbado", "bpo", "pti"], "ptigroup");
   // Originals as version 1.3.2 kept them: no album artist IDs.
   const real = await fs.realpath(file);
@@ -516,7 +550,7 @@ test("a file an older version tagged keeps its album artist IDs through a new ta
   const old = readValues(real, ["artist", "albumArtist", "composer", "work", "workId"]);
   await fs.writeFile(path.join(folders.dataFolder, "originals.json"), JSON.stringify({ [real]: old }));
   await act("tag-album", input({ user: { id: 1, role: "admin" }, album: { title: "X", tracks: [{ path: file }] } }));
-  assert.deepEqual(readTags(file).albumArtistMbids, ["pti"]);
+  assert.deepEqual(readTags(file).albumArtistMbids, ["abbado", "bpo", "pti"]);
   await act("untag-album", input({ user: { id: 1, role: "admin" }, album: { title: "X", tracks: [{ path: file }] } }));
   assert.equal(readTags(file).albumArtist, credit);
   assert.deepEqual(readTags(file).albumArtistMbids, ["abbado", "bpo", "pti"]);
@@ -540,7 +574,7 @@ test("files tagged by an older version get the album artist on the next schedule
   await plugin.scheduled(input());
   assert.equal(readTags(file).albumArtist, "Pyotr Tchaikovsky");
   const processedNow = await readProcessed(makeContext(input()));
-  assert.equal(processedNow[real].v, 4);
+  assert.equal(processedNow[real].v, 5);
   const calls = fetchHere.calls.length;
   await plugin.scheduled(input());
   assert.equal(fetchHere.calls.length, calls, "and only once");

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.2 (2026-11-30)
+
+### Tagging
+
+- Albums credited to several artists keep the whole credit, so Aurral shows them on
+  the page of each credited artist, under an artist named after the credit. 2.0.0
+  cut them down to the first, so an album like "Chopin, Liszt; Argerich, Abbado"
+  showed only on Chopin's page. Files 2.0.0 or 2.0.1 changed get their album artist
+  IDs and credit back.
+- Albums Aurral downloaded, which name only the artist they were requested from, get
+  the release group's whole credit when it has several artists.
+- Files tagged before get these on the next Library pass when automatic tagging is
+  on, or right away with **Tag as classical**.
+
 ## 2.0.1 (2026-11-29)
 
 ### Tagging
