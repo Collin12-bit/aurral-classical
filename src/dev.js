@@ -155,6 +155,15 @@ export default {
       return { status: response.status, body: text.slice(0, input.maxChars || 200_000) };
     },
 
+    // Updates an installed plugin from its link, as Settings > Plugins >
+    // Update does. The only call here that changes anything.
+    async updatePlugin(input) {
+      const id = String(input.pluginId || "");
+      if (!/^[a-z0-9-]+$/.test(id)) throw new Error("pluginId is a plugin id like aurral-classical");
+      const response = await fetch(`${input.api.url}/plugins/${id}/update`, { method: "POST", headers: { "X-Api-Key": input.api.key } });
+      return { status: response.status, body: (await response.text()).slice(0, 2000) };
+    },
+
     // Sizes of the plugin data folders (read only): every plugin's folder
     // beside this one, and the biggest entries inside each.
     async du(input) {
