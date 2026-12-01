@@ -46,6 +46,66 @@ test("enabling the plugin without file-write opt-in never tags existing media", 
   assert.deepEqual(await fs.readFile(file), before);
 });
 
+for (const scenario of ["legacy rename", "rename and tag fill", "rename and retag", "container rename"]) {
+  test(`original tags follow a file after ${scenario}`, async () => {
+    const ext = scenario === "container rename" ? "m4a" : "flac";
+    const old = await copyFixture(`sine.${ext}`, path.join(folders.libraryFolder, `manual.${ext}`));
+    const file = path.join(folders.libraryFolder, `01 - Allegro.${ext}`);
+    const user = { id: 1, role: "admin" };
+    const request = (file) => input({ user, album: { title: "Moved album", tracks: [{ path: file }] } });
+    const original = { artist: ["Custom artist"], composer: ["Custom composer"], work: ["Custom work"] };
+    await writeTags(old, original);
+    await act("tag-album", request(old));
+    assert.equal(readTags(old).artist, EXPECTED_ARTIST);
+
+    const backupFile = path.join(folders.dataFolder, "originals.json");
+    if (scenario === "legacy rename") {
+      const backups = JSON.parse(await fs.readFile(backupFile, "utf8"));
+      delete backups[old].fingerprint;
+      delete backups[old].position;
+      await fs.writeFile(backupFile, JSON.stringify(backups));
+    }
+    if (scenario.startsWith("rename and")) {
+      // Aurral can write missing tags before moving the file.
+      const audio = File.createFromPath(old);
+      audio.tag.comment = "Make the file different without changing audio";
+      audio.save();
+      audio.dispose();
+    }
+    await fs.rename(old, file);
+    if (scenario === "rename and retag") await act("tag-album", request(file));
+
+    const result = await act("untag-album", request(file));
+    assert.match(result.message, /1 restored/);
+    assert.deepEqual(readValues(file, Object.keys(original)), original);
+    assert.deepEqual(JSON.parse(await fs.readFile(backupFile, "utf8")), {});
+  });
+}
+
+test("a moved file never claims an ambiguous original tag backup", async () => {
+  const [first, second] = await Promise.all(["first.flac", "second.flac"].map(
+    (name) => copyFixture("sine.flac", path.join(folders.libraryFolder, name)),
+  ));
+  const user = { id: 1, role: "admin" };
+  const request = (...files) => input({ user, album: { title: "Two copies", tracks: files.map((path) => ({ path })) } });
+  await writeTags(first, { artist: ["First original"] });
+  await writeTags(second, { artist: ["Second original"] });
+  await act("tag-album", request(first, second));
+
+  const moved = path.join(folders.libraryFolder, "moved.flac");
+  await fs.rename(first, moved);
+  await fs.unlink(second);
+  const backupFile = path.join(folders.dataFolder, "originals.json");
+  const before = await fs.readFile(backupFile, "utf8");
+
+  for (const action of ["tag-album", "untag-album"]) {
+    const result = await act(action, request(moved));
+    assert.match(result.message, /multiple saved tag backups match this file/);
+  }
+  assert.equal(readTags(moved).artist, EXPECTED_ARTIST);
+  assert.equal(await fs.readFile(backupFile, "utf8"), before);
+});
+
 test("a failed atomic replacement preserves original audio and the persisted backup", async () => {
   const file = await copyFixture("sine.flac", path.join(folders.libraryFolder,"failure.flac"));
   const album = {title:"Failure",tracks:[{path:file}]};

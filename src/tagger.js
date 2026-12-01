@@ -2,6 +2,7 @@
 // process holds the lock, plus a scan of the Library for classical files no
 // one queued (Lidarr imports, files added by hand).
 import { randomUUID } from "node:crypto";
+import { AUDIO_PREFIX, fingerprint } from "./fingerprint.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isAudioPath, readTags, readValues, UnsupportedFormat, writeTags } from "./tags.js";
@@ -87,6 +88,7 @@ export async function allowedPath(ctx, filePath) {
 }
 
 const statKey = (stat) => ({ mtimeMs: Math.round(stat.mtimeMs), size: stat.size });
+const AMBIGUOUS_BACKUP = Symbol("ambiguous backup");
 const sameStat = (record, stat) => record && record.mtimeMs === Math.round(stat.mtimeMs) && record.size === stat.size;
 
 function indexEntry(tags, stat) {
@@ -126,8 +128,25 @@ class State {
   async load() {
     this.processed = await readJson(processedFile(this.ctx), {});
     this.index = await readJson(indexFile(this.ctx), {});
-    this.originals = await readJson(originalsFile(this.ctx), {});
+    const originals = await readJson(originalsFile(this.ctx), {});
+    this.originals = {};
+    this.originalPaths = new Map();
+    for (const [file, backup] of Object.entries(originals)) this.keepOriginal(file, backup);
     this.excluded = await readJson(excludedFile(this.ctx), {});
+  }
+
+  keepOriginal(file, backup) {
+    this.originals[file] = backup;
+    if (!this.originalPaths.has(backup.recording)) this.originalPaths.set(backup.recording, new Set());
+    this.originalPaths.get(backup.recording).add(file);
+  }
+
+  dropOriginal(file) {
+    const backup = this.originals[file];
+    delete this.originals[file];
+    const paths = this.originalPaths.get(backup.recording);
+    paths.delete(file);
+    if (!paths.size) this.originalPaths.delete(backup.recording);
   }
 
   // Saved every 30 seconds while working, and at the end: the index of a
@@ -213,6 +232,34 @@ class Session {
     else this.stats[result.status]++;
   }
 
+  // Cleanup can move a file and fill missing tags in the same operation.
+  // Only reclaim a backup from a vanished path, and require a unique match.
+  async originalPath(real, tags, stat) {
+    if (this.originals[real]) return real;
+    const recording = tags.recordingMbid;
+    if (!recording) return null;
+    let match = null;
+    let hash;
+    for (const previous of this.state.originalPaths.get(recording) ?? []) {
+      const backup = this.originals[previous];
+      const position = backup.position ?? this.index[previous];
+      if (position && ["releaseMbid", "releaseGroupMbid", "discNumber", "trackNumber"].some(
+        (field) => position[field] && tags[field] && position[field] !== tags[field],
+      )) continue;
+      const missing = await fs.lstat(previous).then(() => false, (error) => error.code === "ENOENT");
+      if (!missing || this.originals[previous] !== backup) continue;
+      if (backup.fingerprint) {
+        hash ??= await fingerprint(real);
+        if (hash !== backup.fingerprint || this.originals[previous] !== backup) continue;
+      } else if (!sameStat(this.processed[previous], stat)) {
+        continue;
+      }
+      if (match) return AMBIGUOUS_BACKUP;
+      match = previous;
+    }
+    return match;
+  }
+
   // Returns false when MusicBrainz can't be reached, so the caller stops.
   async processFile(filePath, options = {}) {
     const real = await allowedPath(this.ctx, filePath);
@@ -261,6 +308,12 @@ class Session {
       this.record(real, stat, { status: "skipped", reason: "non-classical", recording: tags.recordingMbid });
       return true;
     }
+    const originalPath = await this.originalPath(real, tags, stat);
+    if (originalPath === AMBIGUOUS_BACKUP) {
+      skip({ status: "skipped", reason: "multiple saved tag backups match this file" });
+      return true;
+    }
+    const original = this.originals[originalPath];
     let values = planned;
     let fields = planned && { artist: planned.artist?.[0] || "", workId: planned.workId?.[0] || "" };
     if (!values) {
@@ -278,7 +331,7 @@ class Session {
       }
       values = { artist: [fields.artist], composer: fields.composers };
       if (fields.workId) Object.assign(values, { work: [fields.work], workId: [fields.workId] });
-      Object.assign(values, await this.albumArtist(real, tags));
+      Object.assign(values, await this.albumArtist(real, tags, original));
     }
     if (plan) {
       plan.push({ file: real, status: "planned", recording: tags.recordingMbid, values, current: readValues(real, Object.keys(values)) });
@@ -286,22 +339,33 @@ class Session {
     }
     let changed;
     try {
-      if (!this.originals[real]) {
-        this.originals[real] = { ...readValues(real, TAG_FIELDS), recording: tags.recordingMbid };
-        this.dirty++;
-        await writeJson(originalsFile(ctx), this.originals);
-      } else {
-        // Kept by an older version, before it wrote these fields: they are
-        // still the file's own, so keep them now.
-        const missing = TAG_FIELDS.filter((field) => !(field in this.originals[real]));
-        if (missing.length) {
-          const spaced = missing.includes("albumArtistSpaced") && olderAlbumArtistSpaced(real, this.originals[real]);
-          Object.assign(this.originals[real], readValues(real, missing), spaced && { albumArtistSpaced: spaced });
-          this.dirty++;
-          await writeJson(originalsFile(ctx), this.originals);
-        }
+      const currentHash = await fingerprint(real);
+      if (originalPath && originalPath !== real && this.originals[originalPath] !== original) {
+        skip({ status: "skipped", reason: "saved tag backup changed while tagging" });
+        return true;
       }
+      const backup = original ?? { ...readValues(real, TAG_FIELDS), recording: tags.recordingMbid };
+      // Older backups may predate some of the fields written now.
+      const missing = TAG_FIELDS.filter((field) => !(field in backup));
+      if (missing.length) {
+        const spaced = missing.includes("albumArtistSpaced") && olderAlbumArtistSpaced(real, backup);
+        Object.assign(backup, readValues(real, missing), spaced && { albumArtistSpaced: spaced });
+      }
+      backup.position = {
+        releaseMbid: tags.releaseMbid,
+        releaseGroupMbid: tags.releaseGroupMbid,
+        discNumber: tags.discNumber,
+        trackNumber: tags.trackNumber,
+      };
+      if (currentHash.startsWith(AUDIO_PREFIX)) backup.fingerprint = currentHash;
+      this.state.keepOriginal(real, backup);
+      if (originalPath && originalPath !== real) this.state.dropOriginal(originalPath);
+      this.dirty++;
+      await writeJson(originalsFile(ctx), this.originals);
       changed = await writeTags(real, values);
+      if (!currentHash.startsWith(AUDIO_PREFIX)) {
+        backup.fingerprint = changed.length ? await fingerprint(real) : currentHash;
+      }
     } catch (error) {
       ctx.log(`Couldn't tag ${real}: ${error.message}`);
       this.record(real, stat, { status: "skipped", reason: "couldn't write tags", recording: tags.recordingMbid });
@@ -348,7 +412,9 @@ class Session {
     } catch {
       return skip("unreadable");
     }
-    const original = this.originals[real];
+    const originalPath = await this.originalPath(real, tags, await fs.stat(real));
+    if (originalPath === AMBIGUOUS_BACKUP) return skip("multiple saved tag backups match this file");
+    const original = this.originals[originalPath];
     let values = planned;
     if (!values) {
       if (original && mode === "clear") {
@@ -365,9 +431,19 @@ class Session {
       plan.push({ file: real, status: "planned", recording: tags.recordingMbid, restore: Boolean(original), values, current: readValues(real, Object.keys(values)) });
       return "planned";
     }
+    if (original && originalPath !== real) {
+      if (this.originals[originalPath] !== original) return skip("saved tag backup changed while restoring");
+      this.state.keepOriginal(real, original);
+      this.state.dropOriginal(originalPath);
+      this.dirty++;
+      await writeJson(originalsFile(ctx), this.originals);
+    }
     const changed = await writeTags(real, values);
     if (tags.recordingMbid) this.excluded[tags.recordingMbid] = { at: Date.now() };
-    if (mode !== "clear") delete this.originals[real];
+    if (original && mode !== "clear") this.state.dropOriginal(real);
+    if (original && mode === "clear" && changed.length && !original.fingerprint?.startsWith(AUDIO_PREFIX)) {
+      original.fingerprint = await fingerprint(real);
+    }
     const after = await fs.stat(real);
     this.index[real] = { ...(this.index[real] ?? {}), ...indexEntry(readTags(real), after) };
     this.record(real, after, { status: "skipped", reason: "classical tags removed", recording: tags.recordingMbid });
@@ -438,9 +514,8 @@ class Session {
   //   whole credit.
   // - A file credited to the album's only artist gets that artist's name in
   //   English.
-  async albumArtist(real, tags) {
+  async albumArtist(real, tags, original) {
     const ids = tags.albumArtistMbids;
-    const original = this.originals[real];
     const originalIds = original?.albumArtistIds || [];
     if (originalIds.length > 1 && ids.length === 1 && originalIds.includes(ids[0])) {
       const spaced = "albumArtistSpaced" in original ? original.albumArtistSpaced : olderAlbumArtistSpaced(real, original);
