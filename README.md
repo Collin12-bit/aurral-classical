@@ -79,11 +79,6 @@ takes a while, because musicbrainz.org limits how fast the plugin can look files
   they're tagged as classical again. It can also recover the MusicBrainz track
   credit for files whose tags match the plugin's output when the original is missing.
 
-If **Clean up Library** moves a tagged file, the plugin can find its original
-tags at the new path when it can uniquely identify the file. New backups for
-FLAC, MP3, M4A, Vorbis and Opus can also survive a metadata edit during the
-move. Older backups need the last known file size and modification time to match.
-
 Both write at once, without a preview. Reload Aurral's web page after turning the
 plugin on to see the menu items.
 
