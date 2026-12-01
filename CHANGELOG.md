@@ -1,7 +1,8 @@
 # Changelog
 
-## 2.0.4 (2026-11-30
-- Keeps backed-up tags linked to their tracks after running a library cleanup. 
+## 2.0.4 (2026-11-30)
+
+- Keeps backed-up tags linked to their tracks after running a library cleanup.
 
 ## 2.0.3 (2026-11-29)
 
