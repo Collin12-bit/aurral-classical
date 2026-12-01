@@ -11,7 +11,7 @@ from Soulseek through your slskd.
 ## Install
 
 In Aurral, open **Settings > Plugins**, paste
-`https://github.com/Collinlong1/aurral-classical`, install **Aurral Classical**,
+`https://github.com/Collin12-bit/aurral-classical`, install **Aurral Classical**,
 fill in the settings, press **Test**, and turn it on. Allow **Aurral API access** so
 Aurral re-reads files after they're tagged.
 
@@ -135,7 +135,7 @@ changed, recent searches and a MusicBrainz cache in its Aurral data folder.
 
 ## Problems and ideas
 
-Open an [issue](https://github.com/Collinlong1/aurral-classical/issues/new/choose)
+Open an [issue](https://github.com/Collin12-bit/aurral-classical/issues/new/choose)
 with the bug report or feature request form. Problems with Aurral itself belong in
 [Aurral's issues](https://github.com/lklynet/aurral/issues).
 

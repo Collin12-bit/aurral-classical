@@ -2,7 +2,7 @@
 
 Bug reports, ideas and pull requests are welcome.
 
-- **Bugs and ideas**: open an [issue](https://github.com/Collinlong1/aurral-classical/issues/new/choose) with the matching form. Remove server addresses, paths, usernames and keys from anything you paste.
+- **Bugs and ideas**: open an [issue](https://github.com/Collin12-bit/aurral-classical/issues/new/choose) with the matching form. Remove server addresses, paths, usernames and keys from anything you paste.
 - **Security problems**: report them privately, as described in [SECURITY.md](SECURITY.md).
 - **Problems with Aurral itself** belong in [Aurral's issues](https://github.com/lklynet/aurral/issues).
 
