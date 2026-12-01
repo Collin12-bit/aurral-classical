@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.5 (2026-12-01)
+
+- Points the plugin's repository, bug-report and MusicBrainz User-Agent links at the new GitHub account, `Collin12-bit`.
+
 ## 2.0.4 (2026-11-30)
 
 - Keeps backed-up tags linked to their tracks after running a library cleanup.

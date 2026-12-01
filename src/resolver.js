@@ -1,4 +1,4 @@
-// Port of beetsplug/classicalartist.py (Collinlong1/Classical-Artists-Plugin).
+// Port of beetsplug/classicalartist.py, the author's beets plugin for classical artist credits.
 // Turns a MusicBrainz recording into
 //   Composer — Arranger — Soloist — Ensemble — Conductor
 // and acts ONLY when one of its Works has a composer (or "writer").

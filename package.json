@@ -1,6 +1,6 @@
 {
   "name": "aurral-classical-plugin",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "scripts": {
     "build": "node build.mjs",
     "build:dev": "node build.mjs --dev",
@@ -8,12 +8,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Collinlong1/aurral-classical.git"
+    "url": "git+https://github.com/Collin12-bit/aurral-classical.git"
   },
   "bugs": {
-    "url": "https://github.com/Collinlong1/aurral-classical/issues"
+    "url": "https://github.com/Collin12-bit/aurral-classical/issues"
   },
-  "homepage": "https://github.com/Collinlong1/aurral-classical#readme",
+  "homepage": "https://github.com/Collin12-bit/aurral-classical#readme",
   "devDependencies": {
     "esbuild": "^0.25.12"
   },

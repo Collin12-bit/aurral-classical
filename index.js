@@ -1,4 +1,4 @@
-// Aurral Classical. Built from https://github.com/Collinlong1/aurral-classical, do not edit.
+// Aurral Classical. Built from https://github.com/Collin12-bit/aurral-classical, do not edit.
 import { createRequire as __createRequire } from "node:module";
 const require = __createRequire(import.meta.url);
 var __create = Object.create;
@@ -35334,8 +35334,8 @@ async function pruneCache(folder2, maxAgeMs) {
 }
 
 // src/version.js
-var VERSION = "2.0.4";
-var REPOSITORY = "https://github.com/Collinlong1/aurral-classical";
+var VERSION = "2.0.5";
+var REPOSITORY = "https://github.com/Collin12-bit/aurral-classical";
 
 // src/mb.js
 var PUBLIC_MB = "https://musicbrainz.org";

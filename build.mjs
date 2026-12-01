@@ -18,7 +18,7 @@ await build({
   legalComments: "none",
   define: { __VERSION__: JSON.stringify(manifest.version) },
   banner: {
-    js: "// Aurral Classical. Built from https://github.com/Collinlong1/aurral-classical, do not edit.\nimport { createRequire as __createRequire } from \"node:module\";\nconst require = __createRequire(import.meta.url);",
+    js: "// Aurral Classical. Built from https://github.com/Collin12-bit/aurral-classical, do not edit.\nimport { createRequire as __createRequire } from \"node:module\";\nconst require = __createRequire(import.meta.url);",
   },
   logLevel: "warning",
 });
