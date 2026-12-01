@@ -4014,7 +4014,7 @@ var require_byteVector = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ByteVector = exports.Encoding = exports.StringType = void 0;
     var IConv = require_lib();
-    var fs6 = __require("fs");
+    var fs7 = __require("fs");
     var utils_1 = require_utils();
     var StringType2;
     (function(StringType3) {
@@ -4237,7 +4237,7 @@ var require_byteVector = __commonJS({
        */
       static fromPath(path8) {
         utils_1.Guards.truthy(path8, "path");
-        const fileBuffer = fs6.readFileSync(path8);
+        const fileBuffer = fs7.readFileSync(path8);
         return _ByteVector.fromByteArray(fileBuffer);
       }
       /**
@@ -5252,7 +5252,7 @@ var require_stream = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Stream = exports.SeekOrigin = void 0;
-    var fs6 = __require("fs");
+    var fs7 = __require("fs");
     var utils_1 = require_utils();
     var byteVector_1 = require_byteVector();
     var SeekOrigin;
@@ -5267,14 +5267,14 @@ var require_stream = __commonJS({
         this._canWrite = canWrite;
         this._fd = fd;
         this._position = 0;
-        this._length = fs6.fstatSync(fd).size;
+        this._length = fs7.fstatSync(fd).size;
       }
       static createAsRead(path8) {
-        const fd = fs6.openSync(path8, "r");
+        const fd = fs7.openSync(path8, "r");
         return new _Stream(fd, false);
       }
       static createAsReadWrite(path8) {
-        const fd = fs6.openSync(path8, "r+");
+        const fd = fs7.openSync(path8, "r+");
         return new _Stream(fd, true);
       }
       // #endregion
@@ -5300,11 +5300,11 @@ var require_stream = __commonJS({
       // #region Public Methods
       /** @inheritDoc */
       close() {
-        fs6.closeSync(this._fd);
+        fs7.closeSync(this._fd);
       }
       /** @inheritDoc */
       read(buffer, bufferOffset, length) {
-        const bytes = fs6.readSync(this._fd, buffer, bufferOffset, length, this._position);
+        const bytes = fs7.readSync(this._fd, buffer, bufferOffset, length, this._position);
         this._position += bytes;
         return bytes;
       }
@@ -5332,7 +5332,7 @@ var require_stream = __commonJS({
         if (length === this._length) {
           return;
         }
-        fs6.ftruncateSync(this._fd, length);
+        fs7.ftruncateSync(this._fd, length);
         this._length = length;
         if (this._position > this._length) {
           this._position = this._length;
@@ -5347,7 +5347,7 @@ var require_stream = __commonJS({
           throw new Error("Invalid operation: this stream is a read-only stream");
         }
         const origLength = this._length;
-        const bytes = fs6.writeSync(this._fd, buffer, bufferOffset, length, this._position);
+        const bytes = fs7.writeSync(this._fd, buffer, bufferOffset, length, this._position);
         this._position += bytes;
         if (this._position > origLength) {
           this._length = this._position;
@@ -37962,13 +37962,188 @@ async function moveIntoPlace(ctx, id, record, directory, transfers = []) {
 
 // src/tag-requests.js
 import { randomUUID as randomUUID6 } from "node:crypto";
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 import fsp from "node:fs/promises";
 import path6 from "node:path";
 
 // src/tagger.js
 import { randomUUID as randomUUID5 } from "node:crypto";
+
+// src/fingerprint.js
+import { createHash as createHash3 } from "node:crypto";
+import { createReadStream } from "node:fs";
 import fs4 from "node:fs/promises";
+var AUDIO_PREFIX = "audio-sha256-v2:";
+var CONTAINER_PREFIX = "file-sha256-v1:";
+async function readAt(handle, position, length) {
+  const buffer = Buffer.alloc(length);
+  const { bytesRead } = await handle.read(buffer, 0, length, position);
+  return buffer.subarray(0, bytesRead);
+}
+var synchsafe = (b, offset) => (b[offset] & 127) << 21 | (b[offset + 1] & 127) << 14 | (b[offset + 2] & 127) << 7 | b[offset + 3] & 127;
+async function skipId3v2(handle, start, size) {
+  let position = start;
+  while (position + 10 <= size) {
+    const header = await readAt(handle, position, 10);
+    if (header.length < 10 || header.toString("latin1", 0, 3) !== "ID3") break;
+    const footer = header[5] & 16 ? 10 : 0;
+    position += 10 + synchsafe(header, 6) + footer;
+  }
+  return position;
+}
+async function trailingTagStart(handle, start, size) {
+  let end = size;
+  for (let changed = true; changed && end > start; ) {
+    changed = false;
+    if (end - start >= 128) {
+      const tail = await readAt(handle, end - 128, 3);
+      if (tail.toString("latin1") === "TAG") {
+        end -= 128;
+        changed = true;
+        continue;
+      }
+    }
+    if (end - start >= 32) {
+      const footer = await readAt(handle, end - 32, 32);
+      if (footer.toString("latin1", 0, 8) === "APETAGEX") {
+        const tagSize = footer.readUInt32LE(12);
+        const hasHeader = (footer.readUInt32LE(20) & 2147483648) !== 0;
+        const total = tagSize + (hasHeader ? 32 : 0);
+        if (total > 0 && total <= end - start) {
+          end -= total;
+          changed = true;
+        }
+      }
+    }
+  }
+  return end;
+}
+async function flacAudioStart(handle, start, size) {
+  let position = start + 4;
+  for (; ; ) {
+    const header = await readAt(handle, position, 4);
+    if (header.length < 4) return null;
+    const last = (header[0] & 128) !== 0;
+    const length = header.readUIntBE(1, 3);
+    position += 4 + length;
+    if (position > size) return null;
+    if (last) return position;
+  }
+}
+async function wavRanges(handle, size) {
+  const ranges = [];
+  let position = 12;
+  while (position + 8 <= size) {
+    const header = await readAt(handle, position, 8);
+    if (header.length < 8) break;
+    const id = header.toString("latin1", 0, 4);
+    const length = header.readUInt32LE(4);
+    const body = position + 8;
+    if (id === "fmt " || id === "data")
+      ranges.push([body, Math.min(size, body + length)]);
+    position = body + length + length % 2;
+  }
+  return ranges.some(([s, e]) => e > s) ? ranges : null;
+}
+async function mp4Ranges(handle, size) {
+  const ranges = [];
+  for (let position = 0; position + 8 <= size; ) {
+    const header = await readAt(handle, position, 16);
+    let length = header.readUInt32BE(0);
+    let headerSize = 8;
+    if (length === 1) {
+      if (header.length < 16) return null;
+      length = Number(header.readBigUInt64BE(8));
+      headerSize = 16;
+    } else if (length === 0) {
+      length = size - position;
+    }
+    if (length < headerSize || length > size - position) return null;
+    if (header.toString("latin1", 4, 8) === "mdat" && length > headerSize) {
+      ranges.push([position + headerSize, position + length]);
+    }
+    position += length;
+  }
+  return ranges.length ? ranges : null;
+}
+async function oggFingerprint(handle, size) {
+  const hash = createHash3("sha256");
+  let serial;
+  let packet = 0;
+  for (let position = 0; position < size; ) {
+    const header = await readAt(handle, position, 27);
+    if (header.length !== 27 || header.toString("latin1", 0, 4) !== "OggS" || header[4] !== 0) return null;
+    const currentSerial = header.readUInt32LE(14);
+    serial ??= currentSerial;
+    if (serial !== currentSerial) return null;
+    const segments = await readAt(handle, position + 27, header[26]);
+    if (segments.length !== header[26]) return null;
+    const length = segments.reduce((total, bytes) => total + bytes, 0);
+    const body = await readAt(handle, position + 27 + segments.length, length);
+    if (body.length !== length) return null;
+    let offset = 0;
+    for (const bytes of segments) {
+      if (packet !== 1) {
+        hash.update(Buffer.from([bytes]));
+        hash.update(body.subarray(offset, offset + bytes));
+      }
+      if (bytes < 255) packet++;
+      offset += bytes;
+    }
+    position += 27 + segments.length + length;
+  }
+  return packet > 2 ? `${AUDIO_PREFIX}${hash.digest("hex")}` : null;
+}
+async function audioRanges(file, extended) {
+  const handle = await fs4.open(file, "r");
+  try {
+    const { size } = await handle.stat();
+    const magic = await readAt(handle, 0, 12);
+    if (extended && magic.toString("latin1", 4, 8) === "ftyp")
+      return await mp4Ranges(handle, size);
+    if (extended && magic.toString("latin1", 0, 4) === "OggS")
+      return await oggFingerprint(handle, size);
+    if (magic.toString("latin1", 0, 4) === "RIFF" && magic.toString("latin1", 8, 12) === "WAVE")
+      return await wavRanges(handle, size);
+    const start = await skipId3v2(handle, 0, size);
+    const head = await readAt(handle, start, 4);
+    if (head.toString("latin1") === "fLaC") {
+      const audio = await flacAudioStart(handle, start, size);
+      return audio == null ? null : [[audio, size]];
+    }
+    if (head.length >= 2 && head[0] === 255 && (head[1] & 224) === 224) {
+      const end = await trailingTagStart(handle, start, size);
+      return end > start ? [[start, end]] : null;
+    }
+    return null;
+  } finally {
+    await handle.close();
+  }
+}
+async function hashRanges(file, ranges) {
+  const hash = createHash3("sha256");
+  for (const [start, end] of ranges) {
+    if (end <= start) continue;
+    for await (const bytes of createReadStream(file, { start, end: end - 1 }))
+      hash.update(bytes);
+  }
+  return hash.digest("hex");
+}
+async function fingerprint(file, { extended = false } = {}) {
+  let ranges = null;
+  try {
+    ranges = await audioRanges(file, extended);
+  } catch {
+    ranges = null;
+  }
+  if (typeof ranges === "string") return ranges;
+  if (ranges) return `${AUDIO_PREFIX}${await hashRanges(file, ranges)}`;
+  const { size } = await fs4.stat(file);
+  return `${CONTAINER_PREFIX}${await hashRanges(file, [[0, size]])}`;
+}
+
+// src/tagger.js
+import fs5 from "node:fs/promises";
 import path5 from "node:path";
 
 // src/aurral.js
@@ -38024,7 +38199,7 @@ var YIELD_FRESH_MS = 10 * 6e4;
 var PRIORITY_WAIT_MS = 5 * 6e4;
 var ACTION_CLAIM_MS = 2 * 6e4;
 async function enqueue(ctx, filePaths, { force = false, source = null } = {}) {
-  await fs4.mkdir(queueDir(ctx), { recursive: true });
+  await fs5.mkdir(queueDir(ctx), { recursive: true });
   const ids = [];
   for (const filePath of filePaths) {
     if (!filePath) continue;
@@ -38035,16 +38210,16 @@ async function enqueue(ctx, filePaths, { force = false, source = null } = {}) {
   return ids;
 }
 async function queuedEntries(ctx) {
-  const names = (await fs4.readdir(queueDir(ctx)).catch(() => [])).filter((n) => n.endsWith(".json")).sort();
+  const names = (await fs5.readdir(queueDir(ctx)).catch(() => [])).filter((n) => n.endsWith(".json")).sort();
   return names.map((name) => ({ name, file: path5.join(queueDir(ctx), name) }));
 }
 var queueLength = async (ctx) => (await queuedEntries(ctx)).length;
 async function allowedPath(ctx, filePath) {
-  const real = await fs4.realpath(filePath).catch(() => null);
+  const real = await fs5.realpath(filePath).catch(() => null);
   if (!real) return null;
   for (const root of [ctx.libraryFolder, ctx.dataFolder]) {
     if (!root) continue;
-    const base = await fs4.realpath(root).catch(() => null);
+    const base = await fs5.realpath(root).catch(() => null);
     if (!base) continue;
     const relative = path5.relative(base, real);
     if (relative && !relative.startsWith("..") && !path5.isAbsolute(relative)) return real;
@@ -38052,6 +38227,9 @@ async function allowedPath(ctx, filePath) {
   return null;
 }
 var statKey = (stat) => ({ mtimeMs: Math.round(stat.mtimeMs), size: stat.size });
+var AMBIGUOUS_BACKUP = Symbol("multiple saved tag backups match this file");
+var UNVERIFIED_BACKUP = Symbol("could not verify the saved tag backup after the file moved");
+var backupProblem = (match) => typeof match === "symbol" ? match.description : null;
 var sameStat = (record, stat) => record && record.mtimeMs === Math.round(stat.mtimeMs) && record.size === stat.size;
 function indexEntry(tags, stat) {
   return {
@@ -38085,8 +38263,23 @@ var State = class {
   async load() {
     this.processed = await readJson(processedFile(this.ctx), {});
     this.index = await readJson(indexFile(this.ctx), {});
-    this.originals = await readJson(originalsFile(this.ctx), {});
+    const originals = await readJson(originalsFile(this.ctx), {});
+    this.originals = {};
+    this.originalPaths = /* @__PURE__ */ new Map();
+    for (const [file, backup] of Object.entries(originals)) this.keepOriginal(file, backup);
     this.excluded = await readJson(excludedFile(this.ctx), {});
+  }
+  keepOriginal(file, backup) {
+    this.originals[file] = backup;
+    if (!this.originalPaths.has(backup.recording)) this.originalPaths.set(backup.recording, /* @__PURE__ */ new Set());
+    this.originalPaths.get(backup.recording).add(file);
+  }
+  dropOriginal(file) {
+    const backup = this.originals[file];
+    delete this.originals[file];
+    const paths = this.originalPaths.get(backup.recording);
+    paths.delete(file);
+    if (!paths.size) this.originalPaths.delete(backup.recording);
   }
   // Saved every 30 seconds while working, and at the end: the index of a
   // large Library is several megabytes.
@@ -38150,7 +38343,7 @@ var Session = class {
     if (this.state.admins > 0) this.yielding = true;
     else if (!this.yieldCheckedAt || Date.now() - this.yieldCheckedAt >= 500) {
       this.yieldCheckedAt = Date.now();
-      const stat = await fs4.stat(yieldFile(this.ctx)).catch(() => null);
+      const stat = await fs5.stat(yieldFile(this.ctx)).catch(() => null);
       this.yielding = Boolean(stat && Date.now() - stat.mtimeMs < YIELD_FRESH_MS);
     }
     if (this.yielding && !this.yieldLogged) {
@@ -38164,6 +38357,39 @@ var Session = class {
     this.dirty++;
     if (result.status === "skipped") this.stats.skipped[result.reason] = (this.stats.skipped[result.reason] || 0) + 1;
     else this.stats[result.status]++;
+  }
+  // Cleanup can move a file and fill missing tags in the same operation.
+  // Only reclaim a backup from a vanished path, and require a unique match.
+  async originalPath(real, tags, stat) {
+    if (this.originals[real]) return real;
+    const recording = tags.recordingMbid;
+    if (!recording) return null;
+    let match = null;
+    let unverified = false;
+    let hash;
+    for (const previous of this.state.originalPaths.get(recording) ?? []) {
+      const backup = this.originals[previous];
+      const position = backup.position ?? this.index[previous];
+      if (position && ["releaseMbid", "releaseGroupMbid", "discNumber", "trackNumber"].some(
+        (field) => position[field] && tags[field] && position[field] !== tags[field]
+      )) continue;
+      const missing = await fs5.lstat(previous).then(() => false, (error) => error.code === "ENOENT");
+      if (!missing || this.originals[previous] !== backup) continue;
+      if (backup.fingerprint) {
+        hash ??= await fingerprint(real, { extended: true });
+        if (this.originals[previous] !== backup) continue;
+        if (hash !== backup.fingerprint) {
+          if (!backup.fingerprint.startsWith(AUDIO_PREFIX)) unverified = true;
+          continue;
+        }
+      } else if (!sameStat(this.processed[previous], stat)) {
+        unverified = true;
+        continue;
+      }
+      if (match) return AMBIGUOUS_BACKUP;
+      match = previous;
+    }
+    return match ?? (unverified ? UNVERIFIED_BACKUP : null);
   }
   // Returns false when MusicBrainz can't be reached, so the caller stops.
   async processFile(filePath, options = {}) {
@@ -38184,7 +38410,7 @@ var Session = class {
   // `values`: write exactly these (a confirmed plan) instead of looking up.
   async processReal(real, { force = false, prefilter = false, upgrade = false, queuedAt = null, plan = null, values: planned = null } = {}) {
     const { ctx } = this;
-    const stat = await fs4.stat(real);
+    const stat = await fs5.stat(real);
     const skip = (result) => plan ? plan.push({ file: real, status: "skipped", reason: result.reason }) : this.record(real, stat, result);
     if (!force && sameStat(this.processed[real], stat) && !(upgrade && outdated(this.processed[real], this.format))) return true;
     let tags;
@@ -38210,6 +38436,13 @@ var Session = class {
       this.record(real, stat, { status: "skipped", reason: "non-classical", recording: tags.recordingMbid });
       return true;
     }
+    const originalPath = await this.originalPath(real, tags, stat);
+    const problem = backupProblem(originalPath);
+    if (problem) {
+      skip({ status: "skipped", reason: problem });
+      return true;
+    }
+    const original = this.originals[originalPath];
     let values = planned;
     let fields = planned && { artist: planned.artist?.[0] || "", workId: planned.workId?.[0] || "" };
     if (!values) {
@@ -38227,7 +38460,7 @@ var Session = class {
       }
       values = { artist: [fields.artist], composer: fields.composers };
       if (fields.workId) Object.assign(values, { work: [fields.work], workId: [fields.workId] });
-      Object.assign(values, await this.albumArtist(real, tags));
+      Object.assign(values, await this.albumArtist(real, tags, original));
     }
     if (plan) {
       plan.push({ file: real, status: "planned", recording: tags.recordingMbid, values, current: readValues(real, Object.keys(values)) });
@@ -38235,26 +38468,38 @@ var Session = class {
     }
     let changed;
     try {
-      if (!this.originals[real]) {
-        this.originals[real] = { ...readValues(real, TAG_FIELDS), recording: tags.recordingMbid };
-        this.dirty++;
-        await writeJson(originalsFile(ctx), this.originals);
-      } else {
-        const missing = TAG_FIELDS.filter((field) => !(field in this.originals[real]));
-        if (missing.length) {
-          const spaced = missing.includes("albumArtistSpaced") && olderAlbumArtistSpaced(real, this.originals[real]);
-          Object.assign(this.originals[real], readValues(real, missing), spaced && { albumArtistSpaced: spaced });
-          this.dirty++;
-          await writeJson(originalsFile(ctx), this.originals);
-        }
+      const currentHash = await fingerprint(real, { extended: true });
+      if (originalPath && originalPath !== real && this.originals[originalPath] !== original) {
+        skip({ status: "skipped", reason: "saved tag backup changed while tagging" });
+        return true;
       }
+      const backup = original ?? { ...readValues(real, TAG_FIELDS), recording: tags.recordingMbid };
+      const missing = TAG_FIELDS.filter((field) => !(field in backup));
+      if (missing.length) {
+        const spaced = missing.includes("albumArtistSpaced") && olderAlbumArtistSpaced(real, backup);
+        Object.assign(backup, readValues(real, missing), spaced && { albumArtistSpaced: spaced });
+      }
+      backup.position = {
+        releaseMbid: tags.releaseMbid,
+        releaseGroupMbid: tags.releaseGroupMbid,
+        discNumber: tags.discNumber,
+        trackNumber: tags.trackNumber
+      };
+      if (currentHash.startsWith(AUDIO_PREFIX)) backup.fingerprint = currentHash;
+      this.state.keepOriginal(real, backup);
+      if (originalPath && originalPath !== real) this.state.dropOriginal(originalPath);
+      this.dirty++;
+      await writeJson(originalsFile(ctx), this.originals);
       changed = await writeTags(real, values);
+      if (!currentHash.startsWith(AUDIO_PREFIX)) {
+        backup.fingerprint = changed.length ? await fingerprint(real, { extended: true }) : currentHash;
+      }
     } catch (error) {
       ctx.log(`Couldn't tag ${real}: ${error.message}`);
       this.record(real, stat, { status: "skipped", reason: "couldn't write tags", recording: tags.recordingMbid });
       return true;
     }
-    const after = await fs4.stat(real);
+    const after = await fs5.stat(real);
     this.index[real] = {
       ...this.index[real],
       ...statKey(after),
@@ -38293,7 +38538,10 @@ var Session = class {
     } catch {
       return skip("unreadable");
     }
-    const original = this.originals[real];
+    const originalPath = await this.originalPath(real, tags, await fs5.stat(real));
+    const problem = backupProblem(originalPath);
+    if (problem) return skip(problem);
+    const original = this.originals[originalPath];
     let values = planned;
     if (!values) {
       if (original && mode === "clear") {
@@ -38310,10 +38558,20 @@ var Session = class {
       plan.push({ file: real, status: "planned", recording: tags.recordingMbid, restore: Boolean(original), values, current: readValues(real, Object.keys(values)) });
       return "planned";
     }
+    if (original && originalPath !== real) {
+      if (this.originals[originalPath] !== original) return skip("saved tag backup changed while restoring");
+      this.state.keepOriginal(real, original);
+      this.state.dropOriginal(originalPath);
+      this.dirty++;
+      await writeJson(originalsFile(ctx), this.originals);
+    }
     const changed = await writeTags(real, values);
     if (tags.recordingMbid) this.excluded[tags.recordingMbid] = { at: Date.now() };
-    if (mode !== "clear") delete this.originals[real];
-    const after = await fs4.stat(real);
+    if (original && mode !== "clear") this.state.dropOriginal(real);
+    if (original && mode === "clear" && changed.length && !original.fingerprint?.startsWith(AUDIO_PREFIX)) {
+      original.fingerprint = await fingerprint(real, { extended: true });
+    }
+    const after = await fs5.stat(real);
     this.index[real] = { ...this.index[real] ?? {}, ...indexEntry(readTags(real), after) };
     this.record(real, after, { status: "skipped", reason: "classical tags removed", recording: tags.recordingMbid });
     this.stats.skipped["classical tags removed"]--;
@@ -38380,9 +38638,8 @@ var Session = class {
   //   whole credit.
   // - A file credited to the album's only artist gets that artist's name in
   //   English.
-  async albumArtist(real, tags) {
+  async albumArtist(real, tags, original) {
     const ids = tags.albumArtistMbids;
-    const original = this.originals[real];
     const originalIds = original?.albumArtistIds || [];
     if (originalIds.length > 1 && ids.length === 1 && originalIds.includes(ids[0])) {
       const spaced = "albumArtistSpaced" in original ? original.albumArtistSpaced : olderAlbumArtistSpaced(real, original);
@@ -38421,7 +38678,7 @@ var Session = class {
           const reachable = await this.processFile(job.path, { force: job.force, queuedAt: job.at });
           if (!reachable) return false;
         }
-        await fs4.rm(entry.file, { force: true });
+        await fs5.rm(entry.file, { force: true });
       } finally {
         this.state.claimed.delete(entry.name);
       }
@@ -38442,7 +38699,7 @@ var Session = class {
         complete = false;
         return;
       }
-      const entries = await fs4.readdir(dir, { withFileTypes: true }).catch(() => []);
+      const entries = await fs5.readdir(dir, { withFileTypes: true }).catch(() => []);
       for (const entry of entries) {
         if (Date.now() > until || await this.shouldYield()) {
           complete = false;
@@ -38453,7 +38710,7 @@ var Session = class {
         if (entry.isDirectory()) await walk(full);
         else if (entry.isFile() && isAudioPath(full)) {
           seen.add(full);
-          const stat = await fs4.stat(full).catch(() => null);
+          const stat = await fs5.stat(full).catch(() => null);
           if (!stat) continue;
           if (!sameStat(this.index[full], stat)) {
             try {
@@ -38488,7 +38745,7 @@ async function openState(ctx, priority) {
       await sleep(500);
       lock = await tryLock(lockDir(ctx), LOCK_STALE_MS);
     }
-    await fs4.rm(yieldFile(ctx), { force: true });
+    await fs5.rm(yieldFile(ctx), { force: true });
     if (!lock) ctx.log("Tagging in another process didn't pause within 5 minutes");
   }
   if (!lock) return null;
@@ -38628,21 +38885,21 @@ function untagMessage(counts, what, mode) {
   return `${what}: ${parts.join(", ")}. The plugin won't tag these recordings again unless you tag them as classical.`.slice(0, 500);
 }
 function save(ctx, request) {
-  fs5.mkdirSync(folder(ctx), { recursive: true });
+  fs6.mkdirSync(folder(ctx), { recursive: true });
   const target = fileOf(ctx, request.id);
-  fs5.writeFileSync(`${target}.tmp`, JSON.stringify(request));
-  fs5.renameSync(`${target}.tmp`, target);
+  fs6.writeFileSync(`${target}.tmp`, JSON.stringify(request));
+  fs6.renameSync(`${target}.tmp`, target);
 }
 function readRequest(ctx, id) {
   if (!ID.test(String(id || ""))) return null;
   try {
-    return JSON.parse(fs5.readFileSync(fileOf(ctx, id), "utf8"));
+    return JSON.parse(fs6.readFileSync(fileOf(ctx, id), "utf8"));
   } catch {
     return null;
   }
 }
-var writable = (file) => fsp.access(path6.dirname(file), fs5.constants.W_OK).then(
-  () => fsp.access(file, fs5.constants.W_OK).then(() => true)
+var writable = (file) => fsp.access(path6.dirname(file), fs6.constants.W_OK).then(
+  () => fsp.access(file, fs6.constants.W_OK).then(() => true)
 ).catch(() => false);
 function commonValue(files, field) {
   const counts = /* @__PURE__ */ new Map();
