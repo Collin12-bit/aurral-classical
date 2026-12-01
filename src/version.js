@@ -1,3 +1,3 @@
 // Replaced from manifest.json at build time.
-export const VERSION = "2.0.3";
+export const VERSION = "2.0.4";
 export const REPOSITORY = "https://github.com/Collinlong1/aurral-classical";
