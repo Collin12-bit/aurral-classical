@@ -38045,11 +38045,64 @@ async function wavRanges(handle, size) {
   }
   return ranges.some(([s, e]) => e > s) ? ranges : null;
 }
-async function audioRanges(file) {
+async function mp4Ranges(handle, size) {
+  const ranges = [];
+  for (let position = 0; position + 8 <= size; ) {
+    const header = await readAt(handle, position, 16);
+    let length = header.readUInt32BE(0);
+    let headerSize = 8;
+    if (length === 1) {
+      if (header.length < 16) return null;
+      length = Number(header.readBigUInt64BE(8));
+      headerSize = 16;
+    } else if (length === 0) {
+      length = size - position;
+    }
+    if (length < headerSize || length > size - position) return null;
+    if (header.toString("latin1", 4, 8) === "mdat" && length > headerSize) {
+      ranges.push([position + headerSize, position + length]);
+    }
+    position += length;
+  }
+  return ranges.length ? ranges : null;
+}
+async function oggFingerprint(handle, size) {
+  const hash = createHash3("sha256");
+  let serial;
+  let packet = 0;
+  for (let position = 0; position < size; ) {
+    const header = await readAt(handle, position, 27);
+    if (header.length !== 27 || header.toString("latin1", 0, 4) !== "OggS" || header[4] !== 0) return null;
+    const currentSerial = header.readUInt32LE(14);
+    serial ??= currentSerial;
+    if (serial !== currentSerial) return null;
+    const segments = await readAt(handle, position + 27, header[26]);
+    if (segments.length !== header[26]) return null;
+    const length = segments.reduce((total, bytes) => total + bytes, 0);
+    const body = await readAt(handle, position + 27 + segments.length, length);
+    if (body.length !== length) return null;
+    let offset = 0;
+    for (const bytes of segments) {
+      if (packet !== 1) {
+        hash.update(Buffer.from([bytes]));
+        hash.update(body.subarray(offset, offset + bytes));
+      }
+      if (bytes < 255) packet++;
+      offset += bytes;
+    }
+    position += 27 + segments.length + length;
+  }
+  return packet > 2 ? `${AUDIO_PREFIX}${hash.digest("hex")}` : null;
+}
+async function audioRanges(file, extended) {
   const handle = await fs4.open(file, "r");
   try {
     const { size } = await handle.stat();
     const magic = await readAt(handle, 0, 12);
+    if (extended && magic.toString("latin1", 4, 8) === "ftyp")
+      return await mp4Ranges(handle, size);
+    if (extended && magic.toString("latin1", 0, 4) === "OggS")
+      return await oggFingerprint(handle, size);
     if (magic.toString("latin1", 0, 4) === "RIFF" && magic.toString("latin1", 8, 12) === "WAVE")
       return await wavRanges(handle, size);
     const start = await skipId3v2(handle, 0, size);
@@ -38076,13 +38129,14 @@ async function hashRanges(file, ranges) {
   }
   return hash.digest("hex");
 }
-async function fingerprint(file) {
+async function fingerprint(file, { extended = false } = {}) {
   let ranges = null;
   try {
-    ranges = await audioRanges(file);
+    ranges = await audioRanges(file, extended);
   } catch {
     ranges = null;
   }
+  if (typeof ranges === "string") return ranges;
   if (ranges) return `${AUDIO_PREFIX}${await hashRanges(file, ranges)}`;
   const { size } = await fs4.stat(file);
   return `${CONTAINER_PREFIX}${await hashRanges(file, [[0, size]])}`;
@@ -38173,7 +38227,9 @@ async function allowedPath(ctx, filePath) {
   return null;
 }
 var statKey = (stat) => ({ mtimeMs: Math.round(stat.mtimeMs), size: stat.size });
-var AMBIGUOUS_BACKUP = Symbol("ambiguous backup");
+var AMBIGUOUS_BACKUP = Symbol("multiple saved tag backups match this file");
+var UNVERIFIED_BACKUP = Symbol("could not verify the saved tag backup after the file moved");
+var backupProblem = (match) => typeof match === "symbol" ? match.description : null;
 var sameStat = (record, stat) => record && record.mtimeMs === Math.round(stat.mtimeMs) && record.size === stat.size;
 function indexEntry(tags, stat) {
   return {
@@ -38309,6 +38365,7 @@ var Session = class {
     const recording = tags.recordingMbid;
     if (!recording) return null;
     let match = null;
+    let unverified = false;
     let hash;
     for (const previous of this.state.originalPaths.get(recording) ?? []) {
       const backup = this.originals[previous];
@@ -38319,15 +38376,20 @@ var Session = class {
       const missing = await fs5.lstat(previous).then(() => false, (error) => error.code === "ENOENT");
       if (!missing || this.originals[previous] !== backup) continue;
       if (backup.fingerprint) {
-        hash ??= await fingerprint(real);
-        if (hash !== backup.fingerprint || this.originals[previous] !== backup) continue;
+        hash ??= await fingerprint(real, { extended: true });
+        if (this.originals[previous] !== backup) continue;
+        if (hash !== backup.fingerprint) {
+          if (!backup.fingerprint.startsWith(AUDIO_PREFIX)) unverified = true;
+          continue;
+        }
       } else if (!sameStat(this.processed[previous], stat)) {
+        unverified = true;
         continue;
       }
       if (match) return AMBIGUOUS_BACKUP;
       match = previous;
     }
-    return match;
+    return match ?? (unverified ? UNVERIFIED_BACKUP : null);
   }
   // Returns false when MusicBrainz can't be reached, so the caller stops.
   async processFile(filePath, options = {}) {
@@ -38375,8 +38437,9 @@ var Session = class {
       return true;
     }
     const originalPath = await this.originalPath(real, tags, stat);
-    if (originalPath === AMBIGUOUS_BACKUP) {
-      skip({ status: "skipped", reason: "multiple saved tag backups match this file" });
+    const problem = backupProblem(originalPath);
+    if (problem) {
+      skip({ status: "skipped", reason: problem });
       return true;
     }
     const original = this.originals[originalPath];
@@ -38405,7 +38468,7 @@ var Session = class {
     }
     let changed;
     try {
-      const currentHash = await fingerprint(real);
+      const currentHash = await fingerprint(real, { extended: true });
       if (originalPath && originalPath !== real && this.originals[originalPath] !== original) {
         skip({ status: "skipped", reason: "saved tag backup changed while tagging" });
         return true;
@@ -38429,7 +38492,7 @@ var Session = class {
       await writeJson(originalsFile(ctx), this.originals);
       changed = await writeTags(real, values);
       if (!currentHash.startsWith(AUDIO_PREFIX)) {
-        backup.fingerprint = changed.length ? await fingerprint(real) : currentHash;
+        backup.fingerprint = changed.length ? await fingerprint(real, { extended: true }) : currentHash;
       }
     } catch (error) {
       ctx.log(`Couldn't tag ${real}: ${error.message}`);
@@ -38476,7 +38539,8 @@ var Session = class {
       return skip("unreadable");
     }
     const originalPath = await this.originalPath(real, tags, await fs5.stat(real));
-    if (originalPath === AMBIGUOUS_BACKUP) return skip("multiple saved tag backups match this file");
+    const problem = backupProblem(originalPath);
+    if (problem) return skip(problem);
     const original = this.originals[originalPath];
     let values = planned;
     if (!values) {
@@ -38505,7 +38569,7 @@ var Session = class {
     if (tags.recordingMbid) this.excluded[tags.recordingMbid] = { at: Date.now() };
     if (original && mode !== "clear") this.state.dropOriginal(real);
     if (original && mode === "clear" && changed.length && !original.fingerprint?.startsWith(AUDIO_PREFIX)) {
-      original.fingerprint = await fingerprint(real);
+      original.fingerprint = await fingerprint(real, { extended: true });
     }
     const after = await fs5.stat(real);
     this.index[real] = { ...this.index[real] ?? {}, ...indexEntry(readTags(real), after) };

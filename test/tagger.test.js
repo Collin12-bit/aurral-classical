@@ -46,9 +46,9 @@ test("enabling the plugin without file-write opt-in never tags existing media", 
   assert.deepEqual(await fs.readFile(file), before);
 });
 
-for (const scenario of ["legacy rename", "rename and tag fill", "rename and retag", "container rename"]) {
+for (const scenario of ["legacy rename", "legacy tag fill", "rename and tag fill", "rename and retag", "MP3 tag fill", "M4A tag fill", "Opus tag fill"]) {
   test(`original tags follow a file after ${scenario}`, async () => {
-    const ext = scenario === "container rename" ? "m4a" : "flac";
+    const ext = { "MP3 tag fill": "mp3", "M4A tag fill": "m4a", "Opus tag fill": "opus" }[scenario] ?? "flac";
     const old = await copyFixture(`sine.${ext}`, path.join(folders.libraryFolder, `manual.${ext}`));
     const file = path.join(folders.libraryFolder, `01 - Allegro.${ext}`);
     const user = { id: 1, role: "admin" };
@@ -59,13 +59,13 @@ for (const scenario of ["legacy rename", "rename and tag fill", "rename and reta
     assert.equal(readTags(old).artist, EXPECTED_ARTIST);
 
     const backupFile = path.join(folders.dataFolder, "originals.json");
-    if (scenario === "legacy rename") {
+    if (scenario.startsWith("legacy")) {
       const backups = JSON.parse(await fs.readFile(backupFile, "utf8"));
       delete backups[old].fingerprint;
       delete backups[old].position;
       await fs.writeFile(backupFile, JSON.stringify(backups));
     }
-    if (scenario.startsWith("rename and")) {
+    if (scenario !== "legacy rename") {
       // Aurral can write missing tags before moving the file.
       const audio = File.createFromPath(old);
       audio.tag.comment = "Make the file different without changing audio";
@@ -73,6 +73,15 @@ for (const scenario of ["legacy rename", "rename and tag fill", "rename and reta
       audio.dispose();
     }
     await fs.rename(old, file);
+    if (scenario === "legacy tag fill") {
+      for (const action of ["tag-album", "untag-album"]) {
+        const result = await act(action, request(file));
+        assert.match(result.message, /could not verify the saved tag backup/);
+      }
+      const backups = JSON.parse(await fs.readFile(backupFile, "utf8"));
+      assert.deepEqual(Object.keys(backups), [old]);
+      return;
+    }
     if (scenario === "rename and retag") await act("tag-album", request(file));
 
     const result = await act("untag-album", request(file));

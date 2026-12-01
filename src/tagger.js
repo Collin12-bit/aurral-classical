@@ -88,7 +88,9 @@ export async function allowedPath(ctx, filePath) {
 }
 
 const statKey = (stat) => ({ mtimeMs: Math.round(stat.mtimeMs), size: stat.size });
-const AMBIGUOUS_BACKUP = Symbol("ambiguous backup");
+const AMBIGUOUS_BACKUP = Symbol("multiple saved tag backups match this file");
+const UNVERIFIED_BACKUP = Symbol("could not verify the saved tag backup after the file moved");
+const backupProblem = (match) => typeof match === "symbol" ? match.description : null;
 const sameStat = (record, stat) => record && record.mtimeMs === Math.round(stat.mtimeMs) && record.size === stat.size;
 
 function indexEntry(tags, stat) {
@@ -239,6 +241,7 @@ class Session {
     const recording = tags.recordingMbid;
     if (!recording) return null;
     let match = null;
+    let unverified = false;
     let hash;
     for (const previous of this.state.originalPaths.get(recording) ?? []) {
       const backup = this.originals[previous];
@@ -249,15 +252,20 @@ class Session {
       const missing = await fs.lstat(previous).then(() => false, (error) => error.code === "ENOENT");
       if (!missing || this.originals[previous] !== backup) continue;
       if (backup.fingerprint) {
-        hash ??= await fingerprint(real);
-        if (hash !== backup.fingerprint || this.originals[previous] !== backup) continue;
+        hash ??= await fingerprint(real, { extended: true });
+        if (this.originals[previous] !== backup) continue;
+        if (hash !== backup.fingerprint) {
+          if (!backup.fingerprint.startsWith(AUDIO_PREFIX)) unverified = true;
+          continue;
+        }
       } else if (!sameStat(this.processed[previous], stat)) {
+        unverified = true;
         continue;
       }
       if (match) return AMBIGUOUS_BACKUP;
       match = previous;
     }
-    return match;
+    return match ?? (unverified ? UNVERIFIED_BACKUP : null);
   }
 
   // Returns false when MusicBrainz can't be reached, so the caller stops.
@@ -309,8 +317,9 @@ class Session {
       return true;
     }
     const originalPath = await this.originalPath(real, tags, stat);
-    if (originalPath === AMBIGUOUS_BACKUP) {
-      skip({ status: "skipped", reason: "multiple saved tag backups match this file" });
+    const problem = backupProblem(originalPath);
+    if (problem) {
+      skip({ status: "skipped", reason: problem });
       return true;
     }
     const original = this.originals[originalPath];
@@ -339,7 +348,7 @@ class Session {
     }
     let changed;
     try {
-      const currentHash = await fingerprint(real);
+      const currentHash = await fingerprint(real, { extended: true });
       if (originalPath && originalPath !== real && this.originals[originalPath] !== original) {
         skip({ status: "skipped", reason: "saved tag backup changed while tagging" });
         return true;
@@ -364,7 +373,7 @@ class Session {
       await writeJson(originalsFile(ctx), this.originals);
       changed = await writeTags(real, values);
       if (!currentHash.startsWith(AUDIO_PREFIX)) {
-        backup.fingerprint = changed.length ? await fingerprint(real) : currentHash;
+        backup.fingerprint = changed.length ? await fingerprint(real, { extended: true }) : currentHash;
       }
     } catch (error) {
       ctx.log(`Couldn't tag ${real}: ${error.message}`);
@@ -413,7 +422,8 @@ class Session {
       return skip("unreadable");
     }
     const originalPath = await this.originalPath(real, tags, await fs.stat(real));
-    if (originalPath === AMBIGUOUS_BACKUP) return skip("multiple saved tag backups match this file");
+    const problem = backupProblem(originalPath);
+    if (problem) return skip(problem);
     const original = this.originals[originalPath];
     let values = planned;
     if (!values) {
@@ -442,7 +452,7 @@ class Session {
     if (tags.recordingMbid) this.excluded[tags.recordingMbid] = { at: Date.now() };
     if (original && mode !== "clear") this.state.dropOriginal(real);
     if (original && mode === "clear" && changed.length && !original.fingerprint?.startsWith(AUDIO_PREFIX)) {
-      original.fingerprint = await fingerprint(real);
+      original.fingerprint = await fingerprint(real, { extended: true });
     }
     const after = await fs.stat(real);
     this.index[real] = { ...(this.index[real] ?? {}), ...indexEntry(readTags(real), after) };
