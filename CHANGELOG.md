@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.6 (2026-12-03)
 
 - Tags M4A files whose album artist or artist credit contains "; ", such as a MusicBrainz credit like "Chopin; Martha Argerich, National Symphony Orchestra". taglib splits an M4A field at ";" when it reads it back, so the write was reported as failed and those files were skipped with "couldn't write tags". The value is written as before and now checked in the form M4A stores it.
 

@@ -1,7 +1,7 @@
 {
   "id": "aurral-classical",
   "name": "Aurral Classical",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "api": 1,
   "description": "Tags classical music as Composer — Soloist — Ensemble — Conductor from MusicBrainz and downloads classical albums from slskd.",
   "repository": "https://github.com/Collin12-bit/aurral-classical",
