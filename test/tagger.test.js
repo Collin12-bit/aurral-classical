@@ -909,3 +909,22 @@ test("Remove restores ALBUM ARTIST that an older version overwrote along with AL
   await act("untag-album", input({ user: { id: 1, role: "admin" }, album: { title: "X", tracks: [{ path: file }] } }));
   assert.deepEqual(xiphFields(file, ["ALBUMARTIST", "ALBUM ARTIST"]), { ALBUMARTIST: ["Пётр Ильич Чайковский"], "ALBUM ARTIST": ["Пётр Ильич Чайковский"] });
 });
+
+// An M4A file keeps a field's values as one text joined by "; ", and taglib
+// splits that text at every ";" when it reads it back. A MusicBrainz credit
+// joined by "; " must still write, and not be rewritten on every scan.
+for (const ext of ["m4a", "flac", "mp3"]) {
+  test(`a credit containing "; " writes to ${ext} and reads back as written`, async () => {
+    const { root } = await tempFolders();
+    try {
+      const file = await copyFixture(`sine.${ext}`, path.join(root, `credit.${ext}`));
+      const credit = "Composer; Pianist, Orchestra, Conductor";
+      assert.deepEqual(await writeTags(file, { albumArtist: [credit], artist: ["Pianist; Conductor"] }), ["albumArtist", "artist"]);
+      assert.deepEqual(await writeTags(file, { albumArtist: [credit], artist: ["Pianist; Conductor"] }), []);
+      const read = readValues(file, ["albumArtist"]).albumArtist;
+      assert.equal(read.join("; "), credit);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+}

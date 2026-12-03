@@ -36539,12 +36539,14 @@ function readTags(filePath) {
   }
 }
 var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var stored = (file, values) => appleOf(file) && !xiphOf(file) ? texts(values.join("; ").split(";")) : values;
+var sameOnFile = (file, read, wanted) => same(stored(file, read), stored(file, wanted));
 async function writeTags(filePath, values) {
   const source = path3.resolve(filePath);
   const preview = openFile(source);
   let changed;
   try {
-    changed = Object.keys(values).filter((field) => !same(WRITERS[field].read(preview), texts(values[field])));
+    changed = Object.keys(values).filter((field) => !sameOnFile(preview, WRITERS[field].read(preview), texts(values[field])));
   } finally {
     preview.dispose();
   }
@@ -36566,7 +36568,7 @@ async function writeTags(filePath, values) {
     const verified = openFile(working, READ_STYLE, source);
     try {
       for (const field of changed) {
-        if (!same(WRITERS[field].read(verified), texts(values[field])))
+        if (!sameOnFile(verified, WRITERS[field].read(verified), texts(values[field])))
           throw new Error(`Tag verification failed for ${field}`);
       }
     } finally {

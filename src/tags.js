@@ -277,6 +277,13 @@ export function readTags(filePath) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+// An M4A file keeps a field's values as one text joined by "; ", and taglib
+// splits that text at every ";" when it reads it back. So "Chopin; Martha
+// Argerich", a MusicBrainz credit, is written as given but reads back as two
+// values. On an M4A file both sides are compared in that stored form.
+const stored = (file, values) => (appleOf(file) && !xiphOf(file) ? texts(values.join("; ").split(";")) : values);
+const sameOnFile = (file, read, wanted) => same(stored(file, read), stored(file, wanted));
+
 // Writes `values` ({ field: string[] }) and returns the fields that changed.
 // Every other tag, cover art included, stays as it was. Writes to a copy
 // beside the file and moves it into place, so a crash never leaves half a
@@ -287,7 +294,7 @@ export async function writeTags(filePath, values) {
   const preview = openFile(source);
   let changed;
   try {
-    changed = Object.keys(values).filter((field) => !same(WRITERS[field].read(preview), texts(values[field])));
+    changed = Object.keys(values).filter((field) => !sameOnFile(preview, WRITERS[field].read(preview), texts(values[field])));
   } finally {
     preview.dispose();
   }
@@ -312,7 +319,7 @@ export async function writeTags(filePath, values) {
     const verified = openFile(working, READ_STYLE, source);
     try {
       for (const field of changed) {
-        if (!same(WRITERS[field].read(verified), texts(values[field])))
+        if (!sameOnFile(verified, WRITERS[field].read(verified), texts(values[field])))
           throw new Error(`Tag verification failed for ${field}`);
       }
     } finally {
