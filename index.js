@@ -35334,7 +35334,7 @@ async function pruneCache(folder2, maxAgeMs) {
 }
 
 // src/version.js
-var VERSION = "2.0.6";
+var VERSION = "2.1.0";
 var REPOSITORY = "https://github.com/Collin12-bit/aurral-classical";
 
 // src/mb.js
@@ -36770,6 +36770,10 @@ function searchLadder(info, { albumTitle = "" } = {}) {
   }
   return ladder;
 }
+function typedSearch(text2) {
+  const query = searchWords(String(text2 ?? "").slice(0, 200));
+  return query ? [{ step: 0, label: "Your search", query }] : null;
+}
 var haystackOf = (folder2) => ` ${words([folder2.directory, ...folder2.files.map((f) => f.filename)].join(" ")).join(" ")} `;
 var has = (haystack, name) => {
   const wanted = words(name);
@@ -37226,7 +37230,7 @@ function locateTrack(release, track) {
   const index = disc ? disc.tracks.findIndex((t) => t.position === track.trackNumber) : -1;
   return { discPosition: disc?.position ?? null, index };
 }
-async function searchTrack(ctx, track, { manual = false } = {}) {
+async function searchTrack(ctx, track, { manual = false, typed = null } = {}) {
   const started = Date.now();
   const deadline = searchDeadline(ctx, started);
   const title = track?.title || "";
@@ -37245,7 +37249,7 @@ async function searchTrack(ctx, track, { manual = false } = {}) {
   if (!info) return recordSkip(ctx, "track", release.title, `not searched as classical: ${notClassical(ctx)}`, { releaseId: release.id, track: title });
   const slskd = slskdFor(ctx, deadline);
   const target = release.discs.find((d) => d.position === discPosition).tracks[index];
-  const ladder = searchLadder(info, { albumTitle: release.title });
+  const ladder = info.performer && typed && typedSearch(typed) || searchLadder(info, { albumTitle: release.title });
   const withScore = (found) => trackCandidates(found, release, discPosition, index).map((c) => ({ ...c, username: c.folder.username, folders: [c.folder], match: withLineUp(c.folder.match, { whole: false }), step: c.folder.step, availability: c.score }));
   const { folders, rejected, steps } = await searchFolders(
     ctx,
@@ -37283,7 +37287,7 @@ function withAlternates(offered, dataOf) {
     return { ...entry, data: { ...entry.data, alternates } };
   });
 }
-async function searchAlbum(ctx, album, { manual = false } = {}) {
+async function searchAlbum(ctx, album, { manual = false, typed = null } = {}) {
   const started = Date.now();
   const deadline = searchDeadline(ctx, started);
   const title = album?.title || "";
@@ -37317,7 +37321,7 @@ async function searchAlbum(ctx, album, { manual = false } = {}) {
   }
   if (!info.performer) return recordSkip(ctx, "album", release.title, "no performer is credited on MusicBrainz, and the plugin never searches by composer alone", { releaseId: release.id });
   const slskd = slskdFor(ctx, deadline);
-  const ladder = searchLadder(info, { albumTitle: release.title });
+  const ladder = typed && typedSearch(typed) || searchLadder(info, { albumTitle: release.title });
   const movements = release.discs.flatMap((d) => d.tracks.map((t) => t.title)).slice(0, 60);
   const withScore = (found) => albumCandidatesAnyEdition(found, release).map((c) => {
     const lead = [...c.folders].sort((a, b) => a.match.score - b.match.score)[0];
@@ -39095,6 +39099,10 @@ async function tagNow(ctx, paths, options) {
   const extra = [...options.mode === "tag" ? planned.shown : [], ...planned.notes.length ? [`Also ${planned.notes.join(", ")}`] : []];
   return `${message}${extra.length ? ` ${extra.join(". ")}.` : ""}`.slice(0, 500);
 }
+function searchOptions(input) {
+  const typed = typeof input.input === "string" ? input.input.trim() : "";
+  return { manual: input.manual === true || typed !== "", typed: typed || null };
+}
 var index_default = {
   async test(input) {
     const ctx = makeContext(input);
@@ -39161,8 +39169,8 @@ var index_default = {
     });
   },
   downloadSource: {
-    search: (input) => searchTrack(makeContext(input), input.track, { manual: input.manual === true }),
-    searchAlbum: (input) => searchAlbum(makeContext(input), input.album, { manual: input.manual === true }),
+    search: (input) => searchTrack(makeContext(input), input.track, searchOptions(input)),
+    searchAlbum: (input) => searchAlbum(makeContext(input), input.album, searchOptions(input)),
     download: (input) => startDownload(makeContext(input), input.result, "track"),
     downloadAlbum: (input) => startDownload(makeContext(input), input.result, "album"),
     status: (input) => downloadStatus(makeContext(input), input.id, input.directory),

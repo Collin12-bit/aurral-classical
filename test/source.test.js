@@ -185,6 +185,25 @@ test("track search returns files from folders that line up with the release", as
   assert.equal(state.searches[0], "Karajan Symphonies 5 7");
 });
 
+test("words typed into Manual Search replace the ladder, and the search shows ambiguous folders", async () => {
+  const results = await plugin.downloadSource.search(input({ track: request, input: "  Karajan: Beethoven 5!  " }));
+  assert.deepEqual(state.searches, ["Karajan Beethoven 5"]);
+  assert.deepEqual(results.map((r) => r.data.username).sort(), ["alice", "bob"]);
+  const [latest] = JSON.parse(await fs.readFile(path.join(folders.dataFolder, "slskd-searches.json"), "utf8"));
+  assert.equal(latest.manual, true);
+  assert.deepEqual(latest.steps.map((s) => [s.label, s.query]), [["Your search", "Karajan Beethoven 5"]]);
+  // Typed words still keep folders that name nobody who plays out.
+  state.searches = [];
+  const wrong = JSON.parse(JSON.stringify(state.responses[0]));
+  state.responses = [{ ...wrong, username: "horowitz", files: wrong.files.map((f) => ({ ...f, filename: f.filename.replaceAll("Karajan", "Horowitz") })) }];
+  assert.deepEqual(await plugin.downloadSource.search(input({ track: request, input: "Horowitz Beethoven" })), []);
+  // Nothing searchable typed: the usual ladder.
+  state.searches = [];
+  state.responses = responses();
+  await plugin.downloadSource.search(input({ track: request, input: " !! " }));
+  assert.equal(state.searches[0], "Karajan Symphonies 5 7");
+});
+
 test("a request without a recording ID uses the release's track at its position", async () => {
   const results = await plugin.downloadSource.search(input({ track: { ...request, trackMbid: null } }));
   assert.deepEqual(results.map((r) => r.data.username).sort(), ["alice", "bob"]);

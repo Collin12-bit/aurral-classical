@@ -103,7 +103,7 @@ tags, requires the saved originals or a backup of the files.
 ## slskd download source
 
 The source answers only classical requests, so Aurral moves on to its other sources
-for everything else. Every search names who plays (performer, conductor or
+for everything else. Every automatic search names who plays (performer, conductor or
 orchestra), never just the composer.
 
 A folder qualifies only if its files line up with the album: the same tracks, each
@@ -116,8 +116,12 @@ Cancelling in Aurral cancels in slskd. Finished files are tagged with MusicBrain
 title, artist and recording ID when their length matches; the rest go to Aurral's
 review.
 
-**Manual Search** shows the same results as an automatic search, because Aurral
-doesn't tell the plugin a search is manual.
+**Manual Search** shows a **Soulseek search** field for this source. Type your own
+search, like `Karajan Beethoven 5`, and the plugin searches Soulseek for exactly that
+instead of its usual searches. Folders must still name who plays and line up with the
+album, and folders too close to call are listed for you to choose. Left empty, Manual
+Search shows the same results as an automatic search. The field needs an Aurral version
+that includes lklynet/aurral#2757 (after 3.3.1).
 
 Searches are cached for 15 minutes and a track runs at most two new searches, because
 Soulseek stops answering accounts that search too often. Each search is logged in the

@@ -10,7 +10,7 @@ import { readJson, sleep, withLock, writeJson } from "./store.js";
 import { readTags, writeTags } from "./tags.js";
 import { catalogueNumber, creditString, RELEASE_INC, releaseYear, searchWords, shortWorkTitle, surname, topWork } from "./works.js";
 import { slskdSettings } from "./settings.js";
-import { GOOD_SCORE, isAmbiguous, rankCandidates, scoreFolder, searchLadder, withLineUp } from "./slskd-ranking.js";
+import { GOOD_SCORE, isAmbiguous, rankCandidates, scoreFolder, searchLadder, typedSearch, withLineUp } from "./slskd-ranking.js";
 
 // Aurral itself counts a file more than 3 seconds off as another recording.
 export const LENGTH_TOLERANCE_MS = 3000;
@@ -557,7 +557,7 @@ export function locateTrack(release, track) {
   return { discPosition: disc?.position ?? null, index };
 }
 
-export async function searchTrack(ctx, track, { manual = false } = {}) {
+export async function searchTrack(ctx, track, { manual = false, typed = null } = {}) {
   const started = Date.now();
   const deadline = searchDeadline(ctx, started);
   // The release pins what a folder must look like. Aurral may clear a
@@ -579,7 +579,8 @@ export async function searchTrack(ctx, track, { manual = false } = {}) {
   if (!info) return recordSkip(ctx, "track", release.title, `not searched as classical: ${notClassical(ctx)}`, { releaseId: release.id, track: title });
   const slskd = slskdFor(ctx, deadline);
   const target = release.discs.find((d) => d.position === discPosition).tracks[index];
-  const ladder = searchLadder(info, { albumTitle: release.title });
+  // Without a performer no folder can qualify, so typed words aren't searched either.
+  const ladder = (info.performer && typed && typedSearch(typed)) || searchLadder(info, { albumTitle: release.title });
   const withScore = (found) =>
     trackCandidates(found, release, discPosition, index).map((c) => ({ ...c, username: c.folder.username, folders: [c.folder], match: withLineUp(c.folder.match, { whole: false }), step: c.folder.step, availability: c.score }));
   const { folders, rejected, steps } = await searchFolders(
@@ -625,7 +626,7 @@ function withAlternates(offered, dataOf) {
   });
 }
 
-export async function searchAlbum(ctx, album, { manual = false } = {}) {
+export async function searchAlbum(ctx, album, { manual = false, typed = null } = {}) {
   const started = Date.now();
   const deadline = searchDeadline(ctx, started);
   const title = album?.title || "";
@@ -664,7 +665,7 @@ export async function searchAlbum(ctx, album, { manual = false } = {}) {
   }
   if (!info.performer) return recordSkip(ctx, "album", release.title, "no performer is credited on MusicBrainz, and the plugin never searches by composer alone", { releaseId: release.id });
   const slskd = slskdFor(ctx, deadline);
-  const ladder = searchLadder(info, { albumTitle: release.title });
+  const ladder = (typed && typedSearch(typed)) || searchLadder(info, { albumTitle: release.title });
   const movements = release.discs.flatMap((d) => d.tracks.map((t) => t.title)).slice(0, 60);
   const withScore = (found) =>
     albumCandidatesAnyEdition(found, release).map((c) => {

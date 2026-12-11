@@ -43,6 +43,14 @@ export function searchLadder(info, { albumTitle = "" } = {}) {
   return ladder;
 }
 
+// The words a person typed into Manual Search, as the only search step. They
+// are searched as typed, so they need not name who plays; a folder must
+// still name a performer to be kept. null when nothing searchable is left.
+export function typedSearch(text) {
+  const query = searchWords(String(text ?? "").slice(0, 200));
+  return query ? [{ step: 0, label: "Your search", query }] : null;
+}
+
 const haystackOf = (folder) => ` ${foldedWords([folder.directory, ...folder.files.map((f) => f.filename)].join(" ")).join(" ")} `;
 const has = (haystack, name) => {
   const wanted = foldedWords(name);

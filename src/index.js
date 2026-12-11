@@ -104,6 +104,13 @@ async function tagNow(ctx, paths, options) {
   return `${message}${extra.length ? ` ${extra.join(". ")}.` : ""}`.slice(0, 500);
 }
 
+// Text typed into Manual Search comes only from a person, so it marks the
+// search as manual and replaces the search ladder.
+function searchOptions(input) {
+  const typed = typeof input.input === "string" ? input.input.trim() : "";
+  return { manual: input.manual === true || typed !== "", typed: typed || null };
+}
+
 export default {
   async test(input) {
     const ctx = makeContext(input);
@@ -183,8 +190,8 @@ export default {
   },
 
   downloadSource: {
-    search: (input) => searchTrack(makeContext(input), input.track, { manual: input.manual === true }),
-    searchAlbum: (input) => searchAlbum(makeContext(input), input.album, { manual: input.manual === true }),
+    search: (input) => searchTrack(makeContext(input), input.track, searchOptions(input)),
+    searchAlbum: (input) => searchAlbum(makeContext(input), input.album, searchOptions(input)),
     download: (input) => startDownload(makeContext(input), input.result, "track"),
     downloadAlbum: (input) => startDownload(makeContext(input), input.result, "album"),
     status: (input) => downloadStatus(makeContext(input), input.id, input.directory),
