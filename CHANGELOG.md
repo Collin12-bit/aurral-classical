@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.0 (2026-12-11)
+## 2.1.0 (2026-12-12)
 
 - Manual Search shows a **Soulseek search** field for the download source. Words typed there are searched on Soulseek in place of the plugin's own searches, so you can find a folder named in a way the plugin doesn't try. Folders must still name who plays and line up with the album. A typed search also lists folders too close to call, as a manual search should. Needs an Aurral version that includes lklynet/aurral#2757 (after 3.3.1); older versions ignore the field.
 
