@@ -35335,7 +35335,7 @@ async function pruneCache(folder2, maxAgeMs) {
 }
 
 // src/version.js
-var VERSION = "3.0.0";
+var VERSION = "3.0.1";
 var REPOSITORY = "https://github.com/Collin12-bit/aurral-classical";
 
 // src/mb.js
@@ -42160,27 +42160,36 @@ function place2(text6) {
   return n > 0 && n <= 99 ? { n, part: match2[3] } : null;
 }
 var PART_NUMBER = /,\s*(?:part|pt\.?|teil)\s+[IVXLC\d]+,?\s+no\.?\s*(\d{1,3})$/i;
+var SECTION = /^(?:introduction|introduzione|einleitung|theme|thema|tema|thème|intermezzo|coda)(?=\s*(?:[:.]|$|\s[-–—]\s))/i;
 function taggedPlaces(title) {
   if (typeof title !== "string") return null;
   const segments = title.split(": ");
   const part = segments.length > 1 && PART_NUMBER.exec(segments[0]);
   if (part) return [{ n: Number(part[1]), part: "" }];
   for (let i = 0; i < segments.length; i++) {
-    if (!place2(segments[i])) continue;
-    const places = segments.slice(i).join(": ").split(" / ").map(place2);
-    return places.every(Boolean) ? places : null;
+    if (!place2(segments[i]) && !SECTION.test(segments[i])) continue;
+    const parts = segments.slice(i).join(": ").split(" / ");
+    const places = parts.map((text6) => place2(text6) || (SECTION.test(text6) ? "section" : null));
+    if (!places.every(Boolean)) return null;
+    const numbered = places.filter((p) => p !== "section");
+    return numbered.length ? numbered : null;
   }
   return null;
 }
-var PIECE_NUMBER = [/^(?:no|nr|n[°º])\.?\s*(\d{1,2})\b/i, /(?:^|[\s,])(?:no|nr|n[°º])\.?\s*(\d{1,2})\s*$/i, /\bop\.?\s*\d+\s*\/\s*(\d{1,2})\s*$/i];
+var PIECE_NUMBER = [/^(?:no|nr|n[°º])\.?\s*(\d{1,2})([a-z]?)\b/i, /(?:^|[\s,])(?:no|nr|n[°º])\.?\s*(\d{1,2})()\s*$/i, /\bop\.?\s*\d+\s*\/\s*(\d{1,2})()\s*$/i];
+var VARIATION2 = /^(?:var\.?|variation|variazione|variación)\s*(\d{1,2}|[IVXLC]+)\b/i;
 function namedPlaces(title) {
   const tagged = taggedPlaces(title);
   if (tagged || typeof title !== "string") return tagged;
+  const tail = title.split(": ").at(-1).trim();
   for (const pattern of PIECE_NUMBER) {
-    const n = Number(pattern.exec(title.trim())?.[1]);
-    if (n > 0) return [{ n, part: "" }];
+    const match2 = pattern.exec(title.trim()) || pattern.exec(tail);
+    const n2 = Number(match2?.[1]);
+    if (n2 > 0) return [{ n: n2, part: (match2[2] || "").toLowerCase(), piece: true }];
   }
-  return null;
+  const variation = (VARIATION2.exec(title.trim()) || VARIATION2.exec(tail))?.[1];
+  const n = variation && (/^\d/.test(variation) ? Number(variation) : fromRoman(variation.toUpperCase()));
+  return n > 0 && n <= 99 ? [{ n, part: "", variation: true }] : null;
 }
 var order = (a, b) => a.n - b.n || (a.part < b.part ? -1 : a.part > b.part ? 1 : 0);
 var rising = (lists) => lists.flat().every((p, i, all) => !i || order(all[i - 1], p) <= 0);
@@ -42219,8 +42228,12 @@ function toAlbumGroups(presentation, album) {
     const known = items.map((item) => item.movementNumbers || []);
     const modelled = Boolean(group.workId) && group.movementCount > 1 && known.every((numbers) => numbers.length);
     const whole = modelled && !(group.missing || []).length && known.every((numbers, i) => numbers.length === 1 && numbers[0] === i + 1);
-    const named = items.map((item, i) => tagged[i] || namedPlaces(tracks.get(Number(item.trackId))?.title) || namedPlaces(item.title));
-    const albumOrder2 = here.get(group.workId)?.size === group.movementCount && !(whole && items.length === group.movementCount) || named.some((places) => places?.some((p) => p.n > group.movementCount));
+    const found = items.map((item, i) => tagged[i] || namedPlaces(tracks.get(Number(item.trackId))?.title) || namedPlaces(item.title));
+    const pieces = found.some((places) => places?.[0].piece);
+    const named = found.map((places) => pieces && places?.[0].variation ? null : places);
+    const albumOrder2 = here.get(group.workId)?.size === group.movementCount && !(whole && items.length === group.movementCount) || named.some((places) => places?.some((p) => p.n > group.movementCount)) || // A piece or variation number ("No. 6", "Var. 1") says which it is; only
+    // a movement numeral ("II. Larghetto") can be a typo the count corrects.
+    named.some((places, i) => places && !tagged[i] && !same2([places], [known[i]]));
     const strictly = tagged.every(Boolean) && tagged.flat().every((p, i, all) => !i || order(all[i - 1], p) < 0);
     const fromTags = items.length > 1 && tagged.every(Boolean) && rising(tagged) && (strictly || !whole);
     const someTags = tagged.filter(Boolean);
