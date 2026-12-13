@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.1
+## 3.0.1 (2026-12-13)
 
 - **By work** numbers variations and named sections as their titles do: a theme, an introduction or a coda on a track of its own shows no number, and "Var. 1" or "Variation 1" is I, so a theme on its own track no longer counts as the first variation (Goldberg, Diabelli, Rachmaninoff's Paganini Rhapsody). A track holding a named section with numbered ones ("Introduction / I.", "Theme / II. … / VI.") shows the numbered ones.
 - Lettered numbers keep their letter ("No. 12a" is XIIa), and in a work that numbers its pieces, a variation within one of them ("Variation I. Tarantella" in the Nutcracker's Pas de deux) takes no number of its own.
