@@ -96,30 +96,47 @@ function place(text) {
 // A numbered piece named with its part: "Matthäus‐Passion, BWV 244, part I
 // no. 6: Aria" is no. 6.
 const PART_NUMBER = /,\s*(?:part|pt\.?|teil)\s+[IVXLC\d]+,?\s+no\.?\s*(\d{1,3})$/i;
+// A section variations and suites name rather than number: "Introduction:
+// Allegro vivace / I. (Precedente)", "Theme: L'istesso tempo / II. …",
+// "XIII. Agitato / Intermezzo: A tempo rubato / XIV. Andante".
+const SECTION = /^(?:introduction|introduzione|einleitung|theme|thema|tema|thème|intermezzo|coda)(?=\s*(?:[:.]|$|\s[-–—]\s))/i;
 export function taggedPlaces(title) {
   if (typeof title !== "string") return null;
   const segments = title.split(": ");
   const part = segments.length > 1 && PART_NUMBER.exec(segments[0]);
   if (part) return [{ n: Number(part[1]), part: "" }];
   for (let i = 0; i < segments.length; i++) {
-    if (!place(segments[i])) continue;
-    const places = segments.slice(i).join(": ").split(" / ").map(place);
-    return places.every(Boolean) ? places : null;
+    if (!place(segments[i]) && !SECTION.test(segments[i])) continue;
+    // The numbered parts give the places; a named section among them adds none.
+    const parts = segments.slice(i).join(": ").split(" / ");
+    const places = parts.map((text) => place(text) || (SECTION.test(text) ? "section" : null));
+    if (!places.every(Boolean)) return null;
+    const numbered = places.filter((p) => p !== "section");
+    return numbered.length ? numbered : null;
   }
   return null;
 }
 // A piece's number in its set, where the title gives one and no movement
 // numeral: "No. 6: Sleepless Nights", "no. 7 “How Fair This Spot”",
 // "Auf Flügeln des Gesanges, Op.34, No.2", "Suleika, Op.34/4".
-const PIECE_NUMBER = [/^(?:no|nr|n[°º])\.?\s*(\d{1,2})\b/i, /(?:^|[\s,])(?:no|nr|n[°º])\.?\s*(\d{1,2})\s*$/i, /\bop\.?\s*\d+\s*\/\s*(\d{1,2})\s*$/i];
+// "No. 12a, Chocolate" is XIIa.
+const PIECE_NUMBER = [/^(?:no|nr|n[°º])\.?\s*(\d{1,2})([a-z]?)\b/i, /(?:^|[\s,])(?:no|nr|n[°º])\.?\s*(\d{1,2})()\s*$/i, /\bop\.?\s*\d+\s*\/\s*(\d{1,2})()\s*$/i];
+// A variation named by number: "Var. 1", "Variation 12: Tempo di minuetto",
+// "Variation IV".
+const VARIATION = /^(?:var\.?|variation|variazione|variación)\s*(\d{1,2}|[IVXLC]+)\b/i;
 function namedPlaces(title) {
   const tagged = taggedPlaces(title);
   if (tagged || typeof title !== "string") return tagged;
+  // The whole title, or its part after the work: "…, Act I: No. 1, …".
+  const tail = title.split(": ").at(-1).trim();
   for (const pattern of PIECE_NUMBER) {
-    const n = Number(pattern.exec(title.trim())?.[1]);
-    if (n > 0) return [{ n, part: "" }];
+    const match = pattern.exec(title.trim()) || pattern.exec(tail);
+    const n = Number(match?.[1]);
+    if (n > 0) return [{ n, part: (match[2] || "").toLowerCase(), piece: true }];
   }
-  return null;
+  const variation = (VARIATION.exec(title.trim()) || VARIATION.exec(tail))?.[1];
+  const n = variation && (/^\d/.test(variation) ? Number(variation) : fromRoman(variation.toUpperCase()));
+  return n > 0 && n <= 99 ? [{ n, part: "", variation: true }] : null;
 }
 const order = (a, b) => a.n - b.n || (a.part < b.part ? -1 : a.part > b.part ? 1 : 0);
 // In album order, a place may repeat (a finale's sections, each "IV").
@@ -184,10 +201,17 @@ export function toAlbumGroups(presentation, album) {
     // title names a number past the catalogue's count ("No. 6" and "No. 9"
     // of two), the places are only this album's order: a title's number
     // shows instead ("XIII. Le Cygne", "No. 6"), or none.
-    const named = items.map((item, i) => tagged[i] || namedPlaces(tracks.get(Number(item.trackId))?.title) || namedPlaces(item.title));
+    const found = items.map((item, i) => tagged[i] || namedPlaces(tracks.get(Number(item.trackId))?.title) || namedPlaces(item.title));
+    // In a work numbering its pieces ("No. 14, Pas de deux"), "Variation I"
+    // is a part of one of them, not the work's first.
+    const pieces = found.some((places) => places?.[0].piece);
+    const named = found.map((places) => (pieces && places?.[0].variation ? null : places));
     const albumOrder =
       (here.get(group.workId)?.size === group.movementCount && !(whole && items.length === group.movementCount)) ||
-      named.some((places) => places?.some((p) => p.n > group.movementCount));
+      named.some((places) => places?.some((p) => p.n > group.movementCount)) ||
+      // A piece or variation number ("No. 6", "Var. 1") says which it is; only
+      // a movement numeral ("II. Larghetto") can be a typo the count corrects.
+      named.some((places, i) => places && !tagged[i] && !same([places], [known[i]]));
     const strictly = tagged.every(Boolean) && tagged.flat().every((p, i, all) => !i || order(all[i - 1], p) < 0);
     const fromTags = items.length > 1 && tagged.every(Boolean) && rising(tagged) && (strictly || !whole);
     // A selection ("Messiah: 5. Air") the catalogue counts 1, 2, 3 … in album

@@ -335,6 +335,32 @@ test("mapping: places that are only this album's order give way to the titles' n
   );
 });
 
+test("mapping: named sections beside numbered variations add no number", () => {
+  const rhapsody = ["Introduction: Allegro vivace / I. (Precedente)", "Theme: L'istesso tempo / II. L'istesso tempo / III. Più vivo", "IV. Meno mosso", "V. Agitato / Intermezzo: A tempo rubato / VI. Andante", "VII. Più mosso / Coda: Andante", "Thema: Andante"].map((t) => `Rhapsody, op. 43: ${t}`);
+  const known = [[1, 2], [3, 4, 5], [6], [7, 8, 9], [10, 11], [12]];
+  const presentation = { groups: [{ workId: "r", title: "Rhapsody, op. 43", movementCount: 12, items: known.map((numbers, i) => item(i + 1, { title: `Part ${i + 1}`, movementNumbers: numbers })) }] };
+  const answer = toAlbumGroups(presentation, { id: 1, tracks: rhapsody.map((title, i) => ({ id: i + 1, title })) });
+  assert.deepEqual(upstreamProblems(answer), []);
+  assert.deepEqual(answer.groups[0].tracks.map((track) => track.number), ["I", "II–III", "IV", "V–VI", "VII", ""]);
+  // "Introduction and Rondo capriccioso" is a work's name, not a section.
+  assert.deepEqual(taggedPlaces("Introduction and Rondo capriccioso, op. 28: I. Andante"), [{ n: 1, part: "" }]);
+  // Variations named "Var. 1": the theme, then I, II.
+  const twinkle = ["Tema", "Var. 1", "Var. 2"];
+  const ah = { groups: [{ workId: "a", title: "12 Variations on “Ah, vous dirai-je, maman”", movementCount: 3, items: [1, 2, 3].map((id) => item(id, { title: twinkle[id - 1], movementNumbers: [id] })) }] };
+  assert.deepEqual(toAlbumGroups(ah, { id: 1, tracks: twinkle.map((title, i) => ({ id: i + 1, title })) }).groups[0].tracks.map((track) => track.number), ["", "I", "II"]);
+  // A ballet numbering its pieces: "No. 12a" is XIIa, and a variation inside
+  // the Pas de deux is no number of the ballet's.
+  const ballet = ["Miniature Overture", "Act I: No. 1, The Decoration of the Christmas Tree", "Act II: No. 12a, Divertissement. Chocolate", "Act II: No. 14, Pas de deux", "Act II: Variation I. Tarantella"].map((t) => `The Nutcracker, Op. 71, ${t}`);
+  const nutcracker = { groups: [{ workId: "n", title: "The Nutcracker, Op. 71", movementCount: 5, items: [1, 2, 3, 4, 5].map((id) => item(id, { title: `Part ${id}`, movementNumbers: [id] })) }] };
+  assert.deepEqual(toAlbumGroups(nutcracker, { id: 1, tracks: ballet.map((title, i) => ({ id: i + 1, title })) }).groups[0].tracks.map((track) => track.number), ["", "I", "XIIa", "XIV", ""]);
+  // Chopin variations with the theme on its own track: the titles' numbers,
+  // as they're tagged (here "XII" where XXII was meant).
+  const chopin = ["Theme: Largo", "XIX. Allegro vivace", "XXI. Andante", "XII. Maestoso"].map((t) => `Variations on a Theme of Chopin, op. 22: ${t}`);
+  const variations = { groups: [{ workId: "c", title: "Variations on a Theme of Chopin, op. 22", movementCount: 4, items: [1, 2, 3, 4].map((id) => item(id, { title: `Part ${id}`, movementNumbers: [id] })) }] };
+  const shown = toAlbumGroups(variations, { id: 1, tracks: chopin.map((title, i) => ({ id: i + 1, title })) });
+  assert.deepEqual(shown.groups[0].tracks.map((track) => track.number), ["", "XIX", "XXI", "XII"]);
+});
+
 test("mapping: a work on one track shows no number, one movement of a larger work shows its own", () => {
   const presentation = {
     groups: [
