@@ -3,13 +3,13 @@
   "name": "Aurral Classical",
   "version": "2.1.0",
   "api": 1,
-  "description": "Tags classical music as Composer — Soloist — Ensemble — Conductor from MusicBrainz and downloads classical albums from slskd.",
+  "description": "Tags classical music as Composer — Soloist — Ensemble — Conductor from MusicBrainz, shows classical albums By work, and downloads classical albums from slskd.",
   "repository": "https://github.com/Collin12-bit/aurral-classical",
   "uses": [
     "musicbrainz.org, or your mirror",
     "Your slskd",
-    "Tags of classical files in your Library",
-    "Aurral's API, to refresh the Library after tagging"
+    "Tags of classical files in your Library and read-only folders",
+    "Aurral's API, to read the Library and refresh it after tagging"
   ],
   "settings": [
     {
@@ -76,6 +76,29 @@
       "target": "artist",
       "admin": true,
       "background": true
+    },
+    {
+      "id": "classical-rescan",
+      "label": "Rescan classical works",
+      "target": "album",
+      "admin": true,
+      "background": true
+    },
+    {
+      "id": "classical-set-work",
+      "label": "Set classical work…",
+      "target": "track",
+      "admin": true,
+      "input": {
+        "label": "Work",
+        "placeholder": "Piano Concerto No. 1, Op. 1 — Sergei Rachmaninoff",
+        "suggest": true
+      }
+    },
+    {
+      "id": "classical-work-links",
+      "label": "Works on MusicBrainz",
+      "target": "album"
     }
   ],
   "events": [
@@ -90,5 +113,6 @@
   },
   "importList": null,
   "schedule": "15m",
+  "albumGroups": true,
   "apiAccess": true
 }

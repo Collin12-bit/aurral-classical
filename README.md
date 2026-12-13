@@ -1,11 +1,12 @@
 # Aurral Classical
 
 An [Aurral](https://github.com/lklynet/aurral) plugin for classical music. It tags
-classical tracks with who wrote and who plays them, and downloads classical albums
-from Soulseek through your slskd.
+classical tracks with who wrote and who plays them, shows classical albums by work,
+and downloads classical albums from Soulseek through your slskd.
 
 - **Tagging**: artist tags like `Ludwig van Beethoven — Berlin Philharmonic — Herbert von Karajan`, plus composer and work, from MusicBrainz.
 - **Tag as classical / Remove classical tags**: menu items to tag an album or artist, and to undo it.
+- **By work**: a tab on classical albums that heads each work with its composer and lists its movements.
 - **slskd download source**: finds the exact recording, never just the composer's name.
 
 ## Install
@@ -13,7 +14,8 @@ from Soulseek through your slskd.
 In Aurral, open **Settings > Plugins**, paste
 `https://github.com/Collin12-bit/aurral-classical`, install **Aurral Classical**,
 fill in the settings, press **Test**, and turn it on. Allow **Aurral API access** so
-Aurral re-reads files after they're tagged.
+Aurral re-reads files after they're tagged, and so **By work** covers the whole
+Library and its read-only folders.
 
 Tested on Aurral 3.2.0.
 
@@ -80,7 +82,57 @@ takes a while, because musicbrainz.org limits how fast the plugin can look files
   credit for files whose tags match the plugin's output when the original is missing.
 
 Both write at once, without a preview. Reload Aurral's web page after turning the
-plugin on to see the menu items.
+plugin on to see the menu items. [By work](#by-work) adds four more.
+
+## By work
+
+On an Aurral that offers plugin album groups (newer than 3.4.0), a classical album
+in the Library shows a **By work** tab beside **By track**. Each work is a heading
+with its composer above it. Its movements sit beneath, named by movement, numbered
+in Roman numerals and credited to who plays them. A work the album has only part of
+says so, like "3 of 4 movements". Albums in Aurral's read-only folders show it too;
+albums that aren't classical keep the track list only.
+
+Works come from:
+
+1. **The files' tags**: WORK and composer tags, and titles like
+   `Symphony No. 5 in C minor, Op. 67: I. Allegro con brio`. Only tags are read:
+   never the audio, and nothing is written.
+2. **MusicBrainz**, for classical tracks the tags didn't place: once per album, at
+   one request a second on musicbrainz.org. Albums someone opened go first.
+
+When:
+
+- Opening an album the plugin hasn't read starts reading it at once; reload the
+  page a moment later to see it By work.
+- With **Aurral API access** allowed, the plugin also reads the whole Library in
+  the background, every 6 hours and after downloads, asking Aurral only about the
+  artists and albums that changed. Most albums are ready before anyone opens them.
+  This talks only to Aurral, never to MusicBrainz. The first pass over a large
+  Library takes a few hours of scheduled runs.
+- Without API access, only albums someone opens are read, and never those in
+  read-only folders: the plugin can't learn where those are.
+
+When the tags don't say which work a track belongs to, an admin can say it:
+**Set classical work…** in the track menu (select all of a work's movements first)
+asks for the work and suggests the catalogue's works as you type, as
+`Title — Composer`. It also takes a MusicBrainz work link, or any title, optionally
+followed by ` — Composer`. The plugin keeps the choice and reads it as the files'
+WORK tag; it writes nothing to them, so read-only folders work too. **Clear the work
+set by hand** goes back to the tags.
+
+**Works on MusicBrainz**, in every album's menu, lists links to the album's own
+entry on musicbrainz.org (the release Aurral matched it to) and to each of its works,
+or a search there for a work MusicBrainz doesn't link yet.
+
+Once nothing else is waiting, the plugin also gives works it grouped from tags in
+another language their English names on MusicBrainz (Prelude for Präludium), and
+files works under their book (The Well-Tempered Clavier, Book I). Each work is
+looked up once, at one request a second, in the background; works MusicBrainz
+matched get their English names with the album's own lookup.
+
+Admins also get **Rescan classical works** in the album menu: it reads the album's files
+again now and looks its unplaced classical tracks up on MusicBrainz.
 
 ## Undoing tags after uninstalling and reinstalling
 
@@ -135,7 +187,9 @@ without it the download stops, or the file goes to Aurral untagged.
 ## Data folder
 
 The plugin keeps its queue, the files it has processed, the original tags of files it
-changed, recent searches and a MusicBrainz cache in its Aurral data folder.
+changed, recent searches and a MusicBrainz cache in its Aurral data folder. The
+By work catalogue is `model/classical.sqlite` there; deleting the `model` folder
+makes the plugin read the Library again from the start.
 
 ## Problems and ideas
 

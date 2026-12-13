@@ -1,14 +1,26 @@
 import path from "node:path";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { MusicBrainz, mbBaseUrl, TTL } from "./mb.js";
 import { ClassicalResolver } from "./resolver.js";
 import { parseOrder, parseSeparator, slskdSettings } from "./settings.js";
 import { Slskd } from "./slskd.js";
+import { albumWorkLinks } from "./model/work-links.js";
+import { setManualWork, suggestWorks } from "./model/manual-works.js";
 import { discardDownload, downloadStatus, retryCancellations, searchAlbum, searchTrack, startDownload } from "./source.js";
 import { applyRequest, requestTags } from "./tag-requests.js";
 import { describeStats, enqueue, libraryIndex, runQueue, runScheduled } from "./tagger.js";
 import { pruneCache } from "./store.js";
+import { albumGroups } from "./model/album-groups.js";
+import { PRIORITY, requestAlbumScan } from "./model/album-scan.js";
+import { canCrawl, requestModelSync } from "./model/crawl.js";
+import { IDENTIFY, RULES } from "./model/identify-queue.js";
+import { albumMatchResult, runModelJobs } from "./model/runtime.js";
+import { randomUUID } from "node:crypto";
 
 const BACKGROUND_BUDGET_MS = 4 * 60_000; // the process stops 5 idle minutes after a call
+const ACTION_BUDGET_MS = 25 * 60_000; // a background action has 30 minutes
+// A foreground action has 2 minutes; the album is read again within one.
+const SET_WORK_BUDGET_MS = 60_000;
 // A scheduled run has 10 minutes, every 15, and Aurral stops the plugin's
 // process 5 minutes after its last call. The Library pass answers the run
 // at 9.5 minutes and keeps working until 13.5, ending before that stop and
@@ -76,6 +88,60 @@ function tagInBackground(ctx) {
     });
 }
 
+// The classical catalogue's work (album scans, the library crawl and
+// MusicBrainz lookups) runs on a worker thread: its synchronous SQLite and
+// tag reading never holds up this thread, where album pages have 5 seconds.
+// The worker opens the catalogue itself (SQLite's WAL lets pages read
+// meanwhile) and builds its own MusicBrainz client, which shares the
+// plugin's 1-request-a-second limit through its lock file. One run at a
+// time in this process; a later run waits for the one before it.
+let modelRun = null;
+export function modelJobs(ctx, options) {
+  const run = (modelRun || Promise.resolve()).catch(() => {}).then(() => modelJobsWorker(ctx, options));
+  const tracked = run.finally(() => {
+    if (modelRun === tracked) modelRun = null;
+  });
+  // Whoever started the run hears how it went; this copy only tracks it.
+  tracked.catch(() => {});
+  modelRun = tracked;
+  return run;
+}
+export async function waitForModel() {
+  while (modelRun || modelAgain) await (modelRun || new Promise((resolve) => setImmediate(resolve)));
+}
+// `until`, a time, rather than `budgetMs`: a run that waited for another
+// still ends when its call's time is up.
+function modelJobsWorker(ctx, { until, ...options }) {
+  if (until != null) options.budgetMs = until - Date.now();
+  if (!(options.budgetMs > 0)) return Promise.resolve();
+  const input = { settings: ctx.settings, dataFolder: ctx.dataFolder, libraryFolder: ctx.libraryFolder, api: ctx.api };
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL(import.meta.url), { workerData: { classicalModelJobs: { input, options } } });
+    worker.once("message", (message) => (message?.error ? reject(new Error(message.error)) : resolve()));
+    worker.once("error", reject);
+    worker.once("exit", (code) => (code ? reject(new Error(`Classical model worker stopped (${code})`)) : resolve()));
+  });
+}
+// An album page asked for a scan: work it now, in the background. A run
+// already going picks the request up between its jobs, and one more run
+// follows it in case it ends first.
+let modelAgain = false;
+function modelInBackground(ctx) {
+  if (modelRun) {
+    modelAgain = true;
+    return;
+  }
+  (async () => {
+    do {
+      modelAgain = false;
+      await modelJobs(ctx, { budgetMs: BACKGROUND_BUDGET_MS });
+    } while (modelAgain);
+  })().catch((error) => {
+    modelAgain = false;
+    log(`Classical model unavailable: ${error.message}`);
+  });
+}
+
 function artistFiles(index, artist) {
   const albumIds = new Set(artist.albums.flatMap((a) => [a.mbid]).filter(Boolean));
   const name = String(artist.name || "").toLowerCase();
@@ -111,6 +177,11 @@ function searchOptions(input) {
   return { manual: input.manual === true || typed !== "", typed: typed || null };
 }
 
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+function requireAdmin(input) {
+  if (input.user?.role !== "admin") throw new Error("Only an admin can do this");
+}
+
 export default {
   async test(input) {
     const ctx = makeContext(input);
@@ -129,7 +200,16 @@ export default {
     } else parts.push("slskd isn't set up, so the download source is off");
     parts.push(`Artists read like ${ctx.resolver.order.filter((r) => r !== "credited").join(ctx.resolver.separator)}`);
     parts.push(ctx.settings.enableFileWrites === true ? "new downloads are tagged automatically" : "new downloads aren't tagged automatically");
+    if (!canCrawl(ctx)) parts.push("turn on Aurral API access so By work covers albums before they're opened");
     return { message: parts.join(". ").slice(0, 500) };
+  },
+
+  // An album's By work tab, from the classical catalogue.
+  albumGroups: (input) => albumGroups(input, { startWorker: () => modelInBackground(makeContext(input)), log }),
+
+  // Works to suggest while Set classical work… is typed in.
+  suggest: {
+    "classical-set-work": (input) => suggestWorks(makeContext(input), input),
   },
 
   actions: {
@@ -146,6 +226,45 @@ export default {
       return { message: await tagNow(ctx, albumPaths(input.album), { mode: "restore", what, actor: input.user, target: `album:${input.album.id}` }) };
     },
 
+    // Reads this album's files again now, groups it, and looks its unplaced
+    // classical tracks up on MusicBrainz (one request a second on public
+    // MusicBrainz); the rest of the Library follows in the background.
+    async "classical-rescan"(input) {
+      requireAdmin(input);
+      const ctx = makeContext(input);
+      const key = `${IDENTIFY}:${RULES}:manual:${input.album.id}:${randomUUID()}`;
+      await requestAlbumScan(ctx, input.album, { priority: PRIORITY.action, force: true, match: key });
+      if (canCrawl(ctx)) await requestModelSync(ctx);
+      await modelJobs(ctx, { budgetMs: ACTION_BUDGET_MS, minPriority: PRIORITY.action, crawl: false });
+      modelInBackground(ctx);
+      const result = await albumMatchResult(ctx, key);
+      const works =
+        result?.state !== "done"
+          ? "Still looking it up on MusicBrainz in the background: reload it in a few minutes."
+          : result.matched > 0
+            ? `Matched ${plural(result.matched, "more work")} from tags, titles and MusicBrainz. Reload the album to see it By work.`
+            : "Reload the album to see it By work. Its tags, titles and MusicBrainz found no more works to group.";
+      const library = canCrawl(ctx) ? "" : " Turn on Aurral API access for the plugin so the rest of the Library is read too.";
+      return { message: `Rescanned "${input.album.title}". ${works}${library}`.slice(0, 500) };
+    },
+
+    // Puts the chosen tracks in a work named by hand, kept by the plugin
+    // (not written to the files), and reads their album again for it.
+    async "classical-set-work"(input) {
+      requireAdmin(input);
+      const ctx = makeContext(input);
+      const message = await setManualWork(ctx, input, {
+        scan: async () => {
+          await modelJobs(ctx, { budgetMs: SET_WORK_BUDGET_MS, minPriority: PRIORITY.action, crawl: false });
+          modelInBackground(ctx);
+        },
+      });
+      return { message };
+    },
+
+    // A dialog of links to the album's release and works on MusicBrainz.
+    "classical-work-links": (input) => albumWorkLinks(input),
+
     async "tag-artist"(input) {
       const ctx = makeContext(input);
       if (ctx.settingsProblem) return { message: `${ctx.settingsProblem} Nothing was tagged.` };
@@ -158,6 +277,8 @@ export default {
   events: {
     async "download.finished"(input) {
       const ctx = makeContext(input);
+      // The next scheduled run reads the Library again for the catalogue.
+      if (canCrawl(ctx)) await requestModelSync(ctx).catch((error) => log(`Classical model unavailable: ${error.message}`));
       if (ctx.settings.enableFileWrites !== true || !input.track?.path) return;
       await enqueue(ctx, [input.track.path], { source: input.source });
       // Queued either way, so it's tagged once the settings are fixed.
@@ -172,20 +293,28 @@ export default {
     const startedAt = Date.now();
     await retryCancellations(ctx).catch((error) => console.warn(`Couldn't retry cancelled downloads: ${error.message}`));
     const spentMs = Date.now() - startedAt;
+    const workMs = Math.max(0, (input.scheduleWorkMs ?? SCHEDULE_WORK_MS) - spentMs);
+    // The classical catalogue on its worker thread, beside tagging: album
+    // scans, the library crawl when one is due, MusicBrainz lookups. Its
+    // failures never stop tagging or the download source.
+    const model = modelJobs(ctx, { until: Date.now() + workMs }).catch((error) => log(`Classical model unavailable: ${error.message}`));
     if (ctx.settingsProblem) log(`Scheduled tagging waits: ${ctx.settingsProblem}`);
     else if (ctx.settings.enableFileWrites === true) {
       // One pass at a time: a run that comes while one still works waits on it.
-      scheduledPass ??= runScheduled(ctx, Math.max(0, (input.scheduleWorkMs ?? SCHEDULE_WORK_MS) - spentMs))
+      scheduledPass ??= runScheduled(ctx, workMs)
         .then((stats) => stats && log(`Scheduled tagging: ${describeStats(stats)}`))
         .catch((error) => console.warn(`Scheduled tagging stopped: ${error.message}`))
         .finally(() => {
           scheduledPass = null;
         });
-      const callMs = Math.max(0, (input.scheduleCallMs ?? SCHEDULE_CALL_MS) - spentMs);
-      let timer;
-      await Promise.race([scheduledPass, new Promise((resolve) => (timer = setTimeout(resolve, callMs)))]);
-      clearTimeout(timer);
     }
+    const callMs = Math.max(0, (input.scheduleCallMs ?? SCHEDULE_CALL_MS) - spentMs);
+    let timer;
+    await Promise.race([
+      Promise.all([scheduledPass, model]),
+      new Promise((resolve) => (timer = setTimeout(resolve, callMs))),
+    ]);
+    clearTimeout(timer);
     await pruneCache(path.join(ctx.dataFolder, "mb-cache"), TTL.default).catch(() => {});
   },
 
@@ -198,3 +327,11 @@ export default {
     discard: (input) => discardDownload(makeContext(input), input.id),
   },
 };
+
+if (!isMainThread && workerData?.classicalModelJobs) {
+  const { input, options } = workerData.classicalModelJobs;
+  runModelJobs(makeContext(input), options).then(
+    () => parentPort.postMessage({}),
+    (error) => parentPort.postMessage({ error: error?.message || String(error) }),
+  );
+}

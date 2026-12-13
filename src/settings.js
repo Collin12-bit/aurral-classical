@@ -1,4 +1,4 @@
-import { DEFAULT_ORDER, ROLES } from "./resolver.js";
+import { DEFAULT_ORDER, ROLES } from "./roles.js";
 
 export const DEFAULT_SEPARATOR = " — ";
 export const DEFAULT_COMPARE_COUNT = 10;
