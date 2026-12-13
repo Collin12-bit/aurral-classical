@@ -43441,6 +43441,7 @@ async function cancelTransfers(ctx, slskd, id, record, transfers, ids = null) {
   const names = new Set(record.files.map((f) => f.filename));
   const shared = await claimedElsewhere(ctx, id, record.username);
   let ok = true;
+  const running = /* @__PURE__ */ new Map();
   for (const t of transfers) {
     if (!names.has(t.filename) || !t.id || isSucceeded(t.state || "")) continue;
     if (ids && !ids.has(String(t.id))) continue;
@@ -43448,12 +43449,44 @@ async function cancelTransfers(ctx, slskd, id, record, transfers, ids = null) {
       ctx.log(`Leaving ${remoteBase(t.filename)} running in slskd: another download still needs it`);
       continue;
     }
-    await slskd.cancel(record.username, t.id).catch((error) => {
-      ok = false;
-      ctx.log(`Couldn't cancel ${remoteBase(t.filename)} in slskd: ${error.message}`);
-    });
+    const stopped = await slskd.cancel(record.username, t.id).then(
+      () => true,
+      (error) => {
+        ok = false;
+        ctx.log(`Couldn't cancel ${remoteBase(t.filename)} in slskd: ${error.message}`);
+        return false;
+      }
+    );
+    if (stopped && !isFinished(t.state)) running.set(String(t.id), t.filename);
   }
-  return ok;
+  return await confirmStopped(ctx, slskd, record.username, running) && ok;
+}
+var isFinished = (state) => /^Completed/i.test(state || "");
+var CANCEL_WAIT_MS = 5e3;
+var CANCEL_POLL_MS = 500;
+async function confirmStopped(ctx, slskd, username, running) {
+  const until = Date.now() + (ctx.cancelWaitMs ?? CANCEL_WAIT_MS);
+  while (running.size > 0) {
+    let listed;
+    try {
+      listed = new Map((await slskd.downloads(username)).filter((t) => t.id).map((t) => [String(t.id), t]));
+    } catch (error) {
+      ctx.log(`Couldn't ask slskd whether its cancelled transfers stopped; trying again later: ${error.message}`);
+      return false;
+    }
+    for (const [tid, filename] of running) {
+      const t = listed.get(tid);
+      if (t && !isFinished(t.state)) continue;
+      running.delete(tid);
+      if (t) await slskd.cancel(username, tid).catch((error) => ctx.log(`Couldn't remove ${remoteBase(filename)} from slskd's list: ${error.message}`));
+    }
+    if (!running.size) return true;
+    if (Date.now() + CANCEL_POLL_MS > until) break;
+    await sleep(ctx.cancelPollMs ?? CANCEL_POLL_MS);
+  }
+  if (!running.size) return true;
+  for (const filename of running.values()) ctx.log(`slskd hasn't stopped ${remoteBase(filename)} yet; trying again later`);
+  return false;
 }
 async function nextFolder(ctx, slskd, id, seen, transfers, reason) {
   const file = recordFile(ctx, id);

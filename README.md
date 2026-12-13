@@ -164,7 +164,8 @@ seconds off). Other editions of the album, reordered or with bonus tracks, quali
 
 If a transfer fails, the user goes offline, or nothing arrives for 15 minutes, the
 plugin cancels it in slskd and tries the next qualifying folder, up to four.
-Cancelling in Aurral cancels in slskd. Finished files are tagged with MusicBrainz's
+Cancelling in Aurral cancels in slskd, and the plugin checks slskd really stopped each
+transfer before removing it from slskd's list. Finished files are tagged with MusicBrainz's
 title, artist and recording ID when their length matches; the rest go to Aurral's
 review.
 
