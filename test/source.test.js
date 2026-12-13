@@ -4,11 +4,15 @@ import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import plugin, { makeContext } from "../src/index.js";
 import { readTags } from "../src/tags.js";
-import { OutOfTime, Slskd } from "../src/slskd.js";
+import { OutOfTime, polling, Slskd } from "../src/slskd.js";
 import { searchLadder, scoreFolder } from "../src/slskd-ranking.js";
 import { acquisitionIdentity, betterThan, classicalInfo, fileTier, searchQueries, performerMatches, discardDownload, downloadStatus, groupFolders, KEEP_FREE_BYTES, linesUp, retryCancellations, searchAlbum, searchTrack, trackCandidates } from "../src/source.js";
 import { catalogueNumber, shortWorkTitle } from "../src/works.js";
 import { baseSettings, copyFixture, FIXTURES, fakeFetch, json, MB, RECORDING, SLSKD, symphonyEntities, tempFolders } from "./helpers.js";
+
+// The fake slskd answers at once: no need to wait a second between asks.
+polling.searchMs = 20;
+polling.finishMs = 20;
 
 let folders;
 const realFetch = globalThis.fetch;

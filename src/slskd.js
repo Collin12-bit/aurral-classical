@@ -14,6 +14,10 @@ export class OutOfTime extends Error {
 // 504): it may be restarting. Not a refusal of anything.
 export class Unreachable extends Error {}
 
+// How often a search and its finish ask slskd how they're going. Tests set
+// these low; slskd itself is in no hurry.
+export const polling = { searchMs: 1000, finishMs: 500 };
+
 export class Slskd {
   // `deadline`: a time in ms no request or retry goes past.
   constructor({ url, apiKey }, fetchImpl = fetch, { deadline = null } = {}) {
@@ -93,7 +97,7 @@ export class Slskd {
     let changedAt = started;
     try {
       while (Date.now() < deadline) {
-        await sleep(1000);
+        await sleep(polling.searchMs);
         const state = await this.request("GET", `/searches/${id}`);
         if (state?.isComplete || String(state?.state || "").startsWith("Completed")) break;
         const now = Date.now();
@@ -126,7 +130,7 @@ export class Slskd {
     while (Date.now() < until) {
       const state = await this.request("GET", `/searches/${id}`).catch(() => null);
       if (state?.isComplete || String(state?.state || "").startsWith("Completed")) return;
-      await sleep(500);
+      await sleep(polling.finishMs);
     }
   }
 

@@ -36177,6 +36177,7 @@ var OutOfTime = class extends Error {
 };
 var Unreachable = class extends Error {
 };
+var polling = { searchMs: 1e3, finishMs: 500 };
 var Slskd = class {
   // `deadline`: a time in ms no request or retry goes past.
   constructor({ url, apiKey }, fetchImpl = fetch, { deadline = null } = {}) {
@@ -36249,7 +36250,7 @@ var Slskd = class {
     let changedAt = started;
     try {
       while (Date.now() < deadline) {
-        await sleep(1e3);
+        await sleep(polling.searchMs);
         const state = await this.request("GET", `/searches/${id}`);
         if (state?.isComplete || String(state?.state || "").startsWith("Completed")) break;
         const now = Date.now();
@@ -36281,7 +36282,7 @@ var Slskd = class {
     while (Date.now() < until) {
       const state = await this.request("GET", `/searches/${id}`).catch(() => null);
       if (state?.isComplete || String(state?.state || "").startsWith("Completed")) return;
-      await sleep(500);
+      await sleep(polling.finishMs);
     }
   }
   // Cancels one transfer and removes it from slskd's list.

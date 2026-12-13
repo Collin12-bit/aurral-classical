@@ -127,9 +127,11 @@ export function auditAlbum(album, presentation) {
 }
 
 // Every style's results: { style: { appleId: { grouping, parts, matched, falseJoins } } }.
-export async function scoreApple(fixtures = appleFixtures()) {
+// `only` scores some styles: the tests run each style in its own file, so
+// the three run side by side.
+export async function scoreApple(fixtures = appleFixtures(), only = Object.keys(styles)) {
   const results = {};
-  for (const style of Object.keys(styles)) {
+  for (const style of only) {
     const albums = fixtures.map((fixture) => toAlbum(fixture, style));
     const presentations = await runCorpus(albums);
     results[style] = Object.fromEntries(

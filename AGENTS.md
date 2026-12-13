@@ -33,6 +33,7 @@ The plugin API reference is Aurral's `backend/services/plugins/plugin-api.md`.
 ```bash
 npm ci          # install
 npm test        # all tests; no network, everything is faked
+npm run test:quick  # all but the corpus checks (a few seconds against minutes)
 npm run build   # rebuild index.js; commit it with the source
 ```
 

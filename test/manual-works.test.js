@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { tempFolders, MB } from "./helpers.js";
+import { tempFolders, emptyMusicBrainz } from "./helpers.js";
 import { tagAlbum } from "./library-album.js";
 import { withManualWork } from "../src/model/manual-work-store.js";
 import { CLEAR } from "../src/model/manual-works.js";
@@ -27,6 +27,7 @@ async function setup(t) {
     artist: "Abbey Simon",
     tracks: ["I. Vivace", "II. Andante", "III. Allegro vivace"].map((title) => ({ title, composer: [RACH] })),
   });
+  const MB = await emptyMusicBrainz(t);
   const base = { settings: { mbMirror: MB }, libraryFolder: folders.libraryFolder, dataFolder: folders.dataFolder };
   const admin = { id: 1, role: "admin" };
   const set = (text, tracks = album.tracks, user = admin) => plugin.actions["classical-set-work"]({ ...base, user, tracks, input: text });
@@ -34,7 +35,7 @@ async function setup(t) {
   const groups = async () => (await plugin.albumGroups({ ...base, user: admin, album }))?.groups ?? [];
   await plugin.albumGroups({ ...base, user: admin, album });
   await waitForModel();
-  return { folders, album, set, suggest, groups };
+  return { folders, album, set, suggest, groups, MB };
 }
 
 const shape = (groups) => groups.map((group) => [group.label ?? "", group.title, group.tracks.map((track) => `${track.number ?? "-"} ${track.title ?? ""}`)]);
@@ -49,7 +50,7 @@ test("the manifest offers Set classical work… on tracks, for admins, with sugg
 });
 
 test("a work named by hand groups the tracks, survives a rescan, and clears back to the tags", async (t) => {
-  const { folders, album, set, suggest, groups } = await setup(t);
+  const { folders, album, set, suggest, groups, MB } = await setup(t);
   assert.ok(!(await groups()).some((group) => group.title === CONCERTO));
   await assert.rejects(set(`${CONCERTO} — ${RACH}`, album.tracks, { id: 2, role: "user" }), /admin/);
   const before = await Promise.all(album.tracks.map((track) => fs.readFile(track.path)));
