@@ -9,7 +9,7 @@ rules a change must keep.
 | Path | What it is |
 | --- | --- |
 | `manifest.json` | The plugin's manifest for Aurral's plugin API (`api: 1`): settings, menu actions, events, schedule, download source |
-| `src/index.js` | Entry point: the functions Aurral calls (`test`, `actions`, `events`, `scheduled`, `downloadSource`) |
+| `src/index.js` | Entry point: the functions Aurral calls (`test`, `albumGroups`, `actions`, `events`, `scheduled`, `downloadSource`), and the model worker thread |
 | `src/resolver.js` | MusicBrainz lookups and the "is this classical?" check; builds the artist credit |
 | `src/tagger.js` | Background and menu tagging, the queue, originals kept for Remove, file locks |
 | `src/tag-requests.js` | Plans what a menu action writes, then writes it |
@@ -17,6 +17,11 @@ rules a change must keep.
 | `src/source.js` | The slskd download source: search ladder, folder matching, downloads, fallback |
 | `src/slskd-ranking.js` | Search steps and folder scoring |
 | `src/slskd.js`, `src/mb.js`, `src/aurral.js` | Clients for slskd, MusicBrainz and Aurral's API |
+| `src/model/album-groups.js` | The **By work** tab: reads the catalogue (never writes it) and answers Aurral's `albumGroups` call |
+| `src/model/album-scan.js` | Album scans: an album page's request, reading its files' tags, and reconciling, classifying and matching that one album |
+| `src/model/crawl.js` | The background crawl of Aurral's Library API (never MusicBrainz), queueing scans of albums that changed |
+| `src/model/runtime.js` | The model worker's job loop, MusicBrainz identification and English work names |
+| `src/model/` (the rest), `src/search/engine.js` | The classical catalogue: SQLite schema and migrations, jobs, reconcile, classification, matching works from tags, and the album presentation |
 | `index.js` | **Built** from `src/` with dependencies bundled; Aurral loads this file |
 | `test/` | `node:test` suites with fake MusicBrainz, slskd and Aurral (`test/helpers.js`) |
 | `scripts/mcp.mjs`, `src/dev.js` | Optional: install a `classical-dev` build through Aurral's plugin developer tools |
@@ -28,6 +33,7 @@ The plugin API reference is Aurral's `backend/services/plugins/plugin-api.md`.
 ```bash
 npm ci          # install
 npm test        # all tests; no network, everything is faked
+npm run test:quick  # all but the corpus checks (a few seconds against minutes)
 npm run build   # rebuild index.js; commit it with the source
 ```
 
@@ -40,7 +46,7 @@ CI runs the tests on Node 22 and 24 and fails if `index.js` doesn't match `src/`
 - **Never search by composer alone.** Every search the plugin builds names who plays (words a person types into Manual Search are searched as typed), and a folder that names none of the performers is rejected. Folders must line up with the album (`LENGTH_TOLERANCE_MS`, one outlier per `OUTLIER_MS`).
 - **Files are safe.** Write only the tags in `TAG_FIELDS` and the identifying tags on downloads; never re-encode; edit a copy and rename it into place. Never write to read-only folders. Keep each file's original values before the first change, so Remove can restore them.
 - **Respect the services.** musicbrainz.org allows 1 request a second (`src/mb.js` throttles and caches; keep its User-Agent). Keep Soulseek searches few: cache them and cap them per track.
-- **Stay inside Aurral's limits.** A search call has 1 minute, an action 2 (30 in the background), a scheduled run 10, and Aurral stops the plugin's process 5 idle minutes after its last call. A call that runs over gets the whole process stopped, so search, status and discard calls give their MusicBrainz and slskd clients a deadline (`mb.deadline`, `new Slskd(..., { deadline })`) that every request, retry and wait keeps to.
+- **Stay inside Aurral's limits.** A search call has 1 minute, an album groups call 5 seconds, an action 2 (30 in the background), a scheduled run 10, and Aurral stops the plugin's process 5 idle minutes after its last call. `albumGroups` only reads the catalogue and never creates or migrates it; scans, the crawl and MusicBrainz lookups run on the model worker thread. A call that runs over gets the whole process stopped, so search, status and discard calls give their MusicBrainz and slskd clients a deadline (`mb.deadline`, `new Slskd(..., { deadline })`) that every request, retry and wait keeps to.
 - **Keep the plugin's own data in its data folder** (`ctx.dataFolder`). Never write to Aurral's database.
 - **Tests come with changes.** Add or update a test for each behavior change; the fakes in `test/helpers.js` stand in for every network call.
 - **Keep the README in step** with settings and behavior, briefly.

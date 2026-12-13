@@ -78,10 +78,8 @@ export const NON_CLASSICAL_WORK_TYPES = ["soundtrack", "musical", "play", "audio
 const EARLY_COMPOSER_YEAR = 1900;
 
 export const DEFAULT_COMPOSER_RELATIONS = ["composer", "writer"];
-export const DEFAULT_ORDER = [
-  "composers", "arrangers", "soloists", "ensembles", "conductors", "credited",
-];
-export const ROLES = DEFAULT_ORDER;
+import { DEFAULT_ORDER } from "./roles.js";
+export { DEFAULT_ORDER, ROLES } from "./roles.js";
 
 const LYRICIST_RELATIONS = new Set(["lyricist", "librettist"]);
 const ARRANGER_RELATIONS = new Set([

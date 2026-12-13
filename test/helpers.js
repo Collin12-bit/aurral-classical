@@ -55,6 +55,21 @@ export function fakeFetch({ entities = {}, aurral = () => json({}), slskd = () =
 
 export { json };
 
+// A MusicBrainz on localhost that knows nothing: every lookup is a quick
+// 404. For tests where the plugin's model worker looks recordings up but the
+// answers don't matter: a host that doesn't resolve would cost each lookup
+// its retries (3 + 6 + 9 seconds).
+export async function emptyMusicBrainz(t) {
+  const { createServer } = await import("node:http");
+  const server = createServer((request, response) => {
+    response.writeHead(404, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: "Not Found" }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
 // MusicBrainz data for one Beethoven recording (as in the beets tests).
 export function symphonyEntities(recordingId = RECORDING) {
   const karajan = { id: "kara", name: "Herbert von Karajan", "sort-name": "Karajan, Herbert von", type: "Person" };

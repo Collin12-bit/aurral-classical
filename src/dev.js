@@ -2,7 +2,11 @@
 // Aurral without writing to the Library. Not part of the released plugin.
 import fs from "node:fs/promises";
 import path from "node:path";
-import plugin, { makeContext } from "./index.js";
+import plugin, { makeContext, modelJobs } from "./index.js";
+import { modelStatus } from "./model/runtime.js";
+import { albumFiles, albumSignature } from "./model/album-scan.js";
+import { openCatalogue } from "./model/catalogue.js";
+import { DisplayValues, renderAlbumPresentation, workMovements } from "./model/presentation.js";
 import { File, TagTypes } from "node-taglib-sharp";
 import { readTags } from "./tags.js";
 import { withTagging } from "./tagger.js";
@@ -207,6 +211,120 @@ export default {
       const bytes = transfers.reduce((a, t) => a + (t.bytesTransferred || 0), 0);
       const size = transfers.reduce((a, t) => a + (t.size || 0), 0);
       return { count: transfers.length, states, bytes, size, sample: transfers.slice(0, 2).map((t) => ({ state: t.state, requestedAt: t.requestedAt, endedAt: t.endedAt, percent: t.percentComplete })) };
+    },
+
+    // The classical catalogue's counts and its crawl's progress (read only).
+    async modelStatus(input) {
+      return modelStatus(makeContext(input));
+    },
+
+    // The catalogue's jobs other than finished ones, most urgent first (read only).
+    async modelJobs(input) {
+      const c = await openCatalogue(path.join(input.dataFolder, "model"));
+      try {
+        return c.db
+          .prepare(
+            `SELECT type,key,state,attempt,error,lease_until AS leaseUntil,json_extract(input,'$.priority') AS priority,
+             json_extract(input,'$.albumId') AS albumId,json_array_length(input,'$.files') AS files,
+             json_extract(progress,'$.cursor') AS cursor,json_extract(progress,'$.errorCount') AS errors
+             FROM model_job WHERE type!='scan_chunk' AND key NOT LIKE 'scan-chunk:%' AND (state!='done' OR ?)
+             ORDER BY priority DESC,created_at LIMIT ?`,
+          )
+          .all(input.done ? 1 : 0, Number(input.limit) || 30)
+          .map((row) => ({ ...row }));
+      } finally {
+        c.close();
+      }
+    },
+
+    // Works the catalogue's queue on the model worker for up to budgetMs
+    // (album scans, the crawl when due, lookups), then reports.
+    async runModel(input) {
+      const ctx = makeContext(input);
+      const started = Date.now();
+      await modelJobs(ctx, {
+        budgetMs: Math.min(Number(input.budgetMs) || 30_000, 100_000),
+        crawl: input.crawl !== false,
+        english: input.english === true,
+        minPriority: Number.isInteger(input.minPriority) ? input.minPriority : null,
+      });
+      return { ms: Date.now() - started, status: await modelStatus(ctx) };
+    },
+
+    // An album as Aurral's albumTarget() gives it to albumGroups, built from
+    // the API: each track's first file, ids as numbers. With `groups`, also
+    // calls albumGroups with it and times the call.
+    async albumTarget(input) {
+      const get = async (route) => {
+        const response = await fetch(`${input.api.url}${route}`, { headers: { "X-Api-Key": input.api.key } });
+        if (!response.ok) throw new Error(`${route}: ${response.status}`);
+        return response.json();
+      };
+      const albumId = String(input.albumId || "");
+      const listed = await get(`/library/tracks?albumId=${encodeURIComponent(albumId)}`);
+      const tracks = [];
+      for (const track of listed) {
+        const { paths } = track.hasFile ? await get(`/library/tracks/${encodeURIComponent(track.id)}/files`) : { paths: [] };
+        tracks.push({
+          id: Number(track.id),
+          path: paths?.[0] ?? null,
+          title: track.title ?? track.trackName,
+          artist: null,
+          album: input.title ?? null,
+          durationMs: track.length ?? null,
+          mbid: track.mbid ?? null,
+          trackNumber: track.trackNumber ?? null,
+          discNumber: track.discNumber ?? null,
+        });
+      }
+      tracks.sort((a, b) => (a.discNumber ?? 0) - (b.discNumber ?? 0) || (a.trackNumber ?? 0) - (b.trackNumber ?? 0));
+      const album = { id: Number(albumId), title: input.title ?? null, artist: null, mbid: null, releaseGroupMbid: null, year: null, tracks };
+      // The listing as the page would send it, and as the catalogue holds it.
+      const c = await openCatalogue(path.join(input.dataFolder, "model"));
+      let stored;
+      try {
+        stored = c.db.prepare("SELECT signature,stats,crawled_at,scanned_at FROM album_source WHERE album_id=?").get(albumId) ?? null;
+      } finally {
+        c.close();
+      }
+      const listing = { signature: albumSignature(albumFiles(album)), stored };
+      if (!input.groups) return { album, listing };
+      const started = Date.now();
+      const groups = await plugin.albumGroups({ ...input, album });
+      return { ms: Date.now() - started, tracks: tracks.length, listing, groups };
+    },
+
+    // The catalogue's own view of an album, with each work's movements and
+    // each track's tag hints (read only), to see why works group as they do.
+    async presentation(input) {
+      const c = await openCatalogue(path.join(input.dataFolder, "model"));
+      try {
+        const album = String(input.albumId || "");
+        const presentation = renderAlbumPresentation(c, album);
+        const rows = c.db
+          .prepare("SELECT id,evidence FROM track_link WHERE state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?")
+          .all(album)
+          .map((row) => ({ id: row.id, hints: JSON.parse(row.evidence).hints }));
+        const works = {};
+        for (const group of presentation?.groups || []) {
+          if (!group.workId || works[group.workId]) continue;
+          works[group.workId] = workMovements(c, new DisplayValues(c), group.workId).map((m) => `${m.position}. ${m.title}`);
+        }
+        return { presentation, works, rows: input.rows ? rows : rows.length };
+      } finally {
+        c.close();
+      }
+    },
+
+    // Starts this dev copy's catalogue over: removes its model folder (the
+    // MusicBrainz cache beside it stays), so the crawl rebuilds it with the
+    // current rules. Only the dev build has it; it never touches files.
+    async resetModel(input) {
+      if (input.confirm !== "reset") throw new Error('Pass { confirm: "reset" }');
+      const folder = path.join(input.dataFolder, "model");
+      if (path.basename(input.dataFolder) !== "classical-dev") throw new Error("Only the classical-dev copy's catalogue can be reset");
+      await fs.rm(folder, { recursive: true, force: true });
+      return { removed: folder };
     },
 
     // Library files from the index (paths and tags only).

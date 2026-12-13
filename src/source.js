@@ -164,6 +164,8 @@ export function groupFolders(responses) {
         size: file.size,
         lengthMs: Number.isFinite(file.length) ? file.length * 1000 : null,
         bitRate: file.bitRate ?? null,
+        ...(file.sampleRate && { sampleRate: file.sampleRate }),
+        ...(file.bitDepth && { bitDepth: file.bitDepth }),
         extension,
       });
     }
@@ -485,9 +487,32 @@ const describe = (candidate) => ({
 
 // Candidates for Aurral, best first. An automatic search leaves out
 // ambiguous ones (a person's manual search still sees them, marked).
-function chooseCandidates(candidates, { manual }) {
+function chooseCandidates(candidates, { manual, upgrade = null }) {
   const ranked = rankCandidates(candidates);
-  return { ranked, offered: manual ? ranked : ranked.filter((candidate) => !isAmbiguous(candidate)) };
+  const offered = manual ? ranked : ranked.filter((candidate) => !isAmbiguous(candidate));
+  return { ranked, offered: upgrade ? offered.filter((candidate) => betterThan(candidateTier(candidate), upgrade)) : offered };
+}
+
+// Aurral's quality tiers, best last. A search for an upgrade offers only
+// what is better than the file Aurral has; when it doesn't know that
+// file's quality, only lossless, as anything less may be no better.
+const TIERS = ["mp3-128", "mp3-192", "mp3-256", "mp3-320", "flac-standard", "flac-hires"];
+const rankOf = (tier) => TIERS.indexOf(String(tier || "").replace(/^m4a-/, "mp3-"));
+export function fileTier(file) {
+  if (LOSSLESS.has(file.extension)) return (file.bitDepth || 0) > 16 || (file.sampleRate || 0) > 48_000 ? "flac-hires" : "flac-standard";
+  const kbps = Number(file.bitRate) || 0;
+  const at = [320, 256, 192, 128].find((step) => kbps >= step);
+  return at ? `${file.extension}-${at}` : null;
+}
+// A folder is as good as its worst file.
+function candidateTier(candidate) {
+  const files = candidate.file ? [candidate.file] : (candidate.files || []).map((m) => m.file);
+  return files.map(fileTier).sort((a, b) => rankOf(a) - rankOf(b))[0] ?? null;
+}
+export function betterThan(tier, upgrade) {
+  if (!upgrade) return true;
+  const have = rankOf(upgrade.currentTier);
+  return have < 0 ? rankOf(tier) >= rankOf("flac-standard") : rankOf(tier) > have;
 }
 
 // Who plays, from the release's credit alone, for releases whose tracks link
@@ -557,7 +582,7 @@ export function locateTrack(release, track) {
   return { discPosition: disc?.position ?? null, index };
 }
 
-export async function searchTrack(ctx, track, { manual = false, typed = null } = {}) {
+export async function searchTrack(ctx, track, { manual = false, typed = null, upgrade = null } = {}) {
   const started = Date.now();
   const deadline = searchDeadline(ctx, started);
   // The release pins what a folder must look like. Aurral may clear a
@@ -593,8 +618,8 @@ export async function searchTrack(ctx, track, { manual = false, typed = null } =
   ctx.log(`Release ${release.id}: ${describeMisses(folders, release, { anyEdition: true })}`);
   const seen = new Set();
   const unique = withScore(folders).filter((c) => !seen.has(`${c.folder.username}\u0000${c.file.filename}`) && seen.add(`${c.folder.username}\u0000${c.file.filename}`));
-  const { ranked, offered } = chooseCandidates(unique, { manual });
-  await recordSearch(ctx, { kind: "track", manual, release: { id: release.id, title: release.title }, track: target.title, performer: info.performer?.name || null, steps, candidates: ranked.slice(0, 30).map(describe), rejected: rejected.slice(0, 30), offered: offered.length });
+  const { ranked, offered } = chooseCandidates(unique, { manual, upgrade });
+  await recordSearch(ctx, { kind: "track", manual, ...(upgrade && { upgradeFrom: upgrade.currentTier ?? "unknown" }), release: { id: release.id, title: release.title }, track: target.title, performer: info.performer?.name || null, steps, candidates: ranked.slice(0, 30).map(describe), rejected: rejected.slice(0, 30), offered: offered.length });
   const trackData = (c) => ({
     username: c.folder.username,
     files: [{ filename: c.file.filename, size: c.file.size, title: target.title, artist: target.artist, recordingId: target.recordingId, lengthMs: target.lengthMs, lengthsMs: target.anyLengthsMs }],
@@ -626,7 +651,7 @@ function withAlternates(offered, dataOf) {
   });
 }
 
-export async function searchAlbum(ctx, album, { manual = false, typed = null } = {}) {
+export async function searchAlbum(ctx, album, { manual = false, typed = null, upgrade = null } = {}) {
   const started = Date.now();
   const deadline = searchDeadline(ctx, started);
   const title = album?.title || "";
@@ -685,8 +710,8 @@ export async function searchAlbum(ctx, album, { manual = false, typed = null } =
   );
   const misses = describeMisses(folders, release);
   ctx.log(`Release ${release.id}: ${misses}`);
-  const { ranked, offered } = chooseCandidates(withScore(folders), { manual });
-  await recordSearch(ctx, { kind: "album", manual, release: { id: release.id, title: release.title }, performer: info.performer?.name || null, ...(info.fromCredit && { basis: "the release's credit (no track links a Work on MusicBrainz)" }), steps, misses, candidates: ranked.slice(0, 30).map(describe), rejected: rejected.slice(0, 30), offered: offered.length });
+  const { ranked, offered } = chooseCandidates(withScore(folders), { manual, upgrade });
+  await recordSearch(ctx, { kind: "album", manual, ...(upgrade && { upgradeFrom: upgrade.currentTier ?? "unknown" }), release: { id: release.id, title: release.title }, performer: info.performer?.name || null, ...(info.fromCredit && { basis: "the release's credit (no track links a Work on MusicBrainz)" }), steps, misses, candidates: ranked.slice(0, 30).map(describe), rejected: rejected.slice(0, 30), offered: offered.length });
   const albumData = (c) => ({
     username: c.username,
     files: c.files.map((m) => ({
@@ -1195,6 +1220,7 @@ async function cancelTransfers(ctx, slskd, id, record, transfers, ids = null) {
   const names = new Set(record.files.map((f) => f.filename));
   const shared = await claimedElsewhere(ctx, id, record.username);
   let ok = true;
+  const running = new Map();
   for (const t of transfers) {
     if (!names.has(t.filename) || !t.id || isSucceeded(t.state || "")) continue;
     if (ids && !ids.has(String(t.id))) continue;
@@ -1202,12 +1228,51 @@ async function cancelTransfers(ctx, slskd, id, record, transfers, ids = null) {
       ctx.log(`Leaving ${remoteBase(t.filename)} running in slskd: another download still needs it`);
       continue;
     }
-    await slskd.cancel(record.username, t.id).catch((error) => {
-      ok = false;
-      ctx.log(`Couldn't cancel ${remoteBase(t.filename)} in slskd: ${error.message}`);
-    });
+    const stopped = await slskd.cancel(record.username, t.id).then(
+      () => true,
+      (error) => {
+        ok = false;
+        ctx.log(`Couldn't cancel ${remoteBase(t.filename)} in slskd: ${error.message}`);
+        return false;
+      },
+    );
+    if (stopped && !isFinished(t.state)) running.set(String(t.id), t.filename);
   }
-  return ok;
+  return (await confirmStopped(ctx, slskd, record.username, running)) && ok;
+}
+
+// slskd answers a cancel at once and stops the transfer afterwards, and it
+// removes only a finished transfer from its list: a running one it was asked
+// to remove stays listed, as cancelled, once it stops. So a cancel counts
+// only once slskd lists the transfer finished (then removed with a second
+// request) or no longer lists it. One still running is left for the next
+// try, as is one slskd couldn't be asked about.
+const isFinished = (state) => /^Completed/i.test(state || "");
+export const CANCEL_WAIT_MS = 5000;
+const CANCEL_POLL_MS = 500;
+async function confirmStopped(ctx, slskd, username, running) {
+  const until = Date.now() + (ctx.cancelWaitMs ?? CANCEL_WAIT_MS);
+  while (running.size > 0) {
+    let listed;
+    try {
+      listed = new Map((await slskd.downloads(username)).filter((t) => t.id).map((t) => [String(t.id), t]));
+    } catch (error) {
+      ctx.log(`Couldn't ask slskd whether its cancelled transfers stopped; trying again later: ${error.message}`);
+      return false;
+    }
+    for (const [tid, filename] of running) {
+      const t = listed.get(tid);
+      if (t && !isFinished(t.state)) continue;
+      running.delete(tid);
+      if (t) await slskd.cancel(username, tid).catch((error) => ctx.log(`Couldn't remove ${remoteBase(filename)} from slskd's list: ${error.message}`));
+    }
+    if (!running.size) return true;
+    if (Date.now() + CANCEL_POLL_MS > until) break;
+    await sleep(ctx.cancelPollMs ?? CANCEL_POLL_MS);
+  }
+  if (!running.size) return true;
+  for (const filename of running.values()) ctx.log(`slskd hasn't stopped ${remoteBase(filename)} yet; trying again later`);
+  return false;
 }
 
 // A folder failed or stalled: cancel it and start the next alternate, or

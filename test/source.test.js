@@ -4,11 +4,15 @@ import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import plugin, { makeContext } from "../src/index.js";
 import { readTags } from "../src/tags.js";
-import { OutOfTime, Slskd } from "../src/slskd.js";
+import { OutOfTime, polling, Slskd } from "../src/slskd.js";
 import { searchLadder, scoreFolder } from "../src/slskd-ranking.js";
-import { acquisitionIdentity, classicalInfo, searchQueries, performerMatches, downloadStatus, groupFolders, KEEP_FREE_BYTES, linesUp, retryCancellations, searchAlbum, searchTrack, trackCandidates } from "../src/source.js";
+import { acquisitionIdentity, betterThan, classicalInfo, fileTier, searchQueries, performerMatches, discardDownload, downloadStatus, groupFolders, KEEP_FREE_BYTES, linesUp, retryCancellations, searchAlbum, searchTrack, trackCandidates } from "../src/source.js";
 import { catalogueNumber, shortWorkTitle } from "../src/works.js";
 import { baseSettings, copyFixture, FIXTURES, fakeFetch, json, MB, RECORDING, SLSKD, symphonyEntities, tempFolders } from "./helpers.js";
+
+// The fake slskd answers at once: no need to wait a second between asks.
+polling.searchMs = 20;
+polling.finishMs = 20;
 
 let folders;
 const realFetch = globalThis.fetch;
@@ -75,9 +79,14 @@ function fakeSlskd(state) {
     // `state.cancelDown`: slskd refuses cancels. `state.live`: slskd's own
     // list, which enqueues add to and cancels remove from.
     if (method === "DELETE" && state.cancelDown && route.startsWith("/transfers/")) return json({ error: "Service Unavailable" }, 503);
-    if (method === "DELETE" && state.live && route.startsWith("/transfers/")) {
+    // As slskd does: a cancel stops a running transfer afterwards (it lists
+    // as cancelled from the next look on), and only a finished one is
+    // removed from the list. `state.unstoppable` never stops.
+    if (method === "DELETE" && route.startsWith("/transfers/")) {
       const tid = decodeURIComponent(route.split("/")[4].split("?")[0]);
-      state.live = state.live.filter((t) => t.id !== tid);
+      const listed = (state.live ?? state.transfers(user)).find((t) => String(t.id) === tid);
+      if (!listed || state.stopped.has(tid) || /^Completed/i.test(listed.state || "")) state.stopped.set(tid, "removed");
+      else if (!state.unstoppable) state.stopped.set(tid, "cancelled");
     }
     if (method === "DELETE") return new Response(null, { status: 204 });
     if (method === "POST" && route.startsWith("/transfers/downloads/"))
@@ -86,16 +95,23 @@ function fakeSlskd(state) {
         return new Response(null, { status: 201 });
       });
     if (method === "GET" && route.startsWith("/transfers/downloads/"))
-      return json({ directories: [{ files: state.live ? state.live.filter((t) => t.user === user && !state.hidden?.has(t.id)) : state.transfers(user) }] });
+      return json({ directories: [{ files: slskdView(state, state.live ? state.live.filter((t) => t.user === user && !state.hidden?.has(t.id)) : state.transfers(user)) }] });
     if (method === "GET" && route === "/application") return json({ version: { full: "0.22.0" } });
     return json({}, 404);
   };
 }
 
+// slskd's list after cancels: removed transfers gone, cancelled ones finished.
+function slskdView(state, transfers) {
+  return transfers
+    .filter((t) => state.stopped.get(String(t.id)) !== "removed")
+    .map((t) => (state.stopped.get(String(t.id)) === "cancelled" && !/^Completed/i.test(t.state || "") ? { ...t, state: "Completed, Cancelled" } : t));
+}
+
 let state;
 beforeEach(async () => {
   folders = await tempFolders();
-  state = { requests: [], searches: [], responses: responses(), transfers: () => [], made: 0 };
+  state = { requests: [], searches: [], responses: responses(), transfers: () => [], made: 0, stopped: new Map() };
   globalThis.fetch = fakeFetch({ entities: entities(), slskd: fakeSlskd(state) });
 });
 afterEach(async () => {
@@ -458,8 +474,57 @@ test("discard stops what slskd is still fetching and forgets the download", asyn
   const started = await plugin.downloadSource.download(input({ result, directory }));
   state.transfers = () => [{ id: "t9", filename: result.data.files[0].filename, state: "InProgress" }];
   await plugin.downloadSource.discard(input({ id: started.pending }));
-  assert.ok(state.requests.some((r) => r.method === "DELETE" && r.route.endsWith("/t9")));
+  assert.ok(state.requests.some((r) => r.method === "DELETE" && r.route.includes("/t9")));
+  assert.deepEqual(slskdView(state, state.transfers()), [], "slskd no longer lists it: stopped, then removed");
   await assert.rejects(plugin.downloadSource.status(input({ id: started.pending, directory })), /unknown to the plugin/);
+});
+
+test("a cancel slskd accepts but hasn't acted on yet is kept until the transfer stops, then removed", async () => {
+  const [found] = await plugin.downloadSource.search(input({ track: request }));
+  const result = { ...found, data: { ...found.data, alternates: [] } };
+  const started = await plugin.downloadSource.download(input({ result, directory: path.join(folders.root, "stage") }));
+  const recordPath = path.join(folders.dataFolder, "downloads", `${started.pending}.json`);
+  state.transfers = () => [{ id: "t9", filename: result.data.files[0].filename, state: "InProgress" }];
+  // slskd answers the cancel (204, as it always does) but keeps going.
+  state.unstoppable = true;
+  await discardDownload({ ...makeContext(input()), cancelWaitMs: 0 }, started.pending);
+  assert.equal(JSON.parse(await fs.readFile(recordPath, "utf8")).cancelling, true, "not taken as stopped on slskd's word");
+  assert.equal(slskdView(state, state.transfers()).length, 1);
+  // It stops: the schedule's next try removes it and forgets the download.
+  state.unstoppable = false;
+  assert.equal(await retryCancellations(makeContext(input())), 0);
+  assert.deepEqual(slskdView(state, state.transfers()), []);
+  await assert.rejects(fs.stat(recordPath), /ENOENT/);
+});
+
+test("quality tiers: lossless above lossy, hi-res above CD, and an upgrade must be better", () => {
+  assert.equal(fileTier({ extension: "flac" }), "flac-standard");
+  assert.equal(fileTier({ extension: "flac", bitDepth: 24, sampleRate: 96_000 }), "flac-hires");
+  assert.equal(fileTier({ extension: "mp3", bitRate: 320 }), "mp3-320");
+  assert.equal(fileTier({ extension: "m4a", bitRate: 260 }), "m4a-256");
+  assert.equal(fileTier({ extension: "mp3", bitRate: 96 }), null);
+  assert.equal(betterThan("flac-standard", null), true, "not an upgrade: anything");
+  assert.equal(betterThan("flac-standard", { currentTier: "mp3-320" }), true);
+  assert.equal(betterThan("m4a-320", { currentTier: "mp3-320" }), false, "the same tier is no upgrade");
+  assert.equal(betterThan("flac-standard", { currentTier: "flac-standard" }), false);
+  assert.equal(betterThan("flac-hires", { currentTier: "flac-standard" }), true);
+  assert.equal(betterThan("mp3-320", { currentTier: null }), false, "quality unknown: lossless only");
+  assert.equal(betterThan("flac-standard", { currentTier: null }), true);
+});
+
+test("an upgrade search offers only folders better than the file Aurral has", async () => {
+  const plain = await plugin.downloadSource.search(input({ track: request }));
+  assert.ok(plain.some((r) => r.format === "mp3") && plain.some((r) => r.format === "flac"), "both formats are found");
+  const fromMp3 = await plugin.downloadSource.search(input({ track: request, upgrade: { currentTier: "mp3-320" } }));
+  assert.ok(fromMp3.length && fromMp3.every((r) => r.format === "flac"), JSON.stringify(fromMp3.map((r) => r.format)));
+  assert.ok(fromMp3.every((r) => r.data.alternates.every((a) => a.files.every((f) => f.filename.endsWith(".flac")))), "alternates are upgrades too");
+  assert.deepEqual(await plugin.downloadSource.search(input({ track: request, upgrade: { currentTier: "flac-standard" } })), [], "nothing beats CD-quality FLAC here");
+  // A hi-res folder is an upgrade from CD quality.
+  state.responses = responses().map((r) => (r.username === "alice" ? { ...r, files: r.files.map((f) => ({ ...f, bitDepth: 24, sampleRate: 96_000 })) } : r));
+  const fresh = path.join(folders.root, "fresh-hires");
+  await fs.mkdir(fresh, { recursive: true });
+  const hires = await plugin.downloadSource.search({ ...input({ track: request, upgrade: { currentTier: "flac-standard" } }), dataFolder: fresh });
+  assert.ok(hires.length && hires.every((r) => r.id.startsWith("alice:")), JSON.stringify(hires.map((r) => r.id)));
 });
 
 test("a search Soulseek just answered is reused, and a track search runs at most two", async () => {
@@ -1031,7 +1096,7 @@ test("a cancel queued during an slskd outage never stops a later request for the
   // (it stops the old transfer), then the file is asked for.
   state.requests = [];
   const second = await plugin.downloadSource.download(input({ result, directory: path.join(folders.root, "b") }));
-  const deletes = () => state.requests.filter((r) => r.method === "DELETE" && r.route.startsWith("/transfers/")).map((r) => r.route.split("/")[4].split("?")[0]);
+  const deletes = () => state.requests.filter((r) => r.method === "DELETE" && r.route.startsWith("/transfers/")).map((r) => r.route.split("/")[4].split("?")[0]).filter((v, i, a) => a.indexOf(v) === i);
   assert.deepEqual(deletes(), ["old"]);
   assert.equal(enqueueCount(), 1);
   transfers = [{ id: "old", filename, state: "Completed, Cancelled" }, { id: "new", filename, state: "InProgress" }];
@@ -1057,7 +1122,7 @@ test("a cancel stops only the transfers it saw, even when a newer one lists the 
   state.transfers = () => [{ id: "mine", filename, state: "InProgress" }, { id: "theirs", filename, state: "InProgress" }];
   state.requests = [];
   assert.equal(await retryCancellations(makeContext(input())), 0);
-  const deleted = state.requests.filter((r) => r.method === "DELETE" && r.route.startsWith("/transfers/")).map((r) => r.route.split("/")[4].split("?")[0]);
+  const deleted = state.requests.filter((r) => r.method === "DELETE" && r.route.startsWith("/transfers/")).map((r) => r.route.split("/")[4].split("?")[0]).filter((v, i, a) => a.indexOf(v) === i);
   assert.deepEqual(deleted, ["mine"]);
 });
 
@@ -1142,11 +1207,11 @@ test("cancelling a track leaves the transfers of an album that shares its file r
   const albumIds = state.live.filter((t) => t.id !== `t${state.made}`).map((t) => t.id);
   // Both jobs check in, each seeing both requests for the shared file.
   for (const [job, d] of [[albumJob, dirs[0]], [trackJob, dirs[1]]]) assert.deepEqual(await downloadStatus(makeContext(input()), job.pending, d), { done: false });
-  const deletes = () => state.requests.filter((r) => r.method === "DELETE" && r.route.startsWith("/transfers/")).map((r) => r.route.split("/")[4].split("?")[0]);
+  const deletes = () => state.requests.filter((r) => r.method === "DELETE" && r.route.startsWith("/transfers/")).map((r) => r.route.split("/")[4].split("?")[0]).filter((v, i, a) => a.indexOf(v) === i);
   state.requests = [];
   await plugin.downloadSource.discard(input({ id: trackJob.pending }));
   assert.deepEqual(deletes(), [`t${state.made}`], "only the track's own request is stopped");
-  assert.deepEqual(state.live.map((t) => t.id), albumIds);
+  assert.deepEqual(slskdView(state, state.live).map((t) => t.id), albumIds);
   assert.deepEqual(await downloadStatus(makeContext(input()), albumJob.pending, dirs[0]), { done: false });
   // The album's own cancel then stops its own.
   state.requests = [];
@@ -1222,7 +1287,7 @@ test("a cancel that knows only some files' transfers keeps the record until it s
   const last = `t${result.data.files.length}`;
   state.hidden = new Set([last]);
   const started = await plugin.downloadSource.downloadAlbum(input({ result, album, directory: path.join(folders.root, "stage") }));
-  const deletes = () => state.requests.filter((r) => r.method === "DELETE" && r.route.startsWith("/transfers/")).map((r) => r.route.split("/")[4].split("?")[0]);
+  const deletes = () => state.requests.filter((r) => r.method === "DELETE" && r.route.startsWith("/transfers/")).map((r) => r.route.split("/")[4].split("?")[0]).filter((v, i, a) => a.indexOf(v) === i);
   state.requests = [];
   await plugin.downloadSource.discard(input({ id: started.pending }));
   assert.equal(deletes().length, result.data.files.length - 1, "the listed ones are stopped");
@@ -1233,7 +1298,7 @@ test("a cancel that knows only some files' transfers keeps the record until it s
   state.requests = [];
   assert.equal(await retryCancellations(makeContext(input())), 0);
   assert.deepEqual(deletes(), [last]);
-  assert.deepEqual(state.live, [], "nothing is left running");
+  assert.deepEqual(slskdView(state, state.live), [], "nothing is left running");
   await assert.rejects(fs.stat(recordPath), /ENOENT/);
 });
 
@@ -1272,9 +1337,9 @@ test("a folder slskd won't confirm stopping is cancelled on its own while the ne
   state.cancelDown = false;
   state.requests = [];
   assert.equal(await retryCancellations(makeContext(input())), 0);
-  const deleted = state.requests.filter((r) => r.method === "DELETE" && r.route.startsWith("/transfers/")).map((r) => r.route.split("/")[4].split("?")[0]);
+  const deleted = state.requests.filter((r) => r.method === "DELETE" && r.route.startsWith("/transfers/")).map((r) => r.route.split("/")[4].split("?")[0]).filter((v, i, a) => a.indexOf(v) === i);
   assert.deepEqual(deleted.sort(), firstIds.sort());
-  assert.deepEqual(state.live.map((t) => t.id).sort(), nextIds.sort(), "the next folder keeps downloading");
+  assert.deepEqual(slskdView(state, state.live).map((t) => t.id).sort(), nextIds.sort(), "the next folder keeps downloading");
   assert.deepEqual(await downloadStatus(makeContext(input()), started.pending, directory), { done: false });
 });
 
@@ -1318,7 +1383,9 @@ test("a move to the next folder that meets slskd down waits for it instead of fa
   assert.equal(waiting.username, result.data.username, "still on the first folder");
   assert.ok(!waiting.failed, "the download isn't failed");
   assert.equal(waiting.alternates.length, result.data.alternates.length, "no folder was used up");
-  // slskd is back: the next poll moves on to the next folder.
-  assert.deepEqual(await downloadStatus(makeContext(input()), started.pending, directory), { done: false });
+  // slskd is back: the next poll moves on to the next folder. (The failed
+  // transfer was removed from slskd's list with the cancel, so it now counts
+  // as one slskd no longer has.)
+  assert.deepEqual(await downloadStatus({ ...makeContext(input()), missingGraceMs: 0 }, started.pending, directory), { done: false });
   assert.equal(JSON.parse(await fs.readFile(recordPath, "utf8")).username, result.data.alternates[0].username);
 });
