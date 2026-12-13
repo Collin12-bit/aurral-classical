@@ -6,7 +6,7 @@ import plugin, { makeContext } from "../src/index.js";
 import { readTags } from "../src/tags.js";
 import { OutOfTime, Slskd } from "../src/slskd.js";
 import { searchLadder, scoreFolder } from "../src/slskd-ranking.js";
-import { acquisitionIdentity, classicalInfo, searchQueries, performerMatches, discardDownload, downloadStatus, groupFolders, KEEP_FREE_BYTES, linesUp, retryCancellations, searchAlbum, searchTrack, trackCandidates } from "../src/source.js";
+import { acquisitionIdentity, betterThan, classicalInfo, fileTier, searchQueries, performerMatches, discardDownload, downloadStatus, groupFolders, KEEP_FREE_BYTES, linesUp, retryCancellations, searchAlbum, searchTrack, trackCandidates } from "../src/source.js";
 import { catalogueNumber, shortWorkTitle } from "../src/works.js";
 import { baseSettings, copyFixture, FIXTURES, fakeFetch, json, MB, RECORDING, SLSKD, symphonyEntities, tempFolders } from "./helpers.js";
 
@@ -491,6 +491,36 @@ test("a cancel slskd accepts but hasn't acted on yet is kept until the transfer 
   assert.equal(await retryCancellations(makeContext(input())), 0);
   assert.deepEqual(slskdView(state, state.transfers()), []);
   await assert.rejects(fs.stat(recordPath), /ENOENT/);
+});
+
+test("quality tiers: lossless above lossy, hi-res above CD, and an upgrade must be better", () => {
+  assert.equal(fileTier({ extension: "flac" }), "flac-standard");
+  assert.equal(fileTier({ extension: "flac", bitDepth: 24, sampleRate: 96_000 }), "flac-hires");
+  assert.equal(fileTier({ extension: "mp3", bitRate: 320 }), "mp3-320");
+  assert.equal(fileTier({ extension: "m4a", bitRate: 260 }), "m4a-256");
+  assert.equal(fileTier({ extension: "mp3", bitRate: 96 }), null);
+  assert.equal(betterThan("flac-standard", null), true, "not an upgrade: anything");
+  assert.equal(betterThan("flac-standard", { currentTier: "mp3-320" }), true);
+  assert.equal(betterThan("m4a-320", { currentTier: "mp3-320" }), false, "the same tier is no upgrade");
+  assert.equal(betterThan("flac-standard", { currentTier: "flac-standard" }), false);
+  assert.equal(betterThan("flac-hires", { currentTier: "flac-standard" }), true);
+  assert.equal(betterThan("mp3-320", { currentTier: null }), false, "quality unknown: lossless only");
+  assert.equal(betterThan("flac-standard", { currentTier: null }), true);
+});
+
+test("an upgrade search offers only folders better than the file Aurral has", async () => {
+  const plain = await plugin.downloadSource.search(input({ track: request }));
+  assert.ok(plain.some((r) => r.format === "mp3") && plain.some((r) => r.format === "flac"), "both formats are found");
+  const fromMp3 = await plugin.downloadSource.search(input({ track: request, upgrade: { currentTier: "mp3-320" } }));
+  assert.ok(fromMp3.length && fromMp3.every((r) => r.format === "flac"), JSON.stringify(fromMp3.map((r) => r.format)));
+  assert.ok(fromMp3.every((r) => r.data.alternates.every((a) => a.files.every((f) => f.filename.endsWith(".flac")))), "alternates are upgrades too");
+  assert.deepEqual(await plugin.downloadSource.search(input({ track: request, upgrade: { currentTier: "flac-standard" } })), [], "nothing beats CD-quality FLAC here");
+  // A hi-res folder is an upgrade from CD quality.
+  state.responses = responses().map((r) => (r.username === "alice" ? { ...r, files: r.files.map((f) => ({ ...f, bitDepth: 24, sampleRate: 96_000 })) } : r));
+  const fresh = path.join(folders.root, "fresh-hires");
+  await fs.mkdir(fresh, { recursive: true });
+  const hires = await plugin.downloadSource.search({ ...input({ track: request, upgrade: { currentTier: "flac-standard" } }), dataFolder: fresh });
+  assert.ok(hires.length && hires.every((r) => r.id.startsWith("alice:")), JSON.stringify(hires.map((r) => r.id)));
 });
 
 test("a search Soulseek just answered is reused, and a track search runs at most two", async () => {

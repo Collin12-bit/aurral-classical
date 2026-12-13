@@ -174,7 +174,7 @@ async function tagNow(ctx, paths, options) {
 // search as manual and replaces the search ladder.
 function searchOptions(input) {
   const typed = typeof input.input === "string" ? input.input.trim() : "";
-  return { manual: input.manual === true || typed !== "", typed: typed || null };
+  return { manual: input.manual === true || typed !== "", typed: typed || null, upgrade: input.upgrade ?? null };
 }
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;

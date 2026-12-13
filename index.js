@@ -42651,6 +42651,8 @@ function groupFolders(responses) {
         size: file.size,
         lengthMs: Number.isFinite(file.length) ? file.length * 1e3 : null,
         bitRate: file.bitRate ?? null,
+        ...file.sampleRate && { sampleRate: file.sampleRate },
+        ...file.bitDepth && { bitDepth: file.bitDepth },
         extension
       });
     }
@@ -42897,9 +42899,27 @@ var describe2 = (candidate) => ({
   ...candidate.duplicateOf && { duplicateOf: candidate.duplicateOf },
   ...isAmbiguous(candidate) && { review: true }
 });
-function chooseCandidates(candidates2, { manual }) {
+function chooseCandidates(candidates2, { manual, upgrade = null }) {
   const ranked = rankCandidates(candidates2);
-  return { ranked, offered: manual ? ranked : ranked.filter((candidate) => !isAmbiguous(candidate)) };
+  const offered = manual ? ranked : ranked.filter((candidate) => !isAmbiguous(candidate));
+  return { ranked, offered: upgrade ? offered.filter((candidate) => betterThan(candidateTier(candidate), upgrade)) : offered };
+}
+var TIERS = ["mp3-128", "mp3-192", "mp3-256", "mp3-320", "flac-standard", "flac-hires"];
+var rankOf = (tier) => TIERS.indexOf(String(tier || "").replace(/^m4a-/, "mp3-"));
+function fileTier(file) {
+  if (LOSSLESS.has(file.extension)) return (file.bitDepth || 0) > 16 || (file.sampleRate || 0) > 48e3 ? "flac-hires" : "flac-standard";
+  const kbps = Number(file.bitRate) || 0;
+  const at = [320, 256, 192, 128].find((step) => kbps >= step);
+  return at ? `${file.extension}-${at}` : null;
+}
+function candidateTier(candidate) {
+  const files = candidate.file ? [candidate.file] : (candidate.files || []).map((m) => m.file);
+  return files.map(fileTier).sort((a, b) => rankOf(a) - rankOf(b))[0] ?? null;
+}
+function betterThan(tier, upgrade) {
+  if (!upgrade) return true;
+  const have = rankOf(upgrade.currentTier);
+  return have < 0 ? rankOf(tier) >= rankOf("flac-standard") : rankOf(tier) > have;
 }
 async function creditInfo(ctx, release, recordingIds = []) {
   const credit = (release.artistCredit || []).map((c) => c.artist).filter((a) => a?.id);
@@ -42950,7 +42970,7 @@ function locateTrack(release, track) {
   const index = disc ? disc.tracks.findIndex((t) => t.position === track.trackNumber) : -1;
   return { discPosition: disc?.position ?? null, index };
 }
-async function searchTrack(ctx, track, { manual = false, typed = null } = {}) {
+async function searchTrack(ctx, track, { manual = false, typed = null, upgrade = null } = {}) {
   const started = Date.now();
   const deadline = searchDeadline(ctx, started);
   const title = track?.title || "";
@@ -42981,8 +43001,8 @@ async function searchTrack(ctx, track, { manual = false, typed = null } = {}) {
   ctx.log(`Release ${release.id}: ${describeMisses(folders, release, { anyEdition: true })}`);
   const seen = /* @__PURE__ */ new Set();
   const unique2 = withScore(folders).filter((c) => !seen.has(`${c.folder.username}\0${c.file.filename}`) && seen.add(`${c.folder.username}\0${c.file.filename}`));
-  const { ranked, offered } = chooseCandidates(unique2, { manual });
-  await recordSearch(ctx, { kind: "track", manual, release: { id: release.id, title: release.title }, track: target.title, performer: info.performer?.name || null, steps, candidates: ranked.slice(0, 30).map(describe2), rejected: rejected.slice(0, 30), offered: offered.length });
+  const { ranked, offered } = chooseCandidates(unique2, { manual, upgrade });
+  await recordSearch(ctx, { kind: "track", manual, ...upgrade && { upgradeFrom: upgrade.currentTier ?? "unknown" }, release: { id: release.id, title: release.title }, track: target.title, performer: info.performer?.name || null, steps, candidates: ranked.slice(0, 30).map(describe2), rejected: rejected.slice(0, 30), offered: offered.length });
   const trackData = (c) => ({
     username: c.folder.username,
     files: [{ filename: c.file.filename, size: c.file.size, title: target.title, artist: target.artist, recordingId: target.recordingId, lengthMs: target.lengthMs, lengthsMs: target.anyLengthsMs }]
@@ -43007,7 +43027,7 @@ function withAlternates(offered, dataOf) {
     return { ...entry, data: { ...entry.data, alternates } };
   });
 }
-async function searchAlbum(ctx, album, { manual = false, typed = null } = {}) {
+async function searchAlbum(ctx, album, { manual = false, typed = null, upgrade = null } = {}) {
   const started = Date.now();
   const deadline = searchDeadline(ctx, started);
   const title = album?.title || "";
@@ -43057,8 +43077,8 @@ async function searchAlbum(ctx, album, { manual = false, typed = null } = {}) {
   );
   const misses = describeMisses(folders, release);
   ctx.log(`Release ${release.id}: ${misses}`);
-  const { ranked, offered } = chooseCandidates(withScore(folders), { manual });
-  await recordSearch(ctx, { kind: "album", manual, release: { id: release.id, title: release.title }, performer: info.performer?.name || null, ...info.fromCredit && { basis: "the release's credit (no track links a Work on MusicBrainz)" }, steps, misses, candidates: ranked.slice(0, 30).map(describe2), rejected: rejected.slice(0, 30), offered: offered.length });
+  const { ranked, offered } = chooseCandidates(withScore(folders), { manual, upgrade });
+  await recordSearch(ctx, { kind: "album", manual, ...upgrade && { upgradeFrom: upgrade.currentTier ?? "unknown" }, release: { id: release.id, title: release.title }, performer: info.performer?.name || null, ...info.fromCredit && { basis: "the release's credit (no track links a Work on MusicBrainz)" }, steps, misses, candidates: ranked.slice(0, 30).map(describe2), rejected: rejected.slice(0, 30), offered: offered.length });
   const albumData = (c) => ({
     username: c.username,
     files: c.files.map((m) => ({
@@ -45213,7 +45233,7 @@ async function tagNow(ctx, paths, options) {
 }
 function searchOptions(input) {
   const typed = typeof input.input === "string" ? input.input.trim() : "";
-  return { manual: input.manual === true || typed !== "", typed: typed || null };
+  return { manual: input.manual === true || typed !== "", typed: typed || null, upgrade: input.upgrade ?? null };
 }
 var plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 function requireAdmin(input) {

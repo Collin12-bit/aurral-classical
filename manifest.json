@@ -106,6 +106,7 @@
   ],
   "downloadSource": {
     "albums": true,
+    "upgrades": true,
     "input": {
       "label": "Soulseek search",
       "placeholder": "Who plays and the work, like Karajan Beethoven 5"

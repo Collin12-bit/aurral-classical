@@ -176,6 +176,12 @@ album, and folders too close to call are listed for you to choose. Left empty, M
 Search shows the same results as an automatic search. The field needs an Aurral version
 that includes lklynet/aurral#2757 (after 3.3.1).
 
+When Aurral looks for a better copy of something you have (a quality upgrade), the
+plugin offers only folders better than your file: FLAC over MP3 or M4A, hi-res FLAC
+(over 16 bits or 48 kHz) over CD quality, and a higher bitrate over a lower one. A
+folder counts as good as its worst file. When Aurral doesn't know your file's quality,
+only FLAC is offered.
+
 Searches are cached for 15 minutes and a track runs at most two new searches, because
 Soulseek stops answering accounts that search too often. Each search is logged in the
 data folder (`slskd-searches.json`) with what was found and why folders were turned
