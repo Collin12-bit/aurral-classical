@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0
+## 3.0.0 (2026-12-13)
 
 - **By work**: on an Aurral that offers plugin album groups (newer than 3.4.0), a classical album in the Library, or in a read-only folder, gets a **By work** tab beside **By track**. Each work is a heading with its composer above it; its movements sit beneath, named by movement, numbered in Roman numerals and credited to who plays them. A work the album has only part of says so ("3 of 4 movements"). A movement's number comes from its track's title ("III. Allegro moderato", "part I no. 6") when the titles number it, otherwise from its place in the work on MusicBrainz; a track whose place isn't known, and a work on a single track, shows no number rather than the album's track number.
 - Works come from the files' tags first, then from MusicBrainz for classical tracks the tags didn't place: once per album, at one request a second on musicbrainz.org, albums someone opened first.

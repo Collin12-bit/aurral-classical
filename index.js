@@ -35335,7 +35335,7 @@ async function pruneCache(folder2, maxAgeMs) {
 }
 
 // src/version.js
-var VERSION = "2.1.0";
+var VERSION = "3.0.0";
 var REPOSITORY = "https://github.com/Collin12-bit/aurral-classical";
 
 // src/mb.js
