@@ -120,7 +120,7 @@ export function readWork(c, workId, user) {
       .concat(value ?? [])
       .filter((entry) => typeof entry === "string" && entry.trim());
   const one = (value) => list(value)[0] || "";
-  // Covers come from Aurral after the read (see albumCovers).
+  // Covers come from Aurral after the read (see addPictures).
   const recordings = data.recordings.map((recording) => ({
     ...recording,
     artworkUrl: null,
@@ -145,55 +145,97 @@ const coverArt = (releaseGroup, release) =>
       ? `https://coverartarchive.org/release/${release.toLowerCase()}/front-250`
       : null;
 
-// Each recording's cover: its first album's MusicBrainz release group (or
-// release) as Aurral has it, shown from the Cover Art Archive. Asked of
-// Aurral's API once an hour per album, a few at a time, and given up on
-// after COVER_WAIT_MS: a page without covers is better than a slow one.
-const COVER_WAIT_MS = 1500;
-const COVER_TTL_MS = 60 * 60 * 1000;
-const COVERS_KEPT = 5000;
-const covers = new Map();
-export async function albumCovers(
-  api,
-  albumIds,
-  { now = Date.now(), fetchImpl = fetch } = {},
-) {
+// Pictures from Aurral's API: each recording's cover, by its first album's
+// MusicBrainz release group (or release), from the Cover Art Archive; and
+// each related work's composer, as Aurral's artist pages show them. Each is
+// asked once an hour, a few at a time, and the page stops waiting after
+// PICTURE_WAIT_MS: a page without pictures is better than a slow one.
+const PICTURE_WAIT_MS = 1500;
+const PICTURE_TTL_MS = 60 * 60 * 1000;
+const PICTURES_KEPT = 5000;
+const pictures = new Map();
+
+async function lookUp(api, keys, route, pick, { now, fetchImpl, signal }) {
   const found = new Map();
-  if (!api?.url || !api?.key) return found;
   const wanted = [];
-  for (const id of new Set(albumIds.map(String))) {
-    const known = covers.get(id);
-    if (known && now - known.at < COVER_TTL_MS) found.set(id, known.url);
-    else wanted.push(id);
+  for (const key of new Set(keys)) {
+    const known = pictures.get(`${route}:${key}`);
+    if (known && now - known.at < PICTURE_TTL_MS) found.set(key, known.url);
+    else wanted.push(key);
   }
-  const signal = AbortSignal.timeout(COVER_WAIT_MS);
-  const ask = async (id) => {
+  const ask = async (key) => {
     try {
       const response = await fetchImpl(
-        `${api.url}/library/albums/${encodeURIComponent(id)}`,
-        { headers: { "X-Api-Key": api.key }, signal },
+        `${api.url}${route}`.replace("{}", encodeURIComponent(key)),
+        {
+          headers: { "X-Api-Key": api.key },
+          signal,
+        },
       );
       if (!response.ok) {
-        if (response.status === 404) covers.set(id, { url: null, at: now });
+        if (response.status === 404)
+          pictures.set(`${route}:${key}`, { url: null, at: now });
         return;
       }
-      const album = await response.json();
-      const url = coverArt(album?.releaseGroupMbid, album?.mbid);
-      covers.set(id, { url, at: now });
-      found.set(id, url);
+      const url = pick(await response.json()) || null;
+      pictures.set(`${route}:${key}`, { url, at: now });
+      found.set(key, url);
     } catch {
-      // Timed out or unreachable: no cover this time.
+      // Timed out or unreachable: no picture this time.
     }
   };
   for (let i = 0; i < wanted.length && !signal.aborted; i += 8)
     await Promise.all(wanted.slice(i, i + 8).map(ask));
-  while (covers.size > COVERS_KEPT) covers.delete(covers.keys().next().value);
   return found;
 }
 
-// The first page's worth of recordings, and the pick and the open one
-// wherever they fall.
-async function addCovers(input, data, also = []) {
+const portrait = (answer) => {
+  const images = (Array.isArray(answer?.images) ? answer.images : [])
+    .map((image) => ({ ...image, url: image?.image || image?.url }))
+    .filter(
+      (image) => typeof image.url === "string" && /^https:\/\//.test(image.url),
+    );
+  return (images.find((image) => image.front) || images[0])?.url;
+};
+
+export async function pagePictures(
+  api,
+  { albums = [], composers = [] } = {},
+  { now = Date.now(), fetchImpl = fetch } = {},
+) {
+  if (!api?.url || !api?.key)
+    return { covers: new Map(), portraits: new Map() };
+  const options = {
+    now,
+    fetchImpl,
+    signal: AbortSignal.timeout(PICTURE_WAIT_MS),
+  };
+  const [covers, portraits] = await Promise.all([
+    lookUp(
+      api,
+      albums.map(String),
+      "/library/albums/{}",
+      (album) => coverArt(album?.releaseGroupMbid, album?.mbid),
+      options,
+    ),
+    lookUp(
+      api,
+      composers
+        .filter((mbid) => MBID.test(mbid))
+        .map((mbid) => mbid.toLowerCase()),
+      "/artists/{}/cover",
+      portrait,
+      options,
+    ),
+  ]);
+  while (pictures.size > PICTURES_KEPT)
+    pictures.delete(pictures.keys().next().value);
+  return { covers, portraits };
+}
+
+// Covers for the first page's worth of recordings, and the pick and the open
+// one wherever they fall; portraits for the related works' composers.
+async function addPictures(input, data, also = []) {
   const albumOf = (recording) => {
     const id = Number(recording.releases[0]?.albumId);
     return Number.isSafeInteger(id) && id > 0 ? String(id) : null;
@@ -201,14 +243,24 @@ async function addCovers(input, data, also = []) {
   const shown = data.recordings.filter(
     (recording, index) => index <= LIMITS.items || also.includes(recording.id),
   );
-  const ids = shown.map(albumOf).filter(Boolean);
-  if (!ids.length) return data;
-  const found = await albumCovers(input?.api, ids);
+  const albums = shown.map(albumOf).filter(Boolean);
+  const composers = (data.related || [])
+    .map((entry) => entry.composerMbid?.toLowerCase())
+    .filter(Boolean);
+  if (!albums.length && !composers.length) return data;
+  const { covers, portraits } = await pagePictures(input?.api, {
+    albums,
+    composers,
+  });
   return {
     ...data,
     recordings: data.recordings.map((recording) => ({
       ...recording,
-      artworkUrl: found.get(albumOf(recording)) ?? null,
+      artworkUrl: covers.get(albumOf(recording)) ?? null,
+    })),
+    related: (data.related || []).map((entry) => ({
+      ...entry,
+      portraitUrl: portraits.get(entry.composerMbid?.toLowerCase()) ?? null,
     })),
   };
 }
@@ -246,6 +298,9 @@ function relatedWorks(c, metadata, workId, credits) {
   const composerOf = c.db.prepare(
     "SELECT contributor_id FROM credit WHERE target_id=? AND role='composer' AND state='active' ORDER BY position,id LIMIT 1",
   );
+  const mbidOf = c.db.prepare(
+    "SELECT record_id FROM external_identity WHERE entity_id=? AND provider='musicbrainz' AND record_kind='artist' AND state='active' LIMIT 1",
+  );
   const text = (id, name) => {
     const value = metadata.resolve(id, name).value;
     return typeof value === "string"
@@ -267,6 +322,7 @@ function relatedWorks(c, metadata, workId, credits) {
           nickname: text(row.id, "nickname"),
           catalogue: text(row.id, "catalogue"),
           composer: composer ? text(composer, "name") : "",
+          composerMbid: composer ? (mbidOf.get(composer)?.record_id ?? "") : "",
           recordings: row.n,
         };
       })
@@ -526,34 +582,26 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
     );
   }
 
+  // Round cards, each with its composer's portrait, as a grid of works.
   const related = (data.related || []).flatMap((entry) => {
     const page = workPageKey(entry.id);
     const title = fit(entry.title, SIZE.itemTitle);
     if (!page || !title) return [];
-    const catalogueNumber =
-      entry.catalogue &&
-      !` ${words(entry.title)} `.includes(` ${words(entry.catalogue)} `)
-        ? entry.catalogue
-        : "";
     return [
       compact({
         id: entry.id,
-        label: fit(entry.composer, SIZE.itemLabel),
         title,
-        detail: fit(
-          [catalogueNumber, entry.nickname && `“${entry.nickname}”`]
-            .filter(Boolean)
-            .join(" · "),
-          SIZE.itemDetail,
-        ),
+        detail: fit(entry.composer, SIZE.itemDetail),
         meta: plural(entry.recordings, "recording"),
+        artworkUrl: entry.portraitUrl || undefined,
         destination: { type: "page", page },
       }),
     ];
   });
   if (related.length)
     sections.push({
-      type: "links",
+      type: "cards",
+      shape: "round",
       id: "related",
       title: "Related works",
       items: related,
@@ -795,7 +843,7 @@ export async function workPage(input, { declared = [] } = {}) {
     return data.work.description?.trim() || data.catalogue.length
       ? buildAboutPage(data, user)
       : null;
-  data = await addCovers(input, data, [
+  data = await addPictures(input, data, [
     data.pickedRealizationId,
     key.recordingId,
   ]);

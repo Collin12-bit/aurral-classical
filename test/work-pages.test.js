@@ -377,10 +377,11 @@ test("related works: the composer's other works you own, with how many recording
   assert.deepEqual(pageProblems(answer), []);
   const related = sectionOf(answer, "related");
   assert.equal(related.title, "Related works");
+  assert.deepEqual([related.type, related.shape], ["cards", "round"]);
   assert.equal(related.items.length, 1);
   const [entry] = related.items;
   assert.deepEqual(
-    [entry.label, entry.title, entry.meta],
+    [entry.detail, entry.title, entry.meta],
     ["Ludwig van Beethoven", SEVENTH, "1 recording"],
   );
   assert.equal(entry.destination.type, "page");
@@ -432,6 +433,82 @@ test("related works leave out this work and any work standing twice under one ti
   const other = works.find((id) => id !== work);
   const back = await plugin.page({ ...page(), page: `works/${other}` });
   assert.equal(sectionOf(back, "related"), undefined);
+});
+
+test("related works: round cards with the composer's portrait, as Aurral's artist pages have it", async (t) => {
+  const { page, base, folders } = await setup(t);
+  const SEVENTH = "Symphony No. 7 in A major, Op. 92";
+  const seventh = await tagAlbum(path.join(base.libraryFolder, "seventh"), {
+    id: 703,
+    title: "Beethoven: Symphony No. 7",
+    artist: "Royal Concertgebouw Orchestra",
+    tracks: [
+      "Poco sostenuto – Vivace",
+      "Allegretto",
+      "Presto",
+      "Allegro con brio",
+    ].map((movement, i) => ({
+      title: `${SEVENTH}: ${["I", "II", "III", "IV"][i]}. ${movement}`,
+      composer: ["Ludwig van Beethoven"],
+      work: SEVENTH,
+    })),
+  });
+  await plugin.albumGroups({ ...base, user: ADMIN, album: seventh });
+  await waitForModel();
+  const BEETHOVEN = "1f9df192-a621-4f54-8850-2c5373b7eac9";
+  const c = await openCatalogue(path.join(folders.dataFolder, "model"));
+  try {
+    const composer = c.db
+      .prepare(
+        "SELECT contributor_id AS id FROM credit WHERE role='composer' AND state='active' LIMIT 1",
+      )
+      .get().id;
+    c.db
+      .prepare(
+        "DELETE FROM external_identity WHERE entity_id=? AND provider='musicbrainz' AND record_kind='artist'",
+      )
+      .run(composer);
+    c.db
+      .prepare(
+        "INSERT INTO external_identity VALUES (?,'musicbrainz','artist',?,'active','{}')",
+      )
+      .run(composer, BEETHOVEN);
+  } finally {
+    c.close();
+  }
+  const PORTRAIT = "https://assets.fanart.tv/fanart/beethoven.jpg";
+  const http = await import("node:http");
+  const server = http.createServer((request, response) => {
+    const found = request.url === `/api/artists/${BEETHOVEN}/cover`;
+    // Albums are another test's: unanswered here, so nothing is kept.
+    response.writeHead(request.url.startsWith("/api/artists/") ? 200 : 503, {
+      "content-type": "application/json",
+    });
+    response.end(
+      JSON.stringify({
+        images: found
+          ? [
+              {
+                image: "https://assets.fanart.tv/fanart/wide.jpg",
+                front: false,
+              },
+              { image: PORTRAIT, front: true },
+            ]
+          : [],
+      }),
+    );
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const api = {
+    url: `http://127.0.0.1:${server.address().port}/api`,
+    key: "test-key",
+  };
+  const answer = await plugin.page(page(LISTENER, { api }));
+  assert.deepEqual(pageProblems(answer), []);
+  const [entry] = sectionOf(answer, "related").items;
+  assert.equal(entry.title, SEVENTH);
+  assert.equal(entry.artworkUrl, PORTRAIT, "the front picture");
 });
 
 test("covers: each recording's album art, from the release group Aurral has for it", async (t) => {

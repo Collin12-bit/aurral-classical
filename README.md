@@ -151,14 +151,14 @@ the catalogue knows has a page. The **By work** tab's headings link to it.
   the rest. Each opens its own page; each plays only this work, in movement
   order.
 - **Related works**: the composer's other works you own, then works of the same
-  form by others, with how many recordings of each you have. A work the
-  catalogue holds twice under one title (under two spellings of its composer,
-  say) is listed once.
+  form by others, each as a round card with its composer's portrait and how many
+  recordings of it you have. A work the catalogue holds twice under one title
+  (under two spellings of its composer, say) is listed once.
 
 Covers are each album's front cover from the Cover Art Archive, found by the
-MusicBrainz release group Aurral has for the album. Aurral is asked once an hour
-per album; an album it doesn't know, or a page that would wait more than a second
-and a half, shows no cover.
+MusicBrainz release group Aurral has for the album, and portraits are the ones
+Aurral's artist pages show. Aurral is asked once an hour for each; one it doesn't
+know, or a page that would wait more than a second and a half, shows no picture.
 
 Choosing a recording opens its own page: its movements, each playable on its own,
 the albums it's on, and the buttons to make it your recording or (for admins) the
