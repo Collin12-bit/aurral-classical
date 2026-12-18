@@ -334,6 +334,16 @@ export default {
       return { status: response.status, body: text.slice(0, input.maxChars || 200_000) };
     },
 
+    // Posts JSON to Aurral's API with the plugin's key, timed.
+    async aurralPost(input) {
+      const route = String(input.route || "");
+      if (!route.startsWith("/")) throw new Error("route must start with /");
+      const started = Date.now();
+      const response = await fetch(`${input.api.url}${route}`, { method: "POST", headers: { "X-Api-Key": input.api.key, "Content-Type": "application/json" }, body: JSON.stringify(input.body ?? {}) });
+      const text = await response.text();
+      return { status: response.status, ms: Date.now() - started, body: text.slice(0, input.maxChars || 2000) };
+    },
+
     // Updates an installed plugin from its link, as Settings > Plugins >
     // Update does. The only call here that changes anything.
     async updatePlugin(input) {
