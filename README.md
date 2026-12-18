@@ -160,9 +160,12 @@ MusicBrainz release group Aurral has for the album, and portraits are the ones
 Aurral's artist pages show. Aurral is asked once an hour for each; one it doesn't
 know, or a page that would wait more than a second and a half, shows no picture.
 
-Choosing a recording opens its own page: its movements, each playable on its own,
-the albums it's on, and the buttons to make it your recording or (for admins) the
-household pick. **Play** at the top of a work plays your recording, else the
+Choosing a recording opens its own page, headed by its cover, the composer, the
+work and who plays it. Under that are its movements, each playable on its own;
+when it was released, how long it is and its label; **From the album**, with each
+album's cover; and **On this recording**: the composer and performers with their
+portraits and parts, each opening their artist page. It has the buttons to make
+it your recording or (for admins) the household pick. **Play** at the top of a work plays your recording, else the
 household pick, else the first complete one. A list holds up to 50 recordings and
 1,000 tracks, and says how many it left out.
 

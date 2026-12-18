@@ -289,16 +289,10 @@ test("a work's page: its pick, a few of your recordings each opening its own pag
   // One recording: its movements, each playing alone, and its album.
   const one = await plugin.page({ ...page(), page: vienna.destination.page });
   assert.deepEqual(pageProblems(one), []);
-  assert.equal(one.header.title, "Wiener Philharmoniker");
-  assert.equal(
-    one.header.label,
-    "Ludwig van Beethoven: Symphony No. 5 in C minor, Op. 67",
-  );
-  assert.equal(
-    one.header.detail,
-    "Beethoven: Symphony No. 5 · 3 of 4 movements",
-    "the album where no year or label is known",
-  );
+  // Headed as Apple Music Classical heads one: composer, work, performers.
+  assert.equal(one.header.label, "Ludwig van Beethoven");
+  assert.equal(one.header.title, "Symphony No. 5 in C minor, Op. 67");
+  assert.equal(one.header.detail, "Wiener Philharmoniker · 3 of 4 movements");
   assert.deepEqual(one.header.destination, {
     type: "page",
     page: `works/${work}`,
@@ -317,6 +311,7 @@ test("a work's page: its pick, a few of your recordings each opening its own pag
     ],
   );
   assert.equal(tracks.detail, "Missing III. Scherzo. Allegro");
+  assert.equal(sectionOf(one, "albums").title, "From the album");
   assert.deepEqual(sectionOf(one, "albums").items, [
     {
       id: "album-702",
@@ -324,6 +319,13 @@ test("a work's page: its pick, a few of your recordings each opening its own pag
       destination: { type: "album", albumId: 702 },
     },
   ]);
+  assert.deepEqual(sectionOf(one, "facts").items, [
+    { label: "Length", value: "3 tracks" },
+  ]);
+  const people = sectionOf(one, "people");
+  assert.equal(people.title, "On this recording");
+  assert.deepEqual(people.items[0].title, "Ludwig van Beethoven");
+  assert.deepEqual(people.items[0].meta, "Composer");
 
   // Pages this plugin doesn't have.
   assert.equal(await plugin.page({ ...page(), page: "home" }), null);
@@ -678,7 +680,7 @@ test("picks: buttons on each recording's page and the full list, each with its u
   const mine = await open(LISTENER, viennaPage);
   assert.equal(
     mine.header.detail,
-    "Your recording · Beethoven: Symphony No. 5 · 3 of 4 movements",
+    "Wiener Philharmoniker · Your recording · 3 of 4 movements",
   );
   assert.deepEqual(
     mine.header.actions.map((action) => action.id),

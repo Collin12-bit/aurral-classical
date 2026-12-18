@@ -72,6 +72,24 @@ const compact = (object) =>
   Object.fromEntries(
     Object.entries(object).filter(([, value]) => value !== undefined),
   );
+// A contributor's part: their instrument, else their role.
+const ROLES = {
+  composer: "Composer",
+  soloist: "Soloist",
+  performer: "Performer",
+  accompanist: "Accompanist",
+  conductor: "Conductor",
+  orchestra: "Orchestra",
+  ensemble: "Ensemble",
+  choir: "Choir",
+};
+const part = (credit) => {
+  const instrument =
+    typeof credit.instrument === "string" ? credit.instrument.trim() : "";
+  return instrument
+    ? instrument[0].toUpperCase() + instrument.slice(1)
+    : ROLES[credit.role] || "";
+};
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const words = (value) =>
   String(value || "")
@@ -120,13 +138,24 @@ export function readWork(c, workId, user) {
       .concat(value ?? [])
       .filter((entry) => typeof entry === "string" && entry.trim());
   const one = (value) => list(value)[0] || "";
+  // Each contributor's MusicBrainz artist, for their portrait and page.
+  const artist = c.db.prepare(
+    "SELECT record_id FROM external_identity WHERE entity_id=? AND provider='musicbrainz' AND record_kind='artist' AND state='active' LIMIT 1",
+  );
+  const withMbid = (credits = []) =>
+    credits.map((credit) => ({
+      ...credit,
+      mbid: artist.get(credit.id)?.record_id || "",
+    }));
   // Covers come from Aurral after the read (see addPictures).
   const recordings = data.recordings.map((recording) => ({
     ...recording,
+    credits: withMbid(recording.credits),
     artworkUrl: null,
   }));
   return {
     ...data,
+    work: { ...data.work, credits: withMbid(data.work.credits) },
     recordings,
     catalogue: list(field(workId, "catalogue")),
     date: one(field(workId, "date")),
@@ -235,7 +264,7 @@ export async function pagePictures(
 
 // Covers for the first page's worth of recordings, and the pick and the open
 // one wherever they fall; portraits for the related works' composers.
-async function addPictures(input, data, also = []) {
+async function addPictures(input, data, also = [], open = null) {
   const albumOf = (recording) => {
     const id = Number(recording.releases[0]?.albumId);
     return Number.isSafeInteger(id) && id > 0 ? String(id) : null;
@@ -247,6 +276,23 @@ async function addPictures(input, data, also = []) {
   const composers = (data.related || [])
     .map((entry) => entry.composerMbid?.toLowerCase())
     .filter(Boolean);
+  // A recording's own page: every album it's on, and who made it.
+  const recording = open ? findRecording(data.recordings, open) : null;
+  if (recording) {
+    albums.push(
+      ...recording.releases
+        .map((release) => String(release.albumId))
+        .filter((id) => /^[1-9]\d*$/.test(id)),
+    );
+    composers.push(
+      ...[
+        ...data.work.credits.filter((credit) => credit.role === "composer"),
+        ...recording.credits,
+      ]
+        .map((credit) => credit.mbid?.toLowerCase())
+        .filter(Boolean),
+    );
+  }
   if (!albums.length && !composers.length) return data;
   const { covers, portraits } = await pagePictures(input?.api, {
     albums,
@@ -254,6 +300,8 @@ async function addPictures(input, data, also = []) {
   });
   return {
     ...data,
+    covers,
+    portraits,
     recordings: data.recordings.map((recording) => ({
       ...recording,
       artworkUrl: covers.get(albumOf(recording)) ?? null,
@@ -264,6 +312,13 @@ async function addPictures(input, data, also = []) {
     })),
   };
 }
+
+const findRecording = (recordings, id) =>
+  recordings.find(
+    (entry) =>
+      entry.id === id ||
+      entry.releases.some((release) => release.realizationId === id),
+  );
 
 // Other works you own: the composer's first, then works of the same form by
 // others, each with how many recordings of it you have.
@@ -687,29 +742,27 @@ export function buildRecordingPage(
 ) {
   const ctx = context(data, user, actions);
   const { work, positions } = ctx;
-  const recording = ctx.recordings.find(
-    (entry) =>
-      entry.id === recordingId ||
-      entry.releases.some((release) => release.realizationId === recordingId),
-  );
+  const recording = findRecording(ctx.recordings, recordingId);
   if (!recording) return null;
   const ids = trackIdsOf(recording, positions);
+  const covers = data.covers || new Map();
+  const portraits = data.portraits || new Map();
+  // As Apple Music Classical heads a recording: the composer, the work, who
+  // plays it and when.
   const marks = [
+    ctx.performers(recording),
+    recording.year,
     ctx.mine === recording.id
       ? "Your recording"
       : data.adminPickId === recording.id
         ? "Household pick"
         : null,
-    ctx.year(recording),
     ctx.partial(recording),
   ].filter(Boolean);
   const back = workPageKey(work.id);
   const header = compact({
-    title: ctx.performers(recording),
-    label: fit(
-      [ctx.composers[0], work.title].filter(Boolean).join(": "),
-      SIZE.headerLabel,
-    ),
+    label: fit(ctx.composers.join(", "), SIZE.headerLabel),
+    title: fit(work.title, SIZE.itemTitle) || "Untitled work",
     detail: fit(marks.join(" · "), SIZE.headerDetail),
     artworkUrl: recording.artworkUrl,
     destination: back ? { type: "page", page: back } : undefined,
@@ -719,21 +772,48 @@ export function buildRecordingPage(
   if (buttons.length) header.actions = buttons;
   // Each track on its own, so any movement plays alone.
   const order = new Map(ids.map((id, index) => [id, index]));
-  const tracks = [...recording.items]
+  const items = [...recording.items]
     .filter((entry) => order.has(Number(entry.trackId)))
     .sort((a, b) => order.get(Number(a.trackId)) - order.get(Number(b.trackId)))
     .filter(
       (entry, index, all) =>
         all.findIndex((other) => other.trackId === entry.trackId) === index,
-    )
-    .slice(0, LIMITS.items)
-    .map((entry, index) =>
-      compact({
-        id: String(entry.trackId),
-        title: fit(entry.title, SIZE.itemTitle) || `Track ${index + 1}`,
-        trackIds: [Number(entry.trackId)],
-      }),
     );
+  const tracks = items.slice(0, LIMITS.items).map((entry, index) =>
+    compact({
+      id: String(entry.trackId),
+      title: fit(entry.title, SIZE.itemTitle) || `Track ${index + 1}`,
+      trackIds: [Number(entry.trackId)],
+    }),
+  );
+  const missing = recording.missing.length
+    ? fit(
+        `Missing ${recording.missing.map((movement) => movement.title).join(", ")}`,
+        SIZE.sectionDetail,
+      )
+    : undefined;
+  // The facts under the movements: when, how long, and on which label.
+  const ms = items.reduce(
+    (sum, entry) => sum + (Number(entry.durationMs) || 0),
+    0,
+  );
+  const facts = [
+    ["Released", recording.year ? String(recording.year) : ""],
+    [
+      "Length",
+      [
+        items.length && plural(items.length, "track"),
+        ms >= 60_000 && plural(Math.round(ms / 60_000), "minute"),
+      ]
+        .filter(Boolean)
+        .join(", "),
+    ],
+    ["Label", recording.recordLabel],
+  ].flatMap(([label, value]) =>
+    fit(value, 500) ? [{ label, value: fit(value, 500) }] : [],
+  );
+  // From the album: its cover, its name, and the year beside the chevron
+  // (on a phone Aurral puts the chevron on a line of its own).
   const albums = [
     ...new Map(
       recording.releases.map((release) => [release.albumId, release]),
@@ -744,20 +824,41 @@ export function buildRecordingPage(
       const album = Number(release.albumId);
       return Number.isSafeInteger(album) && album > 0
         ? [
-            {
+            compact({
               id: `album-${album}`,
               title: fit(release.album, SIZE.itemTitle) || "Album",
+              meta: recording.year ? String(recording.year) : undefined,
+              artworkUrl: covers.get(String(album)) || undefined,
               destination: { type: "album", albumId: album },
-            },
+            }),
           ]
         : [];
     });
-  const missing = recording.missing.length
-    ? fit(
-        `Missing ${recording.missing.map((movement) => movement.title).join(", ")}`,
-        SIZE.sectionDetail,
-      )
-    : undefined;
+  // On this recording: the composer, then who plays it, each with their
+  // portrait and their part beside the chevron, opening their artist page.
+  const people = [
+    ...work.credits.filter((credit) => credit.role === "composer"),
+    ...recording.credits.filter((credit) => credit.role !== "composer"),
+  ]
+    .filter(
+      (credit, index, all) =>
+        all.findIndex(
+          (other) => other.id === credit.id && other.role === credit.role,
+        ) === index,
+    )
+    .slice(0, LIMITS.items)
+    .map((credit) => {
+      const mbid = MBID.test(credit.mbid || "")
+        ? credit.mbid.toLowerCase()
+        : "";
+      return compact({
+        id: `${credit.role}-${credit.id}`,
+        title: fit(credit.name, SIZE.itemTitle) || "Unknown",
+        meta: fit(part(credit), SIZE.itemMeta),
+        artworkUrl: (mbid && portraits.get(mbid)) || undefined,
+        destination: mbid ? { type: "artist", mbid } : undefined,
+      });
+    });
   const sections = [
     compact({
       type: "recordings",
@@ -766,13 +867,24 @@ export function buildRecordingPage(
       detail: missing,
       items: tracks,
     }),
+    ...(facts.length ? [{ type: "text", id: "facts", items: facts }] : []),
     ...(albums.length
       ? [
           {
             type: "links",
             id: "albums",
-            title: albums.length === 1 ? "Album" : "Albums",
+            title: "From the album",
             items: albums,
+          },
+        ]
+      : []),
+    ...(people.length
+      ? [
+          {
+            type: "links",
+            id: "people",
+            title: "On this recording",
+            items: people,
           },
         ]
       : []),
@@ -843,10 +955,12 @@ export async function workPage(input, { declared = [] } = {}) {
     return data.work.description?.trim() || data.catalogue.length
       ? buildAboutPage(data, user)
       : null;
-  data = await addPictures(input, data, [
-    data.pickedRealizationId,
-    key.recordingId,
-  ]);
+  data = await addPictures(
+    input,
+    data,
+    [data.pickedRealizationId, key.recordingId],
+    key.view === "recording" ? key.recordingId : null,
+  );
   if (key.view === "recordings")
     return buildRecordingsPage(data, user, { actions });
   if (key.view === "recording")
