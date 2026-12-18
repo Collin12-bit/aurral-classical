@@ -461,16 +461,28 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
     });
   };
 
-  // A cover in the grid: who leads it as the title, the rest under it, and
-  // its year (and what's missing) last, as a short caption should be.
-  const card = (recording) => {
-    const [lead, ...rest] = ctx.performers(recording).split(", ");
-    return item(recording, {
-      title: fit(lead, SIZE.itemTitle) || "Unknown performers",
-      detail: fit(rest.join(", "), SIZE.itemDetail),
-      meta: fit(
-        [recording.year, ctx.partial(recording)].filter(Boolean).join(" · "),
-        SIZE.itemMeta,
+  // A row as Apple Music Classical lists recordings: the cover, who plays
+  // it, "2007 · 4 tracks · 26 min", and a chevron to its own page. No play
+  // button of its own (Aurral would draw one in place of the cover): Play
+  // at the top plays the pick, and each recording's page plays it.
+  const row = (recording) => {
+    const tracks = recording.items.length;
+    const ms = recording.items.reduce(
+      (sum, entry) => sum + (Number(entry.durationMs) || 0),
+      0,
+    );
+    return compact({
+      ...item(recording),
+      trackIds: undefined,
+      detail: fit(
+        [
+          recording.year,
+          tracks && plural(tracks, "track"),
+          ms >= 60_000 && `${Math.round(ms / 60_000)} min`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        SIZE.itemDetail,
       ),
     });
   };
@@ -494,11 +506,10 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
     const all = recordingsPageKey(work.id);
     sections.push(
       compact({
-        type: "cards",
-        shape: "square",
+        type: "recordings",
         id: "recordings",
         title: "In your Library",
-        items: shown.map((recording) => card(recording)),
+        items: shown.map((recording) => row(recording)),
         more:
           others.length > shown.length && all
             ? {
