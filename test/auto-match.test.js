@@ -267,3 +267,45 @@ test("L12: a movement composer whose name two people share is never made again; 
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE kind='contributor_identity' AND status='open'").get().n, open);
   assert.equal(count(c, "person"), 3, "Mozart and the two Süßmayrs");
 });
+
+test("a work recorded only in whole-work tracks folds into the same work with movements, never the reverse", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  const rhapsody = "Rhapsody on a Theme of Paganini, Op. 43";
+  const whole = album("A", 0, "unused", { titles: [rhapsody, "Vocalise, Op. 34 No. 14"], composer: "Serge Rachmaninov" }).map((track) => ({
+    ...track,
+    hints: { ...track.hints, work: track.hints.title },
+  }));
+  const parts = album("B", 0, rhapsody, { titles: ["Introduction: Allegro vivace", "Variation I", "Variation II"], composer: "Sergei Rachmaninoff" });
+  scan(c, [...whole, ...parts]);
+  autoMatchTaggedWorks(c);
+  const works = () =>
+    c.db.prepare("SELECT id,(SELECT count(*) FROM relation r WHERE r.kind='movement' AND r.source_id=e.id) AS movements FROM entity e WHERE kind='work' AND deleted_at IS NULL").all();
+  const before = works().filter((w) => c.db.prepare("SELECT 1 FROM realization WHERE work_id=?").get(w.id));
+  // The two spellings stood apart when these were made: now they agree.
+  const person = c.db.prepare("SELECT k.contributor_id AS id FROM credit k JOIN realization r ON r.work_id=k.target_id WHERE k.role='composer' AND k.target_id=? LIMIT 1");
+  const split = before.find((w) => !w.movements && person.get(w.id));
+  assert.ok(split, JSON.stringify(before));
+  new Metadata(c).derived(person.get(split.id).id, "name", "Sergei Rachmaninoff");
+  mergeDuplicateAutoWorks(c);
+  const kept = works().filter((w) => c.db.prepare("SELECT 1 FROM realization WHERE work_id=?").get(w.id));
+  const rhapsodies = kept.filter((w) => w.movements || w.id === split.id);
+  assert.equal(rhapsodies.length, 1, JSON.stringify(kept));
+  assert.equal(rhapsodies[0].movements, 3, "the work with movements is kept");
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization WHERE work_id=?").get(rhapsodies[0].id).n, 2);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
+});
+
+test("an arrangement is asked about, never folded into the original", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  const dances = "Symphonic Dances, Op. 45";
+  const titles = ["I. Non allegro", "II. Andante con moto", "III. Lento assai"];
+  scan(c, [...album("A", 0, dances, { titles, composer: "Serge Rachmaninov" }), ...album("B", 0, `${dances} (version for 2 pianos)`, { titles, composer: "Sergei Rachmaninoff" })]);
+  autoMatchTaggedWorks(c);
+  const person = c.db.prepare("SELECT DISTINCT contributor_id AS id FROM credit WHERE role='composer' AND state='active'").all();
+  for (const { id } of person) new Metadata(c).derived(id, "name", "Sergei Rachmaninoff");
+  mergeDuplicateAutoWorks(c);
+  const works = c.db.prepare("SELECT e.id FROM entity e WHERE kind='work' AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM realization r WHERE r.work_id=e.id)").all();
+  assert.equal(works.length, 2);
+});

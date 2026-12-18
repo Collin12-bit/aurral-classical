@@ -13,7 +13,8 @@ import { withTagging } from "./tagger.js";
 import { Slskd } from "./slskd.js";
 import { slskdSettings } from "./settings.js";
 import { requestTags } from "./tag-requests.js";
-import { backupDatabase } from "./model/database.js";
+import { backupDatabase, transaction } from "./model/database.js";
+import { mergeDuplicateAutoWorks } from "./model/auto-match.js";
 import { workPage, workPageKey } from "./model/work-pages.js";
 import { openForPage } from "./model/album-groups.js";
 import { WORK_PAGE_ACTIONS } from "./page-actions.js";
@@ -95,6 +96,38 @@ export default {
       } finally {
         db.close();
       }
+    },
+
+    // What the duplicate repair would merge in this copy's catalogue, done
+    // inside a transaction that is then rolled back: nothing changes.
+    async mergeDryRun(input) {
+      const c = await openCatalogue(path.join(input.dataFolder, "model"));
+      const name = (id, field) =>
+        c.db
+          .prepare("SELECT json_extract(a.value,'$') AS v FROM metadata_target m JOIN field_resolution f ON f.target_id=m.id AND f.field=? JOIN assertion a ON a.id=f.assertion_id WHERE m.entity_id=?")
+          .get(field, id)?.v;
+      const ROLLBACK = new Error("dry run");
+      let report = null;
+      try {
+        const since = c.db.prepare("SELECT coalesce(max(rowid),0) AS n FROM audit_event").get().n;
+        const reviews = c.db.prepare("SELECT coalesce(max(rowid),0) AS n FROM review_item").get().n;
+        transaction(c.db, () => {
+          const result = mergeDuplicateAutoWorks(c, { actor: null });
+          const events = c.db.prepare("SELECT action,target_id,data FROM audit_event WHERE rowid>? AND action IN ('person.merge','work.merge')").all(since);
+          report = {
+            result,
+            people: events.filter((e) => e.action === "person.merge").map((e) => `${name(e.target_id, "name")} → ${name(JSON.parse(e.data).into, "name")}`),
+            works: events.filter((e) => e.action === "work.merge").map((e) => `${name(e.target_id, "title")} → ${name(JSON.parse(e.data).into, "title")} (${JSON.parse(e.data).into.slice(0, 8)})`),
+            reviews: c.db.prepare("SELECT kind,target_id,evidence FROM review_item WHERE rowid>?").all(reviews).map((r) => `${r.kind} ${name(r.target_id, "title") || name(r.target_id, "name")}: ${r.evidence}`),
+          };
+          throw ROLLBACK;
+        });
+      } catch (error) {
+        if (error !== ROLLBACK) throw error;
+      } finally {
+        c.close();
+      }
+      return report;
     },
 
     // A few works from the catalogue with their recording counts (read

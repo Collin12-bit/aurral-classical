@@ -6,6 +6,7 @@ import { catalogueNumber, cataloguePiece, foldedCatalogue } from "../works.js";
 import { artistCredits, composersOf } from "./credits.js";
 import { conductorConflicts, deriveCredits } from "./contributors.js";
 import { linkReissues } from "./reissues.js";
+import { skeleton } from "../search/normalize.js";
 
 const MULTI_MOVEMENT =
   /\b(symphon(?:y|ie)|sinfonia|sonata|sonatina|concerto|suite|partita|quartet|quintet|sextet|septet|octet|nonet|trio|serenade|divertimento|cassation|mass|missa|requiem|stabat mater|magnificat|te deum|vespers|cantata|oratorio|passion|variations?|ballet)\b/i;
@@ -954,9 +955,74 @@ function canonicalComposers(catalogue, index, names, ids = {}) {
     const matches = index.people.get(words(name)) || [];
     const named = matches.length === 1 ? matches[0] : null;
     const held = named && artistIdOf(catalogue, named);
-    const person = known || (named && (!mbid || !held || held === mbid) ? named : null);
+    const spelled = !known && !matches.length ? composerSpelledAs(catalogue, name) : null;
+    const person = known || (named && (!mbid || !held || held === mbid) ? named : null) || (spelled && (!mbid || !artistIdOf(catalogue, spelled) || artistIdOf(catalogue, spelled) === mbid) ? spelled : null);
     return person ? resolvedName(catalogue, person, "name") || name : name;
   });
+}
+
+// Two spellings of one composer's name: the same surname as transliterations
+// write it (Rachmaninov and Rachmaninoff, Tchaikovsky and Tschaikowsky), no
+// generation that differs ("Johann Strauss II"), and given names that agree
+// letter by letter where both have one (Pyotr and Peter Ilyich agree; Johann
+// Sebastian and Johann Christian don't). A bare surname ("Chopin") agrees
+// with any; callers take it only where it fits one composer.
+const GENERATION = /^(?:i{1,3}|iv|jr|sr|junior|senior)$/;
+function nameParts(name) {
+  const parts = words(name).split(" ").filter(Boolean);
+  const generation = parts.length > 1 && GENERATION.test(parts.at(-1)) ? parts.pop() : "";
+  const surname = parts.pop() || "";
+  return { surname: skeleton(surname) || surname, generation, given: parts };
+}
+// Transliterations too far apart to spell alike.
+const GIVEN_ALIASES = [["peter", "pyotr", "piotr", "petr"]];
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+// Two given names that may be one name: a close spelling (Ilyich, Ilich;
+// Frédéric, Fryderyk) or a known transliteration. An initial is never
+// enough: J.S. could be any Bach.
+function givenAgree(u, v) {
+  if (u === v) return true;
+  if (u.length === 1 || v.length === 1) return false;
+  if (GIVEN_ALIASES.some((names) => names.includes(u) && names.includes(v))) return true;
+  const a = skeleton(u) || u,
+    b = skeleton(v) || v;
+  return a[0] === b[0] && distance(a, b) <= Math.min(2, Math.floor(Math.min(a.length, b.length) / 3));
+}
+export function spellingsAgree(a, b) {
+  const x = nameParts(a),
+    y = nameParts(b);
+  if (!x.surname || x.surname !== y.surname || x.generation !== y.generation) return false;
+  if (!x.given.length || !y.given.length) return true;
+  // One given name against several is set against the first (Pyotr, Peter
+  // Ilich); otherwise every given name both spell must agree, so Johann
+  // Christoph Friedrich is not Johann Christian.
+  const shorter = Math.min(x.given.length, y.given.length);
+  return x.given.slice(0, shorter).every((word, i) => givenAgree(word, y.given[i]));
+}
+const bareSurname = (name) => !nameParts(name).given.length;
+
+// The one composer another spelling of `name` names, or null.
+function composerSpelledAs(catalogue, name) {
+  const found = catalogue.db
+    .prepare(
+      `SELECT DISTINCT e.id FROM entity e JOIN credit k ON k.contributor_id=e.id AND k.role='composer' AND k.state='active'
+       WHERE e.kind='person' AND e.deleted_at IS NULL`,
+    )
+    .all()
+    .map((row) => row.id)
+    .filter((id) => {
+      const other = resolvedName(catalogue, id, "name");
+      return typeof other === "string" && words(other) !== words(name) && spellingsAgree(other, name);
+    });
+  return found.length === 1 ? found[0] : null;
 }
 
 function composerEntity(catalogue, metadata, index, name, mbid = null) {
@@ -987,6 +1053,14 @@ function composerEntity(catalogue, metadata, index, name, mbid = null) {
   // each match used to add another); the caller asks an admin.
   if (existing.length === 1) return existing[0];
   if (existing.length > 1) return null;
+  // Another spelling of one composer the catalogue has: that composer, who
+  // keeps this spelling as an alias.
+  const spelled = composerSpelledAs(catalogue, name);
+  if (spelled) {
+    catalogue.alias(spelled, name);
+    index.people.set(key, [spelled]);
+    return spelled;
+  }
   const person = catalogue.createEntity("person", { roles: ["composer"] });
   metadata.derived(person, "name", name);
   index.people.set(key, [...existing, person]);
@@ -2510,6 +2584,63 @@ function mergeDuplicateComposers(catalogue, index, actor) {
     }
     index.people.set(name, [keep]);
   }
+  return merged + mergeComposerSpellings(catalogue, actor);
+}
+
+// Composers the catalogue holds under two spellings ("Sergei Rachmaninov"
+// from tags, "Sergei Rachmaninoff" from MusicBrainz) become one: the one with
+// a MusicBrainz ID, else the one with more works, keeps the other spelling
+// as an alias. Only records matching made and nobody edited are folded in;
+// two MusicBrainz IDs are two people. A bare surname joins only where every
+// other spelling of it is one composer.
+function mergeComposerSpellings(catalogue, actor) {
+  const composers = catalogue.db
+    .prepare(
+      `SELECT e.id,count(DISTINCT k.target_id) AS works FROM entity e JOIN credit k ON k.contributor_id=e.id AND k.role='composer' AND k.state='active'
+       WHERE e.kind='person' AND e.deleted_at IS NULL GROUP BY e.id ORDER BY e.created_at,e.id`,
+    )
+    .all()
+    .map((row) => ({ id: row.id, works: row.works, name: resolvedName(catalogue, row.id, "name"), mbid: artistIdOf(catalogue, row.id) }))
+    .filter((person) => typeof person.name === "string" && words(person.name));
+  const bySurname = new Map();
+  for (const person of composers) {
+    const { surname, generation } = nameParts(person.name);
+    bySurname.set(`${surname}|${generation}`, [...(bySurname.get(`${surname}|${generation}`) || []), person]);
+  }
+  const auto = (person) =>
+    !hasManualEdits(catalogue, [person.id]) && !catalogue.db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND provider!='embedded-tags'").get(person.id);
+  let merged = 0;
+  for (const group of bySurname.values()) {
+    if (group.length < 2) continue;
+    const named = group.filter((person) => !bareSurname(person.name));
+    const bare = group.filter((person) => bareSurname(person.name));
+    // Spellings that all agree with one another.
+    const clusters = [];
+    for (const person of named) {
+      const cluster = clusters.find((members) => members.every((member) => spellingsAgree(member.name, person.name)));
+      if (cluster) cluster.push(person);
+      else clusters.push([person]);
+    }
+    // A spelling that fits more than one cluster (Johann Bach, beside Johann
+    // Sebastian and Johann Christian) could be either: it stays apart.
+    for (const cluster of clusters)
+      for (const person of [...cluster])
+        if (clusters.some((other) => other !== cluster && other.every((member) => spellingsAgree(member.name, person.name))))
+          cluster.splice(cluster.indexOf(person), 1);
+    if (clusters.length === 1) clusters[0].push(...bare);
+    else if (!clusters.length && bare.length > 1) clusters.push(bare);
+    for (const cluster of clusters) {
+      if (cluster.length < 2) continue;
+      const ids = new Set(cluster.map((person) => person.mbid).filter(Boolean));
+      if (ids.size > 1) continue;
+      const keep = [...cluster].sort((a, b) => Boolean(b.mbid) - Boolean(a.mbid) || b.works - a.works)[0];
+      for (const person of cluster) {
+        if (person === keep || !auto(person)) continue;
+        mergeContributor(catalogue, keep.id, person.id, actor);
+        merged++;
+      }
+    }
+  }
   return merged;
 }
 
@@ -2651,6 +2782,9 @@ function compatibleAutoWorks(catalogue, a, b) {
   return ![...composers(a)].some(([name, ids]) => distinctIdentities(ids, other.get(name) || new Set()));
 }
 
+const ARRANGEMENT = /\b(?:arr(?:\.|anged|angement)?|transcr(?:\.|ibed|iption)?|version for|versions? pour|fassung f[üu]r|reduction|orchestrated|orch\.)(?=\s|$|\b)/i;
+const arrangement = (catalogue, id) => ARRANGEMENT.test(String(resolvedName(catalogue, id, "title") || ""));
+
 // Repairs catalogues built by the per-album grouping rule: same-named composers
 // and same works that were created once per album. Only auto-created entities
 // without manual edits are merged; anything else is left for review.
@@ -2675,7 +2809,12 @@ export function mergeDuplicateAutoWorks(catalogue, { actor = null } = {}) {
       const auto = (id) =>
         hasAlbumWork(id) &&
         !hasManualEdits(catalogue, [id, ...workMovements(catalogue, id).map((m) => m.id)]);
-      const keep = ids.find((id) => !auto(id)) || ids[0];
+      // An edited work is kept; else the one with most movements, so a work
+      // known only from whole-work tracks folds into the one with movements
+      // (its tracks stay whole-work recordings) and not the reverse, which
+      // the movements could never follow.
+      const movementCount = (id) => workMovements(catalogue, id).length;
+      const keep = ids.find((id) => !auto(id)) || [...ids].sort((a, b) => movementCount(b) - movementCount(a))[0];
       const severalEdited = ids.filter((id) => !auto(id)).length > 1;
       for (const id of ids.filter((id) => id !== keep))
         // An admin said these are two works: never merged, never asked again.
@@ -2685,6 +2824,10 @@ export function mergeDuplicateAutoWorks(catalogue, { actor = null } = {}) {
         else if (!hasAlbumWork(keep) || !hasAlbumWork(id))
           catalogue.review("identity", id, { reason: "duplicate-work", keep, evidence: "work not created by automatic matching" });
         else if (severalEdited) continue;
+        // An arrangement ("version for 2 pianos", "transcr. Pletnev") shares
+        // the original's key but is not the original: an admin decides.
+        else if (arrangement(catalogue, keep) !== arrangement(catalogue, id))
+          catalogue.review("identity", id, { reason: "duplicate-work", keep, evidence: "one title names an arrangement" });
         // Same title and number, different verified MusicBrainz works or
         // composers: kept apart, for an admin to decide.
         else if (!compatibleAutoWorks(catalogue, keep, id)) catalogue.review("identity", id, { reason: "duplicate-work", keep, evidence: "different MusicBrainz identities" });

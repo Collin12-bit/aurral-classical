@@ -165,10 +165,24 @@ work and who plays it. Under that are its movements, each playable on its own;
 when it was released, how long it is and its label; **From the album**, with each
 album's cover; and **On this recording**: the composer and performers with their
 portraits and parts, each opening their artist page. A performer the catalogue has
-no MusicBrainz artist for is found by name among the Library's artists. It has the buttons to make
+no MusicBrainz artist for is found by name among the Library's artists. Who plays
+comes from the tags at first. Once nothing else waits, the background worker asks
+MusicBrainz once per recording for its conductor, orchestra, soloists and their
+instruments, and keeps the answer: a recording is never asked about again, and one
+whose performers an admin edited keeps the admin's. When MusicBrainz doesn't answer,
+the tags stay and it tries again an hour later. It has the buttons to make
 it your recording or (for admins) the household pick. **Play** at the top of a work plays your recording, else the
 household pick, else the first complete one. A list holds up to 50 recordings and
 1,000 tracks, and says how many it left out.
+
+One composer under two spellings (Rachmaninov and Rachmaninoff, Peter Ilich and
+Pyotr Tchaikovsky, Chopin and Frédéric Chopin) is one composer, and each of their
+works one work. Spellings agree when the surnames sound alike and every given name
+both spell is alike too, so Johann Christian and Johann Christoph Friedrich Bach stay
+two people, and an initial alone (J. S. Bach) is never taken for a name. A work known
+only from whole-work tracks joins the same work with movements. A title that names
+an arrangement ("version for 2 pianos", "transcr. Pletnev") is never folded into the
+original: an admin is asked.
 
 Older versions of Aurral ignore pages and keep everything the plugin does now:
 tagging, **By work**, the menu items and the download source.
