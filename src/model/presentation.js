@@ -539,7 +539,17 @@ function recordingsOf(c, metadata, workId, movements, byRealization) {
     );
     out.push(recordingEntry(c, metadata, workId, movements, id, entries, facts.get(id), releases, out.length));
   }
-  return out;
+  // The most complete first: every movement (or the whole work in one or
+  // more untitled tracks), then partial ones by how many movements they
+  // have. Ties keep the order above.
+  const have = (recording) =>
+    recording.complete || recording.items.every((item) => !item.movementIds.length)
+      ? Infinity
+      : movements.length - recording.missing.length;
+  return out
+    .map((recording, index) => ({ recording, index, have: have(recording) }))
+    .sort((a, b) => b.have - a.have || a.index - b.index)
+    .map(({ recording }) => recording);
 }
 
 function recordingEntry(c, metadata, workId, movements, id, entries, fact, releases, index) {

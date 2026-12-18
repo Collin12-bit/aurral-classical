@@ -13,7 +13,7 @@ import { fileCollectionsFromTags, releaseRangeWorks, recordTaggedLeaves, splitTi
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, classify } from "../src/model/reconcile.js";
-import { renderAlbumPresentation, renderWork } from "../src/model/presentation.js";
+import { renderAlbumPresentation, renderWork, workData } from "../src/model/presentation.js";
 import { catalogueNumber } from "../src/works.js";
 import path from "node:path";
 
@@ -725,6 +725,12 @@ test("matching: an incomplete auto-made work takes a fuller album's movements; o
   assert.deepEqual(movements(etudes).slice(3, 6), ["Etude-tableau in B minor, op. 39 no. 4", "Appassionato in E-flat minor, no. 5", "Etude-tableau in A minor, op. 39 no. 6"]);
   assert.deepEqual(blocks("lugansky").map(([work, rows]) => [work, rows.length]), [[etudes, 9]]);
   assert.deepEqual(blocks("fantasia").map(([work, rows]) => [work, rows]), [[etudes, ["Etude-tableau in A minor, op. 39 no. 6", "Etude-tableau in B minor, op. 39 no. 4", "Appassionato in E-flat minor, no. 5"]]]);
+  // The work's page lists the complete recording first, then the most
+  // complete partial one.
+  assert.deepEqual(
+    workData(c, etudes, { id: 1, role: "user" }).recordings.map((recording) => [recording.releases[0].albumId, recording.complete, recording.missing.length]),
+    [["lugansky", true, 0], ["fantasia", false, 6], ["ampico", false, 7]],
+  );
   // Children's Corner: six movements, Dr. and Doctor alike.
   const [[corner]] = blocks("excerpts");
   assert.deepEqual(blocks("decca").map(([work, rows]) => [work, rows.length]), [[corner, 6]]);
