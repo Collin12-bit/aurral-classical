@@ -151,7 +151,7 @@ the catalogue knows has a page. The **By work** tab's headings link to it.
   the rest. Each opens its own page; each plays only this work, in movement
   order.
 - **Related works**: the composer's other works you own, then works of the same
-  form by others, each as a round card with its composer's portrait and how many
+  form by others, each with its composer's portrait and how many
   recordings of it you have. A work the catalogue holds twice under one title
   (under two spellings of its composer, say) is listed once.
 

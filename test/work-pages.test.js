@@ -377,7 +377,7 @@ test("related works: the composer's other works you own, with how many recording
   assert.deepEqual(pageProblems(answer), []);
   const related = sectionOf(answer, "related");
   assert.equal(related.title, "Related works");
-  assert.deepEqual([related.type, related.shape], ["cards", "round"]);
+  assert.equal(related.type, "links");
   assert.equal(related.items.length, 1);
   const [entry] = related.items;
   assert.deepEqual(
@@ -435,7 +435,7 @@ test("related works leave out this work and any work standing twice under one ti
   assert.equal(sectionOf(back, "related"), undefined);
 });
 
-test("related works: round cards with the composer's portrait, as Aurral's artist pages have it", async (t) => {
+test("related works: rows with the composer's portrait, as Aurral's artist pages have it", async (t) => {
   const { page, base, folders } = await setup(t);
   const SEVENTH = "Symphony No. 7 in A major, Op. 92";
   const seventh = await tagAlbum(path.join(base.libraryFolder, "seventh"), {

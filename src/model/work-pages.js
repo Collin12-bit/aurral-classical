@@ -582,7 +582,8 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
     );
   }
 
-  // Round cards, each with its composer's portrait, as a grid of works.
+  // Rows like the recordings above: the composer's portrait, the work and
+  // its composer, and how many recordings of it you have by the chevron.
   const related = (data.related || []).flatMap((entry) => {
     const page = workPageKey(entry.id);
     const title = fit(entry.title, SIZE.itemTitle);
@@ -600,8 +601,7 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
   });
   if (related.length)
     sections.push({
-      type: "cards",
-      shape: "round",
+      type: "links",
       id: "related",
       title: "Related works",
       items: related,
