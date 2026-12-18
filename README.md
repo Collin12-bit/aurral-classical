@@ -138,29 +138,31 @@ again now and looks its unplaced classical tracks up on MusicBrainz.
 ## Work pages
 
 On an Aurral with plugin pages (newer than 3.4.x; lklynet/aurral#3011), each work
-the catalogue knows has a page. The **By work** tab's headings link to it. The page shows:
+the catalogue knows has a page. The **By work** tab's headings link to it.
 
-- the work and its composer, with its nickname, catalogue number and number of
-  movements, and a **Play** button for its recording;
-- **Recordings in your Library**: each recording of the work, named by who plays it,
-  with its year and label, "3 of 4 movements" when the Library has only part of it,
-  and its own **Play** and **Queue**. Each plays in movement order, and opens its
-  album when chosen;
-- its movements, and its description when the catalogue has one.
+- **The work**: its composer, title, catalogue number, date and number of
+  movements, and **Play** for your recording of it. Under that, the start of its
+  description, with **More** for the rest and what the catalogue knows of it.
+- **Your pick**, when there is one, with its cover: the recording you chose, or
+  the **Household pick** an admin chose for everyone.
+- **In your Library**: a few of your other recordings of it, named by who plays
+  them, with year and label, "3 of 4 movements" when you have only part of one,
+  and **See all** for the rest. Each plays only this work, in movement order.
+- **Related works**: the composer's other works you own, then works of the same
+  form by others, with how many recordings of each you have.
 
-**Play** at the top plays your recording of the work: the one you picked, else
-the admin's default, else the first complete one. A page holds up to 50 recordings
-and 1,000 tracks. A work with more, like a cantata series, shows as many as fit
-and says how many it left out.
+Choosing a recording opens its own page: its movements, each playable on its own,
+the albums it's on, and the buttons to make it your recording or (for admins) the
+household pick. **Play** at the top of a work plays your recording, else the
+household pick, else the first complete one. A list holds up to 50 recordings and
+1,000 tracks, and says how many it left out.
 
 Older versions of Aurral ignore pages and keep everything the plugin does now:
 tagging, **By work**, the menu items and the download source.
 
-**Favourites and picks** are written, but turned off for now. Each listener can
-favourite a work and make one recording "my recording", and an admin can set the
-default for everyone. These are buttons on the page, and Aurral 3.4.x refuses to
-load a plugin that declares page buttons at all. They'll be turned on once the
-plugin no longer supports 3.4.x.
+**Favourites and picks** are written, but turned off for now. Aurral 3.4.x
+refuses to load a plugin that declares page buttons at all, so they'll be turned
+on once the plugin no longer supports 3.4.x.
 
 ## Undoing tags after uninstalling and reinstalling
 

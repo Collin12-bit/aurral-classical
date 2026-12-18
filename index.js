@@ -40756,14 +40756,22 @@ var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 var PAGE_KEY = /^[a-zA-Z0-9][a-zA-Z0-9/_.:-]{0,199}$/;
 var isUuid = (value) => UUID.test(String(value ?? ""));
 var hostHas = (input, feature) => Array.isArray(input?.hostFeatures) && input.hostFeatures.includes(feature);
-function workPageKey(workId) {
-  const key = `works/${workId}`;
-  return isUuid(workId) && PAGE_KEY.test(key) ? key : null;
+var valid = (key) => PAGE_KEY.test(key) ? key : null;
+var workPageKey = (workId) => isUuid(workId) ? valid(`works/${workId}`) : null;
+var recordingsPageKey = (workId) => isUuid(workId) ? valid(`works/${workId}/recordings`) : null;
+var recordingPageKey = (workId, recordingId) => isUuid(workId) && isUuid(recordingId) ? valid(`works/${workId}/recordings/${recordingId}`) : null;
+var aboutPageKey = (workId) => isUuid(workId) ? valid(`works/${workId}/about`) : null;
+function parsePageKey(page) {
+  const parts = typeof page === "string" ? page.trim().split("/") : [];
+  if (parts[0] !== "works" || !isUuid(parts[1])) return null;
+  const workId = parts[1];
+  if (parts.length === 2) return { view: "work", workId };
+  if (parts.length === 3 && parts[2] === "recordings") return { view: "recordings", workId };
+  if (parts.length === 3 && parts[2] === "about") return { view: "about", workId };
+  if (parts.length === 4 && parts[2] === "recordings" && isUuid(parts[3])) return { view: "recording", workId, recordingId: parts[3] };
+  return null;
 }
-function workIdOf(page) {
-  const match2 = /^works\/([^/]+)$/.exec(typeof page === "string" ? page.trim() : "");
-  return match2 && isUuid(match2[1]) ? match2[1] : null;
-}
+var workIdOf = (page) => parsePageKey(page)?.workId ?? null;
 
 // src/model/album-scan.js
 import { createHash as createHash5, randomUUID as randomUUID9 } from "node:crypto";
@@ -41938,7 +41946,7 @@ async function ingestRequests(ctx, catalogue) {
   } catch {
     return 0;
   }
-  let queued = 0;
+  let queued2 = 0;
   for (const name of names) {
     const file = path7.join(folder2, name);
     if (name.endsWith(".tmp")) {
@@ -41953,7 +41961,7 @@ async function ingestRequests(ctx, catalogue) {
     try {
       const request = JSON.parse(await fs5.readFile(claim, "utf8"));
       if (request?.albumId && Array.isArray(request.files)) {
-        if (enqueueAlbumScan(catalogue, request)) queued++;
+        if (enqueueAlbumScan(catalogue, request)) queued2++;
         if (typeof request.match === "string" && request.match)
           new ModelJobs(catalogue).enqueue(IDENTIFY, request.match, { albumId: String(request.albumId), priority: request.priority || 0 }, { maxAttempts: 5 });
       }
@@ -41962,7 +41970,7 @@ async function ingestRequests(ctx, catalogue) {
     }
     await fs5.rm(claim, { force: true });
   }
-  return queued;
+  return queued2;
 }
 function enqueueAlbumScan(catalogue, { albumId, files, priority = PRIORITY.crawl, force = false, remove = false }) {
   const album = String(albumId);
@@ -44851,113 +44859,267 @@ function trackIdsOf(recording, positions) {
 function readWork(c, workId, user) {
   if (!c.db.prepare("SELECT 1 FROM entity WHERE id=? AND kind='work' AND deleted_at IS NULL").get(workId)) return null;
   const data = workData(c, workId, user);
-  const catalogue = new DisplayValues(c).resolve(workId, "catalogue").value;
-  return { ...data, catalogue: [].concat(catalogue ?? []).filter((value) => typeof value === "string" && value.trim()) };
+  const metadata = new DisplayValues(c);
+  const field = (id, name) => metadata.resolve(id, name).value;
+  const list3 = (value) => [].concat(value ?? []).filter((entry) => typeof entry === "string" && entry.trim());
+  const one = (value) => list3(value)[0] || "";
+  const release = c.db.prepare(
+    `SELECT json_extract(evidence,'$.hints.releaseGroupMbid') AS rg,json_extract(evidence,'$.hints.releaseMbid') AS release
+     FROM track_link WHERE core_id=? AND state='active' LIMIT 1`
+  );
+  const recordings = data.recordings.map((recording) => {
+    const row = recording.items[0] ? release.get(String(recording.items[0].trackId)) : null;
+    return { ...recording, artworkUrl: coverArt(row?.rg, row?.release) };
+  });
+  return {
+    ...data,
+    recordings,
+    catalogue: list3(field(workId, "catalogue")),
+    date: one(field(workId, "date")),
+    key: one(field(workId, "key")),
+    form: one(field(workId, "form")),
+    period: one(field(workId, "period")),
+    related: relatedWorks(c, metadata, workId, data.work.credits)
+  };
 }
-function buildWorkPage(data, user, { actions = /* @__PURE__ */ new Set() } = {}) {
+var MBID3 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+var coverArt = (releaseGroup, release) => MBID3.test(releaseGroup || "") ? `https://coverartarchive.org/release-group/${releaseGroup.toLowerCase()}/front-250` : MBID3.test(release || "") ? `https://coverartarchive.org/release/${release.toLowerCase()}/front-250` : void 0;
+var RELATED = 4;
+function relatedWorks(c, metadata, workId, credits2) {
+  const owned = `SELECT r.work_id AS id,count(DISTINCT r.performance_work_id) AS n FROM realization r
+    JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL WHERE r.work_id!=? AND r.work_id IN`;
+  const composers = credits2.filter((credit) => credit.role === "composer").map((credit) => credit.id);
+  const byComposer = composers.length ? c.db.prepare(`${owned} (SELECT target_id FROM credit WHERE role='composer' AND state='active' AND contributor_id IN (${composers.map(() => "?").join(",")})) GROUP BY r.work_id ORDER BY n DESC,r.work_id LIMIT ${RELATED}`).all(workId, ...composers) : [];
+  const form = c.db.prepare("SELECT a.value FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id WHERE f.target_id=? AND f.field='form'").get(workId)?.value;
+  const byForm = form ? c.db.prepare(
+    `${owned} (SELECT f.target_id FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id WHERE f.field='form' AND a.value=?)
+           ${composers.length ? `AND r.work_id NOT IN (SELECT target_id FROM credit WHERE role='composer' AND state='active' AND contributor_id IN (${composers.map(() => "?").join(",")}))` : ""}
+           GROUP BY r.work_id ORDER BY n DESC,r.work_id LIMIT ${RELATED}`
+  ).all(workId, form, ...composers) : [];
+  const composerOf = c.db.prepare("SELECT contributor_id FROM credit WHERE target_id=? AND role='composer' AND state='active' ORDER BY position,id LIMIT 1");
+  const text6 = (id, name) => {
+    const value = metadata.resolve(id, name).value;
+    return typeof value === "string" ? value : Array.isArray(value) && typeof value[0] === "string" ? value[0] : "";
+  };
+  return [...byComposer, ...byForm].map((row) => {
+    const composer = composerOf.get(row.id)?.contributor_id;
+    return { id: row.id, title: text6(row.id, "title"), nickname: text6(row.id, "nickname"), catalogue: text6(row.id, "catalogue"), composer: composer ? text6(composer, "name") : "", recordings: row.n };
+  });
+}
+function context(data, user, actions) {
   const { work, recordings } = data;
-  const admin = user?.role === "admin";
   const positions = new Map(work.movements.map((movement, index) => [movement.id, index]));
   const composers = [...new Set(work.credits.filter((credit) => credit.role === "composer").map((credit) => credit.name))];
-  const catalogue = data.catalogue.find((number) => !` ${words5(work.title)} `.includes(` ${words5(number)} `));
-  const movements = work.movements.length;
   const picked = recordings.find((recording) => recording.id === data.pickedRealizationId) || null;
   const lead = picked || recordings.find((recording) => recording.complete && recording.items.length) || null;
   const mine = data.pickScope === "user" ? data.pickedRealizationId : null;
   const action = (id, label, payload) => actions.has(id) ? [compact({ id, label: fit(label, SIZE.actionLabel), payload })] : [];
-  const recordingActions = (recording) => [
+  const pickActions = (recording) => [
     ...mine === recording.id ? action("work-unpick", "Clear my recording") : action("work-pick", "Make this my recording", { recording: recording.id }),
-    ...admin ? data.adminPickId === recording.id ? action("work-undefault", "Clear the default") : action("work-default", "Set as default", { recording: recording.id }) : []
+    ...user?.role === "admin" ? data.adminPickId === recording.id ? action("work-undefault", "Clear the default") : action("work-default", "Set as default", { recording: recording.id }) : []
   ].slice(0, LIMITS.rowActions);
-  const item = (recording, trackIds) => {
+  const movements = work.movements.length;
+  const partial = (recording) => {
     const present = movements - recording.missing.length;
-    const marks = [
-      !recording.complete && movements > 1 && present > 0 ? `${present} of ${plural(movements, "movement")}` : null,
-      mine === recording.id ? "Your recording" : data.adminPickId === recording.id ? "Default" : null
-    ].filter(Boolean);
-    const album = Number(recording.albumId);
-    const rowActions = recordingActions(recording);
-    return compact({
-      id: recording.id,
-      title: fit(recording.performer, SIZE.itemTitle) || fit(recording.label, SIZE.itemTitle) || "Unknown performers",
-      detail: fit([recording.year, recording.recordLabel].filter(Boolean).join(" \xB7 "), SIZE.itemDetail) || fit(recording.releases[0]?.album, SIZE.itemDetail),
-      meta: fit(marks.join(" \xB7 "), SIZE.itemMeta),
-      trackIds: trackIds.length ? trackIds : void 0,
-      destination: Number.isSafeInteger(album) && album > 0 ? { type: "album", albumId: album } : void 0,
-      actions: rowActions.length ? rowActions : void 0
-    });
+    return !recording.complete && movements > 1 && present > 0 ? `${present} of ${plural(movements, "movement")}` : void 0;
   };
-  const header = compact({
-    title: fit(work.title, SIZE.headerTitle) || "Untitled work",
-    label: fit(composers.join(", "), SIZE.headerLabel),
-    detail: fit([work.nickname && `\u201C${work.nickname}\u201D`, catalogue, movements > 1 ? plural(movements, "movement") : null].filter(Boolean).join(" \xB7 "), SIZE.headerDetail),
+  const year = (recording) => fit([recording.year, recording.recordLabel].filter(Boolean).join(" \xB7 "), SIZE.itemDetail) || fit(recording.releases[0]?.album, SIZE.itemDetail);
+  const performers = (recording) => fit(recording.performer, SIZE.itemTitle) || fit(recording.label, SIZE.itemTitle) || "Unknown performers";
+  return { work, recordings, positions, composers, picked, lead, mine, action, pickActions, partial, year, performers, movements };
+}
+var headerOf = (ctx, extra = {}) => compact({
+  title: fit(ctx.work.title, SIZE.headerTitle) || "Untitled work",
+  label: fit(ctx.composers.join(", "), SIZE.headerLabel),
+  ...extra
+});
+function fitBytes(page, sectionId) {
+  const list3 = page.sections.find((section) => section.id === sectionId);
+  while (list3?.items?.length && Buffer.byteLength(JSON.stringify(page)) > BYTES) list3.items.pop();
+  return page;
+}
+var EXCERPT = 280;
+function excerpt(text6) {
+  const first = String(text6 || "").trim().split(/\n\s*\n/)[0].replace(/\s+/g, " ");
+  if (first.length <= EXCERPT) return { text: first, cut: first.length < String(text6).trim().length };
+  const sentence = first.slice(0, EXCERPT).match(/^.*[.!?](?=\s)/)?.[0];
+  return { text: sentence && sentence.length > 80 ? sentence : clip(first, EXCERPT), cut: true };
+}
+var SHORT_LIST = 6;
+function buildWorkPage(data, user, { actions = /* @__PURE__ */ new Set() } = {}) {
+  const ctx = context(data, user, actions);
+  const { work, recordings, picked, lead, positions } = ctx;
+  const catalogue = data.catalogue?.find((number) => !` ${words5(work.title)} `.includes(` ${words5(number)} `));
+  const header = headerOf(ctx, {
+    detail: fit([work.nickname && `\u201C${work.nickname}\u201D`, catalogue, fit(data.date, 40), ctx.movements > 1 ? plural(ctx.movements, "movement") : null].filter(Boolean).join(" \xB7 "), SIZE.headerDetail),
     trackIds: lead ? trackIdsOf(lead, positions).slice(0, LIMITS.itemTrackIds) : void 0,
-    actions: data.favourite ? action("work-unfavourite", "Remove from favourites") : action("work-favourite", "Add to favourites")
+    actions: data.favourite ? ctx.action("work-unfavourite", "Remove from favourites") : ctx.action("work-favourite", "Add to favourites")
   });
   if (!header.trackIds?.length) delete header.trackIds;
-  if (!header.actions.length) delete header.actions;
-  const used = new Set(header.trackIds || []);
-  const fits = (ids) => [...ids].filter((id) => !used.has(id)).length + used.size <= LIMITS.pageTrackIds;
+  if (!header.actions?.length) delete header.actions;
   const sections = [];
-  if (picked) {
-    const ids = trackIdsOf(picked, positions).slice(0, LIMITS.itemTrackIds);
-    if (fits(ids)) {
-      ids.forEach((id) => used.add(id));
-      sections.push({ type: "featured", id: "featured", title: data.pickScope === "user" ? "Your recording" : "Default recording", items: [item(picked, ids)] });
-    }
+  if (work.description?.trim()) {
+    const { text: text6, cut: cut2 } = excerpt(work.description);
+    const more = cut2 && aboutPageKey(work.id);
+    sections.push(compact({ type: "text", id: "about", body: fit(text6, SIZE.body), more: more ? { label: "More", destination: { type: "page", page: more } } : void 0 }));
   }
-  const ordered = picked ? [picked, ...recordings.filter((recording) => recording !== picked)] : recordings;
-  const rows = [];
-  for (const recording of ordered) {
-    if (rows.length >= LIMITS.items) break;
-    const ids = trackIdsOf(recording, positions);
-    if (ids.length > LIMITS.itemTrackIds || !fits(ids)) continue;
+  const used = new Set(header.trackIds || []);
+  const playable = (ids) => {
+    if (!ids.length || ids.length > LIMITS.itemTrackIds) return void 0;
+    if (ids.filter((id) => !used.has(id)).length + used.size > LIMITS.pageTrackIds) return void 0;
     ids.forEach((id) => used.add(id));
-    rows.push(item(recording, ids));
+    return ids;
+  };
+  const item = (recording, extra = {}) => {
+    const page = recordingPageKey(work.id, recording.id);
+    return compact({
+      id: recording.id,
+      title: ctx.performers(recording),
+      detail: ctx.year(recording),
+      meta: ctx.partial(recording),
+      artworkUrl: recording.artworkUrl,
+      trackIds: playable(trackIdsOf(recording, positions)),
+      destination: page ? { type: "page", page } : void 0,
+      ...extra
+    });
+  };
+  if (picked) {
+    sections.push({
+      type: "featured",
+      id: "pick",
+      items: [item(picked, { label: data.pickScope === "user" ? "Your recording" : "Household pick" })]
+    });
   }
-  if (recordings.length) {
-    const left = recordings.length - rows.length;
+  const others = recordings.filter((recording) => recording !== picked);
+  if (others.length) {
+    const shown = others.slice(0, SHORT_LIST);
+    const all = recordingsPageKey(work.id);
     sections.push(compact({
       type: "recordings",
       id: "recordings",
-      title: "Recordings in your Library",
-      detail: left > 0 ? fit(`Showing ${rows.length} of ${recordings.length} recordings; ${left} more didn't fit on one page.`, SIZE.sectionDetail) : void 0,
-      items: rows
+      title: "In your Library",
+      items: shown.map((recording) => item(recording)),
+      more: others.length > shown.length && all ? { label: `See all ${recordings.length}`, destination: { type: "page", page: all } } : void 0
     }));
   }
-  if (movements > 1) {
-    const shown = work.movements.slice(0, LIMITS.items);
-    sections.push(compact({
-      type: "links",
-      id: "movements",
-      title: "Movements",
-      detail: movements > shown.length ? `The first ${shown.length} of ${movements} movements` : void 0,
-      items: shown.map((movement, index) => ({ id: fit(String(movement.id), 120) || `movement-${index + 1}`, title: fit(movement.title, SIZE.itemTitle) || `Movement ${index + 1}` }))
+  const related = (data.related || []).flatMap((entry) => {
+    const page = workPageKey(entry.id);
+    const title = fit(entry.title, SIZE.itemTitle);
+    if (!page || !title) return [];
+    const catalogueNumber2 = entry.catalogue && !` ${words5(entry.title)} `.includes(` ${words5(entry.catalogue)} `) ? entry.catalogue : "";
+    return [compact({
+      id: entry.id,
+      label: fit(entry.composer, SIZE.itemLabel),
+      title,
+      detail: fit([catalogueNumber2, entry.nickname && `\u201C${entry.nickname}\u201D`].filter(Boolean).join(" \xB7 "), SIZE.itemDetail),
+      meta: plural(entry.recordings, "recording"),
+      destination: { type: "page", page }
+    })];
+  });
+  if (related.length) sections.push({ type: "links", id: "related", title: "Related works", items: related });
+  return { header, sections: sections.slice(0, LIMITS.sections) };
+}
+function buildRecordingsPage(data, user, { actions = /* @__PURE__ */ new Set() } = {}) {
+  const ctx = context(data, user, actions);
+  const { work, recordings, picked, positions } = ctx;
+  const used = /* @__PURE__ */ new Set();
+  const rows = [];
+  for (const recording of picked ? [picked, ...recordings.filter((entry) => entry !== picked)] : recordings) {
+    if (rows.length >= LIMITS.items) break;
+    const ids = trackIdsOf(recording, positions);
+    if (ids.length > LIMITS.itemTrackIds || [...ids].filter((id) => !used.has(id)).length + used.size > LIMITS.pageTrackIds) continue;
+    ids.forEach((id) => used.add(id));
+    const page2 = recordingPageKey(work.id, recording.id);
+    const marks = [ctx.partial(recording), ctx.mine === recording.id ? "Your recording" : data.adminPickId === recording.id ? "Household pick" : null].filter(Boolean);
+    const buttons = ctx.pickActions(recording);
+    rows.push(compact({
+      id: recording.id,
+      title: ctx.performers(recording),
+      detail: ctx.year(recording),
+      meta: fit(marks.join(" \xB7 "), SIZE.itemMeta),
+      trackIds: ids.length ? ids : void 0,
+      destination: page2 ? { type: "page", page: page2 } : void 0,
+      actions: buttons.length ? buttons : void 0
     }));
   }
-  const body = fit(work.description, SIZE.body);
-  if (body) sections.push({ type: "text", id: "about", title: "About", body });
-  const page = { header, sections: sections.slice(0, LIMITS.sections) };
-  const list3 = page.sections.find((section) => section.id === "recordings");
-  while (list3?.items.length && Buffer.byteLength(JSON.stringify(page)) > BYTES) {
-    list3.items.pop();
-    list3.detail = fit(`Showing ${list3.items.length} of ${recordings.length} recordings; the rest didn't fit on one page.`, SIZE.sectionDetail);
-  }
+  const back = workPageKey(work.id);
+  const page = {
+    header: headerOf(ctx, {
+      detail: plural(recordings.length, "recording") + " in your Library",
+      destination: back ? { type: "page", page: back } : void 0
+    }),
+    sections: [compact({ type: "recordings", id: "recordings", title: "Recordings", items: rows })]
+  };
+  fitBytes(page, "recordings");
+  const left = recordings.length - page.sections[0].items.length;
+  if (left > 0) page.sections[0].detail = fit(`Showing ${page.sections[0].items.length} of ${recordings.length}; ${left} more didn't fit on one page.`, SIZE.sectionDetail);
   return page;
+}
+function buildRecordingPage(data, user, recordingId, { actions = /* @__PURE__ */ new Set() } = {}) {
+  const ctx = context(data, user, actions);
+  const { work, positions } = ctx;
+  const recording = ctx.recordings.find((entry) => entry.id === recordingId || entry.releases.some((release) => release.realizationId === recordingId));
+  if (!recording) return null;
+  const ids = trackIdsOf(recording, positions);
+  const marks = [ctx.mine === recording.id ? "Your recording" : data.adminPickId === recording.id ? "Household pick" : null, ctx.year(recording), ctx.partial(recording)].filter(Boolean);
+  const back = workPageKey(work.id);
+  const header = compact({
+    title: ctx.performers(recording),
+    label: fit([ctx.composers[0], work.title].filter(Boolean).join(": "), SIZE.headerLabel),
+    detail: fit(marks.join(" \xB7 "), SIZE.headerDetail),
+    artworkUrl: recording.artworkUrl,
+    destination: back ? { type: "page", page: back } : void 0,
+    trackIds: ids.length ? ids.slice(0, LIMITS.itemTrackIds) : void 0
+  });
+  const buttons = ctx.pickActions(recording);
+  if (buttons.length) header.actions = buttons;
+  const order2 = new Map(ids.map((id, index) => [id, index]));
+  const tracks = [...recording.items].filter((entry) => order2.has(Number(entry.trackId))).sort((a, b) => order2.get(Number(a.trackId)) - order2.get(Number(b.trackId))).filter((entry, index, all) => all.findIndex((other) => other.trackId === entry.trackId) === index).slice(0, LIMITS.items).map((entry, index) => compact({ id: String(entry.trackId), title: fit(entry.title, SIZE.itemTitle) || `Track ${index + 1}`, trackIds: [Number(entry.trackId)] }));
+  const albums = [...new Map(recording.releases.map((release) => [release.albumId, release])).values()].slice(0, LIMITS.items).flatMap((release) => {
+    const album = Number(release.albumId);
+    return Number.isSafeInteger(album) && album > 0 ? [{ id: `album-${album}`, title: fit(release.album, SIZE.itemTitle) || "Album", destination: { type: "album", albumId: album } }] : [];
+  });
+  const missing = recording.missing.length ? fit(`Missing ${recording.missing.map((movement) => movement.title).join(", ")}`, SIZE.sectionDetail) : void 0;
+  const sections = [
+    compact({ type: "recordings", id: "tracks", title: "Movements", detail: missing, items: tracks }),
+    ...albums.length ? [{ type: "links", id: "albums", title: albums.length === 1 ? "Album" : "Albums", items: albums }] : []
+  ];
+  return fitBytes({ header, sections }, "tracks");
+}
+function buildAboutPage(data, user) {
+  const ctx = context(data, user, /* @__PURE__ */ new Set());
+  const { work } = ctx;
+  const facts = [
+    ["Catalogue", data.catalogue?.join(", ")],
+    ["Composed", data.date],
+    ["Key", data.key],
+    ["Form", data.form],
+    ["Period", data.period],
+    ["Movements", ctx.movements > 1 ? String(ctx.movements) : ""]
+  ].flatMap(([label, value]) => fit(value, 500) ? [{ label, value: fit(value, 500) }] : []);
+  const back = workPageKey(work.id);
+  return {
+    header: headerOf(ctx, { destination: back ? { type: "page", page: back } : void 0 }),
+    sections: [compact({ type: "text", id: "about", body: fit(work.description, SIZE.body), items: facts.length ? facts : void 0 })].filter((section) => section.body || section.items)
+  };
 }
 function pageActions(input, declared) {
   return hostHas(input, "pages") && hostHas(input, "actionResults") ? new Set(declared) : /* @__PURE__ */ new Set();
 }
 var listener = (user) => ({ id: Number.isSafeInteger(user?.id) && user.id > 0 ? user.id : 0, role: user?.role === "admin" ? "admin" : "user" });
 async function workPage2(input, { declared = [] } = {}) {
-  const workId = workIdOf(input?.page);
-  if (!workId) return null;
+  const key = parsePageKey(input?.page);
+  if (!key) return null;
   const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
   if (!c) return null;
   const user = listener(input.user);
+  const actions = pageActions(input, declared);
   try {
-    const data = readTransaction(c.db, () => readWork(c, workId, user));
-    return data ? buildWorkPage(data, user, { actions: pageActions(input, declared) }) : null;
+    const data = readTransaction(c.db, () => readWork(c, key.workId, user));
+    if (!data) return null;
+    if (key.view === "recordings") return buildRecordingsPage(data, user, { actions });
+    if (key.view === "recording") return buildRecordingPage(data, user, key.recordingId, { actions });
+    if (key.view === "about") return data.work.description?.trim() || data.catalogue.length ? buildAboutPage(data, user) : null;
+    return buildWorkPage(data, user, { actions });
   } finally {
     c.close();
   }
@@ -44971,10 +45133,12 @@ async function pending(dataFolder) {
   const names = await fs10.readdir(requestsFolder2(dataFolder)).catch(() => []);
   return names.some((name) => name.startsWith(PREFIX2) && (name.endsWith(".json") || name.endsWith(".claim")));
 }
+var queued = 0;
 async function queueMutation(dataFolder, change) {
   const folder2 = requestsFolder2(dataFolder);
   await fs10.mkdir(folder2, { recursive: true });
-  const file = path12.join(folder2, `${PREFIX2}${String(Date.now()).padStart(15, "0")}-${randomUUID13()}.json`);
+  const at = Math.floor((performance.timeOrigin + performance.now()) * 1e3);
+  const file = path12.join(folder2, `${PREFIX2}${String(at).padStart(18, "0")}-${String(++queued).padStart(9, "0")}-${randomUUID13()}.json`);
   const staged = `${file}.${randomUUID13()}.tmp`;
   await fs10.writeFile(staged, JSON.stringify(change));
   await fs10.rename(staged, file);

@@ -18,7 +18,7 @@ rules a change must keep.
 | `src/slskd-ranking.js` | Search steps and folder scoring |
 | `src/slskd.js`, `src/mb.js`, `src/aurral.js` | Clients for slskd, MusicBrainz and Aurral's API |
 | `src/model/album-groups.js` | The **By work** tab: reads the catalogue (never writes it) and answers Aurral's `albumGroups` call |
-| `src/model/work-pages.js`, `src/model/page-keys.js` | Work pages (`page`, `works/<workId>`), their favourite and pick buttons, and the page keys album groups link to |
+| `src/model/work-pages.js`, `src/model/page-keys.js` | Work pages (`page`: a work, all its recordings, one recording, its About), their favourite and pick buttons, and the page keys |
 | `src/page-actions.js` | The work pages' buttons, which the released manifest doesn't declare yet: Aurral 3.4.x rejects page actions |
 | `src/model/album-scan.js` | Album scans: an album page's request, reading its files' tags, and reconciling, classifying and matching that one album |
 | `src/model/crawl.js` | The background crawl of Aurral's Library API (never MusicBrainz), queueing scans of albums that changed |
