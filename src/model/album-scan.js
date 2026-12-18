@@ -98,6 +98,8 @@ export async function requestScanOf(ctx, albumId, files, { priority = PRIORITY.o
   await fs.writeFile(staged, JSON.stringify(request));
   await fs.rename(staged, file);
 }
+// Requests named so are changes from work pages (work-pages.js), not scans.
+export const WORK_CHANGE = "work-";
 export const pendingRequests = async (ctx) =>
   (await fs.readdir(requestsFolder(ctx)).catch(() => [])).some((name) => name.endsWith(".json"));
 
@@ -121,6 +123,8 @@ export async function ingestRequests(ctx, catalogue) {
       continue;
     }
     if (!name.endsWith(".json") && !name.endsWith(".claim")) continue;
+    // A work page's favourite or pick, which work-pages.js applies.
+    if (name.startsWith(WORK_CHANGE)) continue;
     const claim = name.endsWith(".claim") ? file : `${file}.${randomUUID()}.claim`;
     if (claim !== file && !(await fs.rename(file, claim).then(() => true, () => false))) continue;
     try {

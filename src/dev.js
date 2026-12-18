@@ -13,6 +13,9 @@ import { withTagging } from "./tagger.js";
 import { Slskd } from "./slskd.js";
 import { slskdSettings } from "./settings.js";
 import { requestTags } from "./tag-requests.js";
+import { backupDatabase } from "./model/database.js";
+import { workPage } from "./model/work-pages.js";
+import { WORK_PAGE_ACTIONS } from "./page-actions.js";
 
 const samples = (ctx) => path.join(ctx.dataFolder, "samples");
 
@@ -23,7 +26,48 @@ function inside(root, file) {
 
 export default {
   ...plugin,
+  // The dev manifest declares the work pages' buttons (build.mjs --dev).
+  page: (input) => workPage(input, { declared: WORK_PAGE_ACTIONS.map((action) => action.id) }),
   dev: {
+    // Replaces this dev copy's catalogue with a snapshot of the released
+    // plugin's (SQLite's online backup; the source is opened read-only), to
+    // try pages on a real Library without crawling it again.
+    async copyCatalogue(input) {
+      if (input.confirm !== "replace") throw new Error('Pass { confirm: "replace" }');
+      if (path.basename(input.dataFolder) !== "classical-dev") throw new Error("Only the classical-dev copy's catalogue can be replaced");
+      const from = path.join(path.dirname(input.dataFolder), String(input.from || "aurral-classical"), "model", "classical.sqlite");
+      const { DatabaseSync } = await import("node:sqlite");
+      const source = new DatabaseSync(from, { readOnly: true });
+      const folder = path.join(input.dataFolder, "model");
+      await fs.mkdir(folder, { recursive: true });
+      const target = path.join(folder, "classical.sqlite");
+      for (const file of [target, `${target}-wal`, `${target}-shm`]) await fs.rm(file, { force: true });
+      try {
+        await backupDatabase(source, target);
+      } finally {
+        source.close();
+      }
+      return { from, to: target, bytes: (await fs.stat(target)).size };
+    },
+
+    // A few works from the catalogue with their recording counts (read
+    // only), to pick pages to open.
+    async works(input) {
+      const c = await openCatalogue(path.join(input.dataFolder, "model"));
+      try {
+        return c.db
+          .prepare(
+            `SELECT r.work_id AS id,json_extract(a.value,'$') AS title,count(DISTINCT r.id) AS realizations
+             FROM realization r JOIN field_resolution f ON f.target_id=r.work_id AND f.field='title' JOIN assertion a ON a.id=f.assertion_id
+             GROUP BY r.work_id ORDER BY realizations DESC LIMIT ?`,
+          )
+          .all(Number(input.limit) || 20)
+          .map((row) => ({ ...row }));
+      } finally {
+        c.close();
+      }
+    },
+
     // Copies Library files into dataFolder/samples. Reads the Library only.
     async copySamples(input) {
       const ctx = makeContext(input);

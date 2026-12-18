@@ -7,6 +7,7 @@ and downloads classical albums from Soulseek through your slskd.
 - **Tagging**: artist tags like `Ludwig van Beethoven — Berlin Philharmonic — Herbert von Karajan`, plus composer and work, from MusicBrainz.
 - **Tag as classical / Remove classical tags**: menu items to tag an album or artist, and to undo it.
 - **By work**: a tab on classical albums that heads each work with its composer and lists its movements.
+- **Work pages**: a page for each work, with every recording of it in your Library (on Aurral newer than 3.4.x).
 - **slskd download source**: finds the exact recording, never just the composer's name.
 
 ## Install
@@ -133,6 +134,33 @@ matched get their English names with the album's own lookup.
 
 Admins also get **Rescan classical works** in the album menu: it reads the album's files
 again now and looks its unplaced classical tracks up on MusicBrainz.
+
+## Work pages
+
+On an Aurral with plugin pages (newer than 3.4.x; lklynet/aurral#3011), each work
+the catalogue knows has a page. The **By work** tab's headings link to it. The page shows:
+
+- the work and its composer, with its nickname, catalogue number and number of
+  movements, and a **Play** button for its recording;
+- **Recordings in your Library**: each recording of the work, named by who plays it,
+  with its year and label, "3 of 4 movements" when the Library has only part of it,
+  and its own **Play** and **Queue**. Each plays in movement order, and opens its
+  album when chosen;
+- its movements, and its description when the catalogue has one.
+
+**Play** at the top plays your recording of the work: the one you picked, else
+the admin's default, else the first complete one. A page holds up to 50 recordings
+and 1,000 tracks. A work with more, like a cantata series, shows as many as fit
+and says how many it left out.
+
+Older versions of Aurral ignore pages and keep everything the plugin does now:
+tagging, **By work**, the menu items and the download source.
+
+**Favourites and picks** are written, but turned off for now. Each listener can
+favourite a work and make one recording "my recording", and an admin can set the
+default for everyone. These are buttons on the page, and Aurral 3.4.x refuses to
+load a plugin that declares page buttons at all. They'll be turned on once the
+plugin no longer supports 3.4.x.
 
 ## Undoing tags after uninstalling and reinstalling
 

@@ -11,6 +11,7 @@ import { Catalogue } from "./catalogue.js";
 import { SCHEMA_VERSION, readTransaction } from "./database.js";
 import { clip, renderAlbumPresentation } from "./presentation.js";
 import { useOwnCredit } from "./own-credit.js";
+import { hostHas, workPageKey } from "./page-keys.js";
 import { PRIORITY, albumFiles, albumSignature, modelFolder, requestAlbumScan } from "./album-scan.js";
 
 export const TAB = "By work";
@@ -160,7 +161,8 @@ const withoutNumber = (title) => title.split(" / ").map((part) => part.replace(L
 // The catalogue's view of an album, as upstream's album groups. Only tracks
 // Aurral listed for this album now are named, each once (a track that plays
 // parts of two works heads under the first); groups left empty are dropped.
-export function toAlbumGroups(presentation, album) {
+// With `pages`, each work's heading links to its page (`works/<workId>`).
+export function toAlbumGroups(presentation, album, { pages = false } = {}) {
   const tracks = new Map(
     (album?.tracks || [])
       .map((track) => [Number(track?.id), track])
@@ -225,10 +227,12 @@ export function toAlbumGroups(presentation, album) {
     // "4 of 6 movements" only when the catalogue's count agrees with the tags.
     const counted = modelled && !partly && (!fromTags || same(tagged, known));
     const detail = counted && missing && group.movementCount > missing ? line(`${group.movementCount - missing} of ${group.movementCount} movements`) : "";
+    const page = pages && group.workId ? workPageKey(group.workId) : null;
     groups.push({
       ...(label && { label }),
       title,
       ...(detail && { detail }),
+      ...(page && { page }),
       tracks: items.map((item, index) => {
         const id = Number(item.trackId);
         const own = line(tracks.get(id)?.title);
@@ -247,7 +251,7 @@ export function toAlbumGroups(presentation, album) {
   return groups.length ? { tab: line(TAB, TAB_LIMIT), groups } : null;
 }
 
-// albumGroups({ album, dataFolder, ... }). `startWorker` runs the model
+// albumGroups({ album, dataFolder, hostFeatures, ... }). `startWorker` runs the model
 // worker in the background once a scan was asked for.
 export async function albumGroups(input, { startWorker = () => {}, log = () => {} } = {}) {
   const album = input?.album;
@@ -278,5 +282,8 @@ export async function albumGroups(input, { startWorker = () => {}, log = () => {
     await requestAlbumScan(ctx, album, { priority: PRIORITY.opened });
     startWorker();
   }
-  return presentation ? toAlbumGroups(presentation, album) : null;
+  // Only a host that opens plugin pages from album groups gets the links;
+  // an older one would reject the answer.
+  const pages = hostHas(input, "albumGroupPages") && hostHas(input, "pages");
+  return presentation ? toAlbumGroups(presentation, album, { pages }) : null;
 }

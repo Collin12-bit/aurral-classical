@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Work pages**: on an Aurral with plugin pages (newer than 3.4.x, lklynet/aurral#3011), each work in the classical catalogue has a page, and the **By work** headings link to it. It shows the work with its composer, nickname, catalogue number and movement count, and **Play** plays your recording of it. Below are every recording of it in your Library, each playing in movement order, named by who plays it with its year and label, and marked "3 of 4 movements" when the Library has only part of it. Then come its movements and its description. A page holds up to 50 recordings and 1,000 tracks, and says how many it left out. Older versions of Aurral ignore pages, and tagging, **By work** and the download source work as before.
+- Favourites, "my recording" and the admin's default recording are ready on the page but turned off. Aurral 3.4.x refuses a plugin that declares page buttons, so they wait until the plugin drops 3.4.x. A change made while the catalogue is busy scanning is saved by the background worker a moment later, so a button never holds a scan up.
+
 ## 3.0.1 (2026-12-13)
 
 - **By work** numbers variations and named sections as their titles do: a theme, an introduction or a coda on a track of its own shows no number, and "Var. 1" or "Variation 1" is I, so a theme on its own track no longer counts as the first variation (Goldberg, Diabelli, Rachmaninoff's Paganini Rhapsody). A track holding a named section with numbered ones ("Introduction / I.", "Theme / II. … / VI.") shows the numbered ones.

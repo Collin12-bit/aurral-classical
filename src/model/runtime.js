@@ -9,6 +9,7 @@ import { ModelJobs } from "./jobs.js";
 import { autoMatchTaggedWorks, catalogueSubject, collectionTitle, isCollectionLike, joinCollection, namesCatalogueRange, splitTitle, titleHead, withoutComposer } from "./auto-match.js";
 import { topWork } from "../works.js";
 import { ClassicalResolver } from "../resolver.js";
+import { applyQueuedMutations } from "./work-pages.js";
 import { ALBUM_SCAN, PRIORITY, ingestRequests, modelFolder, pendingRequests, runAlbumScan, scanRoots } from "./album-scan.js";
 import { CRAWL, queueCrawlIfDue, runCrawl } from "./crawl.js";
 import { IDENTIFY, RULES } from "./identify-queue.js";
@@ -370,6 +371,7 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
     for (;;) {
       if (Date.now() >= deadline) return;
       await ingestRequests(ctx, catalogue);
+      await applyQueuedMutations(ctx, catalogue);
       if (crawl) await queueCrawlIfDue(ctx, catalogue);
       // The background run (the one that crawls) also looks up English
       // work names, once nothing else waits: once a run, so works MusicBrainz

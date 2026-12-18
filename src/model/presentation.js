@@ -453,9 +453,8 @@ export function renderWork(c, workId, user) {
   return fitWork(workPage(c, workId, user));
 }
 
-// Everything the work pages show, uncut: the v1 page clips it to core's
-// limits (`renderWork`), and the Classical Library's work and recording
-// pages lay it out in sections (pages-entities.js).
+// Everything a work's page shows, uncut: work-pages.js lays it out as an
+// Aurral plugin page and fits it to Aurral's limits there.
 export function workData(c, workId, user) {
   return workPage(c, workId, user);
 }
@@ -585,12 +584,14 @@ function recordingEntry(c, metadata, workId, movements, id, entries, fact, relea
   };
 }
 
-export function applyWorkMutation(c, input, user) {
+// One change from a work page's actions (work-pages.js): `favourite`
+// (`value`), `pick` and `admin-pick` (`realizationId`, or null to clear).
+export function applyWorkMutation(c, change, user) {
   return transaction(c.db, () => {
-    const workId = String(input.resourceId || "");
+    const workId = String(change?.workId || "");
     c.entity(workId, "work");
-    const command = input.mutation?.command;
-    const realizationId = input.mutation?.realizationId || null;
+    const command = change?.command;
+    const realizationId = change?.realizationId || null;
     if (realizationId) {
       const row = c.db
         .prepare("SELECT 1 FROM realization WHERE id=? AND work_id=?")
@@ -598,7 +599,7 @@ export function applyWorkMutation(c, input, user) {
       if (!row) throw new Error("Recording does not belong to this work");
     }
     if (command === "favourite") {
-      const favourite = input.mutation?.value === true ? 1 : 0;
+      const favourite = change.value === true ? 1 : 0;
       c.db
         .prepare(
           `INSERT INTO user_work_state(user_id,work_id,favourite,updated_at) VALUES (?,?,?,?)

@@ -11,6 +11,8 @@ import { applyRequest, requestTags } from "./tag-requests.js";
 import { describeStats, enqueue, libraryIndex, runQueue, runScheduled } from "./tagger.js";
 import { pruneCache } from "./store.js";
 import { albumGroups } from "./model/album-groups.js";
+import { workAction, workPage } from "./model/work-pages.js";
+import { PAGE_ACTIONS } from "./page-actions.js";
 import { PRIORITY, requestAlbumScan } from "./model/album-scan.js";
 import { canCrawl, requestModelSync } from "./model/crawl.js";
 import { IDENTIFY, RULES } from "./model/identify-queue.js";
@@ -177,6 +179,9 @@ function searchOptions(input) {
   return { manual: input.manual === true || typed !== "", typed: typed || null, upgrade: input.upgrade ?? null };
 }
 
+// A change the catalogue was too busy to take is left for the model worker.
+const workWriter = (input) => ({ startWorker: () => modelInBackground(makeContext(input)) });
+
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 function requireAdmin(input) {
   if (input.user?.role !== "admin") throw new Error("Only an admin can do this");
@@ -206,6 +211,9 @@ export default {
 
   // An album's By work tab, from the classical catalogue.
   albumGroups: (input) => albumGroups(input, { startWorker: () => modelInBackground(makeContext(input)), log }),
+
+  // A work's page (`works/<workId>`), on an Aurral with plugin pages.
+  page: (input) => workPage(input, { declared: PAGE_ACTIONS }),
 
   // Works to suggest while Set classical work… is typed in.
   suggest: {
@@ -264,6 +272,16 @@ export default {
 
     // A dialog of links to the album's release and works on MusicBrainz.
     "classical-work-links": (input) => albumWorkLinks(input),
+
+    // A work page's buttons: the listener's favourite and recording, and
+    // the admin's default. Shown only once the manifest declares them
+    // (src/page-actions.js).
+    "work-favourite": (input) => workAction(input, "favourite", true, workWriter(input)),
+    "work-unfavourite": (input) => workAction(input, "favourite", false, workWriter(input)),
+    "work-pick": (input) => workAction(input, "pick", true, workWriter(input)),
+    "work-unpick": (input) => workAction(input, "pick", false, workWriter(input)),
+    "work-default": (input) => workAction(input, "admin-pick", true, workWriter(input)),
+    "work-undefault": (input) => workAction(input, "admin-pick", false, workWriter(input)),
 
     async "tag-artist"(input) {
       const ctx = makeContext(input);
