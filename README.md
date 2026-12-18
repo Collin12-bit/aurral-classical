@@ -145,9 +145,11 @@ the catalogue knows has a page. The **By work** tab's headings link to it.
   description, with **More** for the rest and what the catalogue knows of it.
 - **Your pick**, when there is one, with its cover: the recording you chose, or
   the **Household pick** an admin chose for everyone.
-- **In your Library**: a few of your other recordings of it, named by who plays
-  them, with year and label, "3 of 4 movements" when you have only part of one,
-  and **See all** for the rest. Each plays only this work, in movement order.
+- **In your Library**: a few of your other recordings of it as a grid of covers,
+  each named by who leads it with the rest of its performers under that, then
+  its year and "3 of 4 movements" when you have only part of one. **See all**
+  lists the rest, with label and year. Each plays only this work, in movement
+  order.
 - **Related works**: the composer's other works you own, then works of the same
   form by others, with how many recordings of each you have. A work the
   catalogue holds twice under one title (under two spellings of its composer,

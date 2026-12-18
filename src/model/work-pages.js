@@ -461,6 +461,20 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
     });
   };
 
+  // A cover in the grid: who leads it as the title, the rest under it, and
+  // its year (and what's missing) last, as a short caption should be.
+  const card = (recording) => {
+    const [lead, ...rest] = ctx.performers(recording).split(", ");
+    return item(recording, {
+      title: fit(lead, SIZE.itemTitle) || "Unknown performers",
+      detail: fit(rest.join(", "), SIZE.itemDetail),
+      meta: fit(
+        [recording.year, ctx.partial(recording)].filter(Boolean).join(" · "),
+        SIZE.itemMeta,
+      ),
+    });
+  };
+
   if (picked) {
     sections.push({
       type: "featured",
@@ -480,10 +494,11 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
     const all = recordingsPageKey(work.id);
     sections.push(
       compact({
-        type: "recordings",
+        type: "cards",
+        shape: "square",
         id: "recordings",
         title: "In your Library",
-        items: shown.map((recording) => item(recording)),
+        items: shown.map((recording) => card(recording)),
         more:
           others.length > shown.length && all
             ? {
