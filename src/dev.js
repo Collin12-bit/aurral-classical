@@ -15,6 +15,7 @@ import { slskdSettings } from "./settings.js";
 import { requestTags } from "./tag-requests.js";
 import { backupDatabase, transaction } from "./model/database.js";
 import { autoMatchTaggedWorks, mergeDuplicateAutoWorks } from "./model/auto-match.js";
+import { retireVersion } from "./model/runtime.js";
 import { workPage, workPageKey } from "./model/work-pages.js";
 import { openForPage } from "./model/album-groups.js";
 import { WORK_PAGE_ACTIONS } from "./page-actions.js";
@@ -111,9 +112,13 @@ export default {
       try {
         const since = c.db.prepare("SELECT coalesce(max(rowid),0) AS n FROM audit_event").get().n;
         const reviews = c.db.prepare("SELECT coalesce(max(rowid),0) AS n FROM review_item").get().n;
+        const entities = c.db.prepare("SELECT coalesce(max(rowid),0) AS n FROM entity").get().n;
         transaction(c.db, () => {
           // `full`: the whole library pass (repairs, merges, matching), not
           // the merges alone.
+          // `retire`: [work, entry, original] triples, as the English-names
+          // job would retire them, before the merges.
+          for (const [work, entry, original, kind] of input.retire || []) retireVersion(c, work, entry, original, kind);
           // `albums`: those albums' passes, one by one, as a scan runs them.
           const result = input.albums
             ? input.albums.map((albumId) => {
@@ -132,6 +137,20 @@ export default {
             result,
             people: events.filter((e) => e.action === "person.merge").map((e) => `${name(e.target_id, "name")} → ${name(JSON.parse(e.data).into, "name")}`),
             works: events.filter((e) => e.action === "work.merge").map((e) => `${name(e.target_id, "title")} → ${name(JSON.parse(e.data).into, "title")} (${JSON.parse(e.data).into.slice(0, 8)})`),
+            // Works taken apart for their catalogue's owner, and works made.
+            owners: c.db
+              .prepare("SELECT target_id,data FROM audit_event WHERE rowid>? AND action='work.repair_catalogue_owner'")
+              .all(since)
+              .map((e) => `${JSON.parse(e.data).title} (${JSON.parse(e.data).composers.join(", ")} → ${JSON.parse(e.data).owner})`),
+            rejoined: c.db.prepare("SELECT count(*) AS n FROM audit_event WHERE rowid>? AND action='work.rejoin_owned_pieces'").get(since).n,
+            made: c.db
+              .prepare(
+                `SELECT e.id,(SELECT group_concat(k.contributor_id) FROM credit k WHERE k.target_id=e.id AND k.role='composer' AND k.state='active') AS people,
+                  (SELECT count(*) FROM realization_item i JOIN realization r ON r.id=i.realization_id WHERE r.work_id=e.id) AS tracks
+                 FROM entity e WHERE e.rowid>? AND e.kind='work' AND e.deleted_at IS NULL`,
+              )
+              .all(entities)
+              .map((w) => `${name(w.id, "title")} — ${(w.people || "").split(",").map((id) => name(id, "name")).join(", ")}: ${w.tracks} tracks`),
             untitled: untitled.map((e) => {
               const runs = JSON.parse(e.data).tracks;
               // Where each run's tracks are now: the work and how many tracks its recording has.

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { Metadata } from "./metadata.js";
 import { raiseReview } from "./contributors.js";
 import { transaction } from "./database.js";
-import { catalogueNumber, cataloguePiece, foldedCatalogue } from "../works.js";
+import { catalogueNumber, catalogueOwner, cataloguePiece, foldedCatalogue } from "../works.js";
 import { artistCredits, composersOf } from "./credits.js";
 import { conductorConflicts, deriveCredits } from "./contributors.js";
 import { linkReissues } from "./reissues.js";
@@ -239,6 +239,24 @@ function proposedWork({ work, grouping, title }, allowStructuredTitles) {
 
 // `explain`, when given, gets each track's proposed work and why it was
 // left out (the audit's dry run); matching itself never passes one.
+// The composer whose catalogue numbers this work, as the track credits
+// them, when the composer tag names someone else: Liszt for his Searle-
+// numbered transcriptions ("Sechs Melodien von Franz Schubert, S563"),
+// which MusicBrainz credits to the composer of each original with Liszt as
+// arranger. Only a name the track's own artist credits carry; null
+// otherwise, and when the tag already names the owner.
+const surnameOf = (name) => words(name).split(" ").at(-1) || "";
+function catalogueOwnerCredit(title, hints, composers) {
+  const owners = catalogueOwner(title);
+  if (!owners.length || composers.some((name) => owners.includes(surnameOf(name)))) return null;
+  const credited = [hints?.artist, hints?.albumArtist, ...(Array.isArray(hints?.artists) ? hints.artists : [])]
+    .filter((value) => typeof value === "string")
+    .flatMap((value) => value.split(/\s+[—–-]\s+|\s*[;\/&]\s*|,\s+/))
+    .map(clean)
+    .filter(Boolean);
+  return credited.find((name) => owners.includes(surnameOf(name))) || null;
+}
+
 function candidates(
   catalogue,
   albumId = null,
@@ -342,13 +360,15 @@ function candidates(
       hints.composer?.length || provider?.composers?.length
         ? null
         : artistCredits(hints, { knownComposers });
-    const rawComposers = [
+    let rawComposers = [
       ...new Set(
         (hints.composer?.length ? hints.composer : provider?.composers?.length ? provider.composers : credit?.composers || [])
           .map(clean)
           .filter(Boolean),
       ),
     ];
+    const owner = proposal && catalogueOwnerCredit(proposal.title, hints, rawComposers);
+    if (owner) rawComposers = [owner];
     const composers = canonicalComposers(catalogue, composerIndex, rawComposers, provider?.composerIds);
     const trackNumber = Number(hints.trackNumber);
     const discNumber = Number(hints.discNumber) || 1;
@@ -2719,6 +2739,25 @@ function mergeMapping(catalogue, keep, drop, addMissing) {
 // Fold a duplicate work into another. Matching passes require every
 // movement to line up; an admin's merge (`addMissing`) moves the movements
 // the kept work lacks onto it, at the end, and reports them in `added`.
+// A work MusicBrainz shows to be another entry for `keep`'s piece (its
+// translation, its catch-all for arrangements) folds into it, when matching
+// made both and no one edited either, and the movements line up. A
+// translation's movements the original lacks (an excerpt the Library's
+// highlights left out) are added to it, as an admin's merge adds them.
+// False otherwise: the duplicate review stays for an admin.
+export function mergeIntoOriginal(catalogue, keep, drop, actor, { addMissing = false } = {}) {
+  const auto = (id) => {
+    const ids = [id, ...workMovements(catalogue, id).map((m) => m.id)];
+    return (
+      Boolean(catalogue.db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(id)) &&
+      !editedInEditor(catalogue, ids) &&
+      !hasManualEdits(catalogue, ids)
+    );
+  };
+  if (keep === drop || !auto(keep) || !auto(drop)) return false;
+  return Boolean(mergeWork(catalogue, keep, drop, actor, { addMissing }));
+}
+
 export function mergeWork(catalogue, keep, drop, actor, { addMissing = false } = {}) {
   const mapping = mergeMapping(catalogue, keep, drop, addMissing);
   if (!mapping) return false;
@@ -2990,6 +3029,103 @@ function repairSiblingJoins(catalogue, albumId, actor) {
 // detached so this match adds them to it, and favourites and picks follow.
 // Only unedited auto works of one album, sharing a catalogue number and a
 // composer, with no conflicting verified identity, are combined.
+// Works matching made before catalogue owners counted: Liszt's Searle-
+// numbered transcriptions filed under each original's composer, often one
+// work per composer from one album. An unedited one whose every track
+// credits the owner is credited to the owner instead, in place: its
+// movements, recordings and identities stay. Pieces of one album's work
+// then share a composer, and the completion repair after this joins them.
+function repairCatalogueOwners(catalogue, albumId, actor, { rejoin = false } = {}) {
+  const db = catalogue.db;
+  const works = db
+    .prepare(
+      `SELECT DISTINCT r.work_id AS id FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
+       JOIN track_link t ON t.id=s.track_link_id JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL
+       ${albumId == null ? "" : "WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?"}`,
+    )
+    .all(...(albumId == null ? [] : [String(albumId)]))
+    .map((row) => row.id);
+  let repaired = 0;
+  let index = null;
+  const recredited = new Map();
+  for (const id of works) {
+    const title = String(resolvedName(catalogue, id, "title") || "");
+    if (!catalogueOwner(title).length) continue;
+    const composers = composerNames(catalogue, id);
+    const owners = db
+      .prepare(
+        `SELECT t.evidence FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
+         JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=?`,
+      )
+      .all(id)
+      .map((row) => catalogueOwnerCredit(title, JSON.parse(row.evidence).hints || {}, composers));
+    if (!owners.length || !owners.every(Boolean)) continue;
+    const ids = [id, ...workMovements(catalogue, id).map((m) => m.id)];
+    if (!db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(id)) continue;
+    if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    // The name most of its tracks credit.
+    const counts = new Map();
+    for (const name of owners) counts.set(name, (counts.get(name) || 0) + 1);
+    const owner = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+    index ??= catalogueIndex(catalogue);
+    transaction(db, () => {
+      const person = composerEntity(catalogue, new Metadata(catalogue), index, owner);
+      if (!person) return;
+      db.prepare("DELETE FROM credit WHERE target_id=? AND role='composer'").run(id);
+      catalogue.credit(id, person, "composer", { position: 1 });
+      catalogue.audit("work.repair_catalogue_owner", id, { title, composers, owner }, actor);
+      recredited.set(id, owner);
+      repaired++;
+    });
+  }
+  // Only a pass that reads structured titles can make the work again.
+  if (rejoin) rejoinOwnedPieces(catalogue, recredited, actor);
+  return repaired;
+}
+
+// One album's set that was filed as a work per composer (Liszt's
+// Ungarischer Romanzero: Csermák's numbers, Bihari's, the traditional
+// ones, interleaved on the disc) is, once each piece is the owner's, one
+// work. When every track's own title names that work, the pieces are taken
+// apart and this pass reads them again as one recording; a piece placed
+// only through MusicBrainz is left as it is.
+function rejoinOwnedPieces(catalogue, recredited, actor) {
+  const db = catalogue.db;
+  const tracksOf = db.prepare(
+    `SELECT t.evidence FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
+     JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=?`,
+  );
+  const families = new Map();
+  for (const [id, owner] of recredited) {
+    const tracks = tracksOf.all(id).map((row) => JSON.parse(row.evidence));
+    const albums = new Set(tracks.map((track) => String(track.albumId)));
+    if (albums.size !== 1) continue;
+    const key = JSON.stringify([[...albums][0], workKey(String(resolvedName(catalogue, id, "title") || ""), [owner])]);
+    families.set(key, [...(families.get(key) || []), { id, owner, tracks }]);
+  }
+  for (const family of families.values()) {
+    if (family.length < 2) continue;
+    const key = workKey(String(resolvedName(catalogue, family[0].id, "title") || ""), [family[0].owner]);
+    const readable = family.every(({ owner, tracks }) =>
+      tracks.every(({ hints = {} }) => {
+        const proposal = proposedWork({ ...hints, title: withoutComposer(hints.title, hints.composer) }, true);
+        return proposal && workKey(proposal.title, [owner]) === key;
+      }),
+    );
+    if (!readable) continue;
+    transaction(db, () => {
+      for (const { id } of family) {
+        const ids = [id, ...workMovements(catalogue, id).map((m) => m.id)];
+        const items = db.prepare("SELECT i.id FROM realization_item i JOIN realization r ON r.id=i.realization_id WHERE r.work_id=?").all(id);
+        for (const item of items) catalogue.detachItem(item.id, { dropRecording: true });
+        db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id IN (" + ids.map(() => "?").join(",") + ") AND state='active'").run(...ids);
+        db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id IN (" + ids.map(() => "?").join(",") + ")").run(Date.now(), Date.now(), ...ids);
+        catalogue.audit("work.rejoin_owned_pieces", id, { tracks: items.length }, actor);
+      }
+    });
+  }
+}
+
 // Albums read before untitled movements were understood: each track of a
 // symphony titled only with the symphony became a recording of its own.
 // Those recordings are taken apart so this pass reads the run again as one.
@@ -3415,6 +3551,9 @@ export function autoMatchTaggedWorks(
     providerMatches = new Map(),
   } = {},
 ) {
+  // Before the completion repair, which joins the pieces it leaves sharing
+  // a composer.
+  repairCatalogueOwners(catalogue, albumId, actor, { rejoin: allowStructuredTitles });
   repairCompletionSplits(catalogue, albumId, actor);
   // Only a pass that reads structured titles can make the run again.
   if (allowStructuredTitles) repairUntitledRuns(catalogue, albumId, actor);

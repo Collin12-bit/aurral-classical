@@ -6,8 +6,8 @@ import { validateDatabase } from "./database.js";
 import { openCatalogue } from "./catalogue.js";
 import { Metadata } from "./metadata.js";
 import { ModelJobs } from "./jobs.js";
-import { autoMatchTaggedWorks, catalogueSubject, collectionTitle, isCollectionLike, joinCollection, namesCatalogueRange, splitTitle, titleHead, withoutComposer } from "./auto-match.js";
-import { topWork } from "../works.js";
+import { autoMatchTaggedWorks, mergeDuplicateAutoWorks, mergeIntoOriginal, catalogueSubject, collectionTitle, isCollectionLike, joinCollection, namesCatalogueRange, splitTitle, titleHead, withoutComposer } from "./auto-match.js";
+import { originalVersion, topWork } from "../works.js";
 import { ClassicalResolver } from "../resolver.js";
 import { applyQueuedMutations } from "./work-pages.js";
 import { ALBUM_SCAN, PRIORITY, ingestRequests, modelFolder, pendingRequests, runAlbumScan, scanRoots } from "./album-scan.js";
@@ -165,7 +165,10 @@ const ENGLISH = "work_english";
 // v2 (1.0.45): an identified work with no English name takes its tracks'
 // own heading with the same catalogue number. v3 (1.0.47): a work its entry
 // files under a book of works joins it as a collection.
-const ENGLISH_VERSION = "v3";
+// v4: a work whose MusicBrainz identity is a translation or a catch-all for
+// arrangements takes its original's (or none), so the duplicate it was kept
+// apart from can join it.
+const ENGLISH_VERSION = "v4";
 const UNCHECKED_WORKS = `SELECT e.id FROM entity e JOIN metadata_target m ON m.entity_id=e.id JOIN field_resolution f ON f.target_id=m.id AND f.field='title'
   JOIN assertion a ON a.id=f.assertion_id AND a.source='derived'
   WHERE e.kind='work' AND e.deleted_at IS NULL AND coalesce(json_extract(e.data,'$.englishChecked'),'')!=?`;
@@ -200,6 +203,20 @@ async function englishEntryFor(ctx, catalogue, work) {
   }
   return { entry: null, verified: false };
 }
+// A work identified as a translation or a catch-all (`entry`) is the
+// original piece: that identity goes, and the original's comes in its place
+// unless another work already holds it (the duplicate merge then joins the
+// two).
+export function retireVersion(catalogue, work, entry, original, kind = null) {
+  const db = catalogue.db;
+  db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='musicbrainz' AND record_kind='work' AND record_id=? AND state='active'").run(work, entry);
+  const held = original && db.prepare("SELECT entity_id FROM external_identity WHERE provider='musicbrainz' AND record_kind='work' AND record_id=? AND state='active'").get(original)?.entity_id;
+  if (original && !held) catalogue.externalIdentity(work, "musicbrainz", "work", original, { evidence: { source: "original-version", from: entry } });
+  catalogue.audit("work.original_version", work, { from: entry, to: original || null }, "model-english");
+  // MusicBrainz names the very work this one duplicates: no need to go by
+  // title, which for an opera ("Aida") is never enough on its own.
+  if (held && held !== work) mergeIntoOriginal(catalogue, held, work, "model-english", { addMissing: kind === "translation" });
+}
 async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
   try {
     const works = catalogue.db
@@ -226,7 +243,12 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
         if (typeof title === "string") {
           const { entry, verified } = await englishEntryFor(ctx, catalogue, work);
           if (!entry && ctx.mb.lastResult === "failed") answered = false;
-          const english = (entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name) || (entry && headingFor(catalogue, work, null, title));
+          const version = verified && originalVersion(entry);
+          if (version) {
+            retireVersion(catalogue, work, entry.id, version.id, version.kind);
+            progress.retired = (progress.retired || 0) + 1;
+          }
+          const english = !version && ((entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name) || (entry && headingFor(catalogue, work, null, title)));
           const same = verified || (catalogueSubject(title) && [entry?.title, english].some((name) => catalogueSubject(name || "") === catalogueSubject(title)));
           if (english && same && english !== title) {
             metadata.derived(work, "title", english);
@@ -234,7 +256,7 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
           }
           // The book above it, as identification would have found it: a
           // range or collection of works, over a work with parts of its own.
-          const above = entry && (verified || same) && (entry.relations || []).find((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id);
+          const above = entry && !version && (verified || same) && (entry.relations || []).find((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id);
           const hasParts = (entry?.relations || []).some((rel) => rel.type === "parts" && rel.direction === "forward");
           if (above && hasParts && (isCollectionLike(above.work.title || "") || namesCatalogueRange(above.work.title || ""))) {
             const filed = catalogue.db.prepare("SELECT 1 FROM relation WHERE kind='collection_member' AND target_id=?").get(work);
@@ -255,6 +277,8 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
       progress.cursor++;
       jobs.checkpoint(job, progress, { leaseMs: 60_000 });
     }
+    // Works only another entry's identity kept apart join their originals.
+    if (progress.retired) mergeDuplicateAutoWorks(catalogue, { actor: "model-english" });
     jobs.checkpoint(job, progress, { done: true, leaseMs: 60_000 });
   } catch (error) {
     jobs.fail(job, error.message);
@@ -448,7 +472,7 @@ export async function identifyTrack(ctx, hints) {
     if (ctx.mb.lastResult === "failed") throw new Error(`MusicBrainz didn't answer for work ${workId}`);
     return null;
   }
-  const leaf = await arrangedWork(ctx.mb, found, inc);
+  let leaf = await arrangedWork(ctx.mb, found, inc);
   // A book of a set (Debussy's "Préludes, Livre I") is the work, not
   // the set above it: stop below a set-named parent once the work has
   // parts of its own.
@@ -460,7 +484,7 @@ export async function identifyTrack(ctx, hints) {
   // Classical subtitles "Prelude & Fugue No. 10 … · The Well-tempered
   // Clavier, Book 1".
   let book = null;
-  const parent =
+  let parent =
     leaf &&
     (await topWork(ctx.mb, leaf, 0, inc, {
       stop: (above, below) => {
@@ -469,6 +493,20 @@ export async function identifyTrack(ctx, hints) {
         return stops;
       },
     }));
+  // A translation or a catch-all for arrangements is the original piece
+  // under another entry: the original is the work. A translation
+  // MusicBrainz doesn't link to its original leaves the tags to decide.
+  const version = originalVersion(parent);
+  if (version) {
+    if (!version.id) return null;
+    const original = await ctx.mb.get("work", version.id, inc);
+    if (!original) {
+      if (ctx.mb.lastResult === "failed") throw new Error(`MusicBrainz didn't answer for work ${version.id}`);
+      return null;
+    }
+    if (leaf.id === parent.id) leaf = original;
+    parent = original;
+  }
   // A work with no parent is a whole piece only when the track's own
   // title reads as one, not as a movement of something MusicBrainz
   // hasn't linked up.

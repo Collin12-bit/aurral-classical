@@ -9,6 +9,7 @@ import { reconcile, classify } from "../src/model/reconcile.js";
 import {
   autoMatchTaggedWorks,
   mergeDuplicateAutoWorks,
+  resolvedName,
   workKey,
 } from "../src/model/auto-match.js";
 import { renderWork } from "../src/model/presentation.js";
@@ -384,4 +385,68 @@ test("a symphony an older version split into one recording per untitled movement
   autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
   assert.deepEqual(realizationsOf(c).map(({ items, placed }) => [items, placed]), [[4, 0]]);
   assert.equal(count(c, "work"), 1);
+});
+
+// Leslie Howard's Liszt as MusicBrainz tags it: each number credited to the
+// composer of its tune, Liszt only in the artist credit.
+const romanzero = (albumId, { liszt = true } = {}) =>
+  // Interleaved on the disc, as on Hyperion's.
+  [["Csermák Antal György", "F minor"], ["Janós Bihari", "A minor"], ["Csermák Antal György", "A minor"], ["[traditional]", "A major"], ["Janós Bihari", "D minor"], ["[traditional]", "G minor"]].map(([composer, key], i) => ({
+    ...album(albumId, 0, "unused", { titles: ["x"] })[0],
+    coreId: `${albumId}-${i}`,
+    fileId: `${albumId}-${i}`,
+    path: `/library/${albumId}/${i}.flac`,
+    fingerprint: `audio-sha256-v2:${albumId}-${i}`,
+    hints: {
+      title: `Ungarischer Romanzero, S241a: No ${String(i + 1).padStart(2, "0")}, ${key}`,
+      album: "The Complete Liszt Piano Music",
+      artist: liszt ? `${composer} — Franz Liszt — Leslie Howard` : `${composer} — Leslie Howard`,
+      composer: [composer],
+      work: "",
+      trackNumber: i + 1,
+      discNumber: 1,
+      genres: ["Classical"],
+    },
+  }));
+const composersOfWorks = (c) =>
+  c.db
+    .prepare(
+      `SELECT e.id,(SELECT group_concat(k.contributor_id) FROM credit k WHERE k.target_id=e.id AND k.role='composer' AND k.state='active') AS people
+       FROM entity e WHERE e.kind='work' AND e.deleted_at IS NULL AND EXISTS (SELECT 1 FROM realization r WHERE r.work_id=e.id)`,
+    )
+    .all()
+    .map((row) => (row.people || "").split(",").map((id) => resolvedName(c, id, "name")));
+
+test("a work numbered in Liszt's catalogue is Liszt's when the track credits him, whoever wrote the tune", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  scan(c, romanzero("A"));
+  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  assert.deepEqual(composersOfWorks(c), [["Franz Liszt"]]);
+  assert.deepEqual(c.db.prepare("SELECT (SELECT count(*) FROM realization_item i WHERE i.realization_id=r.id) AS n FROM realization r").all().map((r) => r.n), [6]);
+});
+
+test("Liszt transcriptions an older version filed under each tune's composer are made again as one work of his", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  // Before the artist credit named Liszt, as the works were first made.
+  scan(c, romanzero("A", { liszt: false }));
+  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  assert.ok(composersOfWorks(c).length > 1, "split by composer");
+  scan(c, romanzero("A"));
+  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  assert.deepEqual(composersOfWorks(c), [["Franz Liszt"]]);
+  assert.deepEqual(c.db.prepare("SELECT (SELECT count(*) FROM realization_item i WHERE i.realization_id=r.id) AS n FROM realization r").all().map((r) => r.n), [6], "one recording");
+});
+
+test("a catalogue number never changes the composer unless the track credits its owner: Scarlatti's K. numbers stay his", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  const tracks = album("A", 0, "unused", { titles: ["Sonata in D minor, K. 141", "Sonata in E major, K. 380"], composer: "Domenico Scarlatti" }).map((track) => ({
+    ...track,
+    hints: { ...track.hints, work: track.hints.title, artist: "Domenico Scarlatti — Yuja Wang" },
+  }));
+  scan(c, tracks);
+  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  assert.ok(composersOfWorks(c).every((names) => names.join() === "Domenico Scarlatti"), JSON.stringify(composersOfWorks(c)));
 });

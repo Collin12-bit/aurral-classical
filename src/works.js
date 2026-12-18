@@ -42,6 +42,19 @@ function catalogueMatch(title) {
   return null;
 }
 
+// Whose catalogue each prefix numbers, by surname: a piece with a Searle
+// number is Liszt's even when it transcribes Schubert. Opus and WoO numbers
+// belong to everyone, and K. is Scarlatti's (Kirkpatrick) as well as
+// Mozart's, so an owner is only ever taken when the track credits them.
+const OWNERS = {
+  TWV: ["telemann"], BWV: ["bach"], HWV: ["handel", "haendel"], RV: ["vivaldi"], K: ["mozart"], D: ["schubert"],
+  Hob: ["haydn"], S: ["liszt"], Sz: ["bartok"], BB: ["bartok"], TrV: ["strauss"], L: ["debussy"], FP: ["poulenc"], M: ["ravel"],
+};
+// The surnames whose catalogue numbers this title, or [].
+export function catalogueOwner(title) {
+  return OWNERS[catalogueMatch(title)?.prefix] || [];
+}
+
 // The catalogue number as search words: "op 67", "op 10 no 3", "BWV 1007".
 export function catalogueNumber(title) {
   const match = catalogueMatch(title);
@@ -102,6 +115,30 @@ export function creditString(credit) {
 }
 
 // The Work a movement belongs to, or the work itself.
+// A MusicBrainz work that is another entry for the same piece rather than a
+// piece of its own: a translation ("La traviata", english lyrics, filed as
+// a translated other version of the Italian) or a catch-all for
+// arrangements (Rachmaninoff's Second Symphony has one). { id } names the
+// original; { id: null } is a translation MusicBrainz doesn't link to its
+// original ("Aida", English lyrics). Null for a piece of its own, a
+// revision (Petrushka, 1946) or a named edition (Britten's Fairy Queen)
+// included.
+const TRANSLATION = /\b(?:lyrics|translation|translated)\b/i;
+export function originalVersion(work) {
+  if (!work) return null;
+  const relations = work.relations || [];
+  const translated = relations.filter(
+    (rel) => rel.type === "other version" && rel.direction === "backward" && rel.work?.id && (rel.attributes || []).includes("translated"),
+  );
+  if (translated.length === 1) return { id: translated[0].work.id, kind: "translation" };
+  const disambiguation = String(work.disambiguation || "");
+  if (/catch-all/i.test(disambiguation)) {
+    const originals = relations.filter((rel) => rel.type === "arrangement" && rel.direction === "backward" && rel.work?.id);
+    return originals.length === 1 ? { id: originals[0].work.id, kind: "catch-all" } : null;
+  }
+  return TRANSLATION.test(disambiguation) ? { id: null, kind: "translation" } : null;
+}
+
 export async function topWork(mb, work, depth = 0, inc = "artist-rels+work-rels", { stop = () => false } = {}) {
   if (!work || depth >= 3) return work;
   const parent = (work.relations || []).find((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id);

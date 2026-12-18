@@ -192,6 +192,22 @@ recording, listed as Part 1, Part 2 and so on, and no movement names are made up
 Albums read before this are put back together the next time they are scanned, unless
 someone picked one of the split recordings.
 
+A work numbered in one composer's catalogue is that composer's when the track credits
+them: Liszt's Searle-numbered transcriptions ("Sechs Melodien von Franz Schubert,
+S563", the Beethoven symphonies, S464) are Liszt's, though MusicBrainz credits each to
+the composer of the original with Liszt as arranger. The owner must appear in the
+track's own artist credits, so Scarlatti's K. numbers stay Scarlatti's. Works already
+filed under the original composers are credited to the owner at the album's next scan,
+and a set that was split by composer ("Ungarischer Romanzero, S241a") is made again as
+one.
+
+A MusicBrainz entry that is only another entry for a piece (a translation, such as
+La traviata with English lyrics, or a catch-all for arrangements) counts as the
+original. A work already identified that way joins the original once the background
+worker has looked at it; when the movements don't line up, an admin is asked. A
+revision (Petrushka, 1946) or a named edition (Britten's Fairy Queen) stays a work of
+its own.
+
 Older versions of Aurral ignore pages and keep everything the plugin does now:
 tagging, **By work**, the menu items and the download source.
 
