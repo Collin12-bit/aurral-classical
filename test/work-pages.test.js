@@ -258,13 +258,13 @@ test("a work's page: its pick, a few of your recordings each opening its own pag
     "Wiener Philharmoniker",
   ]);
   const vienna = rows.find((row) => row.title === "Wiener Philharmoniker");
-  assert.equal(vienna.meta, "3 of 4 movements");
+  assert.equal(vienna.meta, "3 tracks · 3 of 4 movements");
   assert.equal(
     vienna.trackIds,
     undefined,
     "no play button in place of its cover",
   );
-  assert.equal(vienna.detail, "3 tracks");
+  assert.equal(vienna.detail, undefined);
   assert.deepEqual(vienna.destination, {
     type: "page",
     page: `works/${work}/recordings/${vienna.id}`,
@@ -860,7 +860,7 @@ test("a big work stays within Aurral's limits and says what didn't fit", () => {
     destination: { type: "page", page: `works/${WORK}/recordings` },
   });
   assert.equal(short.items[0].trackIds, undefined, "rows open their page");
-  assert.match(short.items[0].detail, /20 tracks/);
+  assert.match(short.items[0].meta, /20 tracks/);
   // The full list: 1,000 track IDs a page, so 50 recordings of 20 tracks.
   const all = buildRecordingsPage(data, ADMIN, { actions: new Set(ALL) });
   assert.deepEqual(pageProblems(all), []);

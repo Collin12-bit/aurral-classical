@@ -471,18 +471,23 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
       (sum, entry) => sum + (Number(entry.durationMs) || 0),
       0,
     );
+    // As the row's meta, beside the chevron: on a phone Aurral puts the
+    // chevron on a line of its own under the title, so it goes there with
+    // these rather than alone.
     return compact({
       ...item(recording),
       trackIds: undefined,
-      detail: fit(
+      detail: undefined,
+      meta: fit(
         [
           recording.year,
           tracks && plural(tracks, "track"),
           ms >= 60_000 && `${Math.round(ms / 60_000)} min`,
+          ctx.partial(recording),
         ]
           .filter(Boolean)
           .join(" · "),
-        SIZE.itemDetail,
+        SIZE.itemMeta,
       ),
     });
   };
