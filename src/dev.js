@@ -14,7 +14,8 @@ import { Slskd } from "./slskd.js";
 import { slskdSettings } from "./settings.js";
 import { requestTags } from "./tag-requests.js";
 import { backupDatabase } from "./model/database.js";
-import { workPage } from "./model/work-pages.js";
+import { workPage, workPageKey } from "./model/work-pages.js";
+import { openForPage } from "./model/album-groups.js";
 import { WORK_PAGE_ACTIONS } from "./page-actions.js";
 
 const samples = (ctx) => path.join(ctx.dataFolder, "samples");
@@ -24,10 +25,42 @@ function inside(root, file) {
   return relative && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
+// The works with the most recordings, each linking to its page.
+async function devHome(input) {
+  const c = await openForPage(path.join(input.dataFolder, "model"));
+  if (!c) return { header: { title: "Classical (dev)", detail: "No catalogue yet" }, sections: [] };
+  try {
+    const value = (id, field) => {
+      const row = c.db.prepare("SELECT a.value FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id WHERE f.target_id=? AND f.field=?").get(id, field);
+      return row ? String(JSON.parse(row.value) ?? "") : "";
+    };
+    const works = c.db
+      .prepare(
+        `SELECT r.work_id AS id,count(DISTINCT r.id) AS n FROM realization r JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL
+         GROUP BY r.work_id ORDER BY n DESC,r.work_id LIMIT 50`,
+      )
+      .all();
+    const composer = c.db.prepare("SELECT contributor_id FROM credit WHERE target_id=? AND role='composer' AND state='active' ORDER BY position LIMIT 1");
+    const items = works.flatMap((work) => {
+      const page = workPageKey(work.id);
+      const title = value(work.id, "title").trim().slice(0, 200);
+      if (!page || !title) return [];
+      const by = composer.get(work.id)?.contributor_id;
+      const detail = [by && value(by, "name"), `${work.n} recording${work.n === 1 ? "" : "s"}`].filter(Boolean).join(" · ").slice(0, 300);
+      return [{ id: work.id, title, detail, destination: { type: "page", page } }];
+    });
+    return { header: { title: "Classical (dev)", detail: "Works with the most recordings in your Library" }, sections: [{ type: "links", id: "works", title: "Works", items }] };
+  } finally {
+    c.close();
+  }
+}
+
 export default {
   ...plugin,
-  // The dev manifest declares the work pages' buttons (build.mjs --dev).
-  page: (input) => workPage(input, { declared: WORK_PAGE_ACTIONS.map((action) => action.id) }),
+  // The dev manifest declares the work pages' buttons (build.mjs --dev), and
+  // a home page listing works, so work pages can be reached before anything
+  // else links to them.
+  page: (input) => (input.page === "home" ? devHome(input) : workPage(input, { declared: WORK_PAGE_ACTIONS.map((action) => action.id) })),
   dev: {
     // Replaces this dev copy's catalogue with a snapshot of the released
     // plugin's (SQLite's online backup; the source is opened read-only), to
