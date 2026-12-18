@@ -854,10 +854,19 @@ export function buildRecordingPage(
       (entry, index, all) =>
         all.findIndex((other) => other.trackId === entry.trackId) === index,
     );
+  // Tracks no movement is named for that all carry one title (a box set
+  // titling each movement with the symphony alone) are its parts, in order.
+  const unnamed = items.filter((entry) => !entry.movementIds?.length);
+  const sameTitle = (entry) =>
+    unnamed.filter((other) => fold(other.title || "") === fold(entry.title || "")).length > 1;
+  const partOf = (entry) =>
+    !entry.movementIds?.length && sameTitle(entry)
+      ? `Part ${unnamed.filter((other) => fold(other.title || "") === fold(entry.title || "")).indexOf(entry) + 1}`
+      : null;
   const tracks = items.slice(0, LIMITS.items).map((entry, index) =>
     compact({
       id: String(entry.trackId),
-      title: fit(entry.title, SIZE.itemTitle) || `Track ${index + 1}`,
+      title: partOf(entry) || fit(entry.title, SIZE.itemTitle) || `Track ${index + 1}`,
       trackIds: [Number(entry.trackId)],
     }),
   );

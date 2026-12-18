@@ -14,7 +14,7 @@ import { Slskd } from "./slskd.js";
 import { slskdSettings } from "./settings.js";
 import { requestTags } from "./tag-requests.js";
 import { backupDatabase, transaction } from "./model/database.js";
-import { mergeDuplicateAutoWorks } from "./model/auto-match.js";
+import { autoMatchTaggedWorks, mergeDuplicateAutoWorks } from "./model/auto-match.js";
 import { workPage, workPageKey } from "./model/work-pages.js";
 import { openForPage } from "./model/album-groups.js";
 import { WORK_PAGE_ACTIONS } from "./page-actions.js";
@@ -112,12 +112,42 @@ export default {
         const since = c.db.prepare("SELECT coalesce(max(rowid),0) AS n FROM audit_event").get().n;
         const reviews = c.db.prepare("SELECT coalesce(max(rowid),0) AS n FROM review_item").get().n;
         transaction(c.db, () => {
-          const result = mergeDuplicateAutoWorks(c, { actor: null });
+          // `full`: the whole library pass (repairs, merges, matching), not
+          // the merges alone.
+          // `albums`: those albums' passes, one by one, as a scan runs them.
+          const result = input.albums
+            ? input.albums.map((albumId) => {
+                try {
+                  return autoMatchTaggedWorks(c, { albumId, actor: null, allowStructuredTitles: true });
+                } catch (error) {
+                  return { albumId, error: String(error.stack).split("\n").slice(0, 12).join(" | ") };
+                }
+              })
+            : input.full
+              ? autoMatchTaggedWorks(c, { actor: null })
+              : mergeDuplicateAutoWorks(c, { actor: null });
           const events = c.db.prepare("SELECT action,target_id,data FROM audit_event WHERE rowid>? AND action IN ('person.merge','work.merge')").all(since);
+          const untitled = c.db.prepare("SELECT target_id,data FROM audit_event WHERE rowid>? AND action='work.repair_untitled_movements'").all(since);
           report = {
             result,
             people: events.filter((e) => e.action === "person.merge").map((e) => `${name(e.target_id, "name")} → ${name(JSON.parse(e.data).into, "name")}`),
             works: events.filter((e) => e.action === "work.merge").map((e) => `${name(e.target_id, "title")} → ${name(JSON.parse(e.data).into, "title")} (${JSON.parse(e.data).into.slice(0, 8)})`),
+            untitled: untitled.map((e) => {
+              const runs = JSON.parse(e.data).tracks;
+              // Where each run's tracks are now: the work and how many tracks its recording has.
+              const now = runs.map((run) =>
+                run.map((track) => {
+                  const row = c.db
+                    .prepare(
+                      `SELECT r.work_id,(SELECT count(*) FROM realization_item x WHERE x.realization_id=r.id) AS n,i.movement_id IS NOT NULL AS placed FROM segment s
+                       JOIN realization_item i ON i.segment_id=s.id JOIN realization r ON r.id=i.realization_id WHERE s.track_link_id=?`,
+                    )
+                    .get(track);
+                  return row ? `${String(name(row.work_id, "title")).slice(0, 30)}[${row.n}${row.placed ? "" : ",whole"}]` : "UNMATCHED";
+                }).join(" + "),
+              );
+              return `${name(e.target_id, "title")}: album ${JSON.parse(e.data).albumId} → ${now.join(" ; ")}`;
+            }),
             reviews: c.db.prepare("SELECT kind,target_id,evidence FROM review_item WHERE rowid>?").all(reviews).map((r) => `${r.kind} ${name(r.target_id, "title") || name(r.target_id, "name")}: ${r.evidence}`),
           };
           throw ROLLBACK;

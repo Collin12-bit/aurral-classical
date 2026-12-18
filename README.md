@@ -184,6 +184,14 @@ only from whole-work tracks joins the same work with movements. A title that nam
 an arrangement ("version for 2 pianos", "transcr. Pletnev") is never folded into the
 original: an admin is asked.
 
+Some box sets title every movement with the work alone: four tracks called
+"Symphony No. 1 in D Minor, Op. 13". Tracks like that, one after another on an album,
+are one recording, not four. When the catalogue already has that work with as many
+movements, each track takes its movement in order; otherwise the tracks stay one
+recording, listed as Part 1, Part 2 and so on, and no movement names are made up.
+Albums read before this are put back together the next time they are scanned, unless
+someone picked one of the split recordings.
+
 Older versions of Aurral ignore pages and keep everything the plugin does now:
 tagging, **By work**, the menu items and the download source.
 

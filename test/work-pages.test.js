@@ -1030,3 +1030,37 @@ test("album group headings link to work pages only on a host that opens them", a
       JSON.stringify(features),
     );
 });
+
+test("a recording of untitled movements lists its tracks and plays them in order", async (t) => {
+  const folders = await tempFolders();
+  t.after(async () => {
+    await waitForModel();
+    await fs.rm(folders.root, { recursive: true, force: true });
+  });
+  const symphony = "Symphony No. 1 in D Minor, Op. 13";
+  // A box set that titles each movement with the symphony alone.
+  const set = fifth();
+  set.title = "Rachmaninov: Complete Symphonies";
+  set.artist = "Moscow State Symphony Orchestra";
+  set.tracks = set.tracks.slice(0, 3).map((track) => ({ ...track, title: symphony, work: "", composer: ["Sergei Rachmaninov"] }));
+  const album = await tagAlbum(path.join(folders.libraryFolder, "set"), { id: 711, ...set });
+  const base = { settings: { mbMirror: MB }, libraryFolder: folders.libraryFolder, dataFolder: folders.dataFolder };
+  await plugin.albumGroups({ ...base, user: ADMIN, album });
+  await waitForModel();
+  const c = await openCatalogue(path.join(folders.dataFolder, "model"));
+  let work, realization;
+  try {
+    ({ work_id: work, id: realization } = c.db.prepare("SELECT work_id,id FROM realization").get());
+    assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization").get().n, 1, "one recording");
+  } finally {
+    c.close();
+  }
+  const answer = await plugin.page({ ...base, hostFeatures: FEATURES, user: LISTENER, page: `works/${work}/recordings/${realization}` });
+  assert.deepEqual(pageProblems(answer), []);
+  assert.equal(answer.header.trackIds.length, 3);
+  const movements = answer.sections.find((section) => section.id === "movements" || section.title === "Movements");
+  assert.deepEqual(movements.items.map((item) => item.title), ["Part 1", "Part 2", "Part 3"]);
+  const work_ = await plugin.page({ ...base, hostFeatures: FEATURES, user: LISTENER, page: workPageKey(work) });
+  assert.deepEqual(pageProblems(work_), []);
+  assert.equal(recordingsOf(work_).length, 1);
+});

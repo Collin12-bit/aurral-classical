@@ -309,3 +309,79 @@ test("an arrangement is asked about, never folded into the original", async (t) 
   const works = c.db.prepare("SELECT e.id FROM entity e WHERE kind='work' AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM realization r WHERE r.work_id=e.id)").all();
   assert.equal(works.length, 2);
 });
+
+// A box set that titles every movement with the symphony alone.
+const untitledSymphony = (albumId, base = 0, { count = 4, title = "Symphony No. 1 in D Minor, Op. 13", composer = "Sergei Rachmaninoff", first = 1 } = {}) =>
+  album(albumId, base, "unused", { titles: Array(count).fill(title), composer }).map((track, i) => ({
+    ...track,
+    // No work tag: the title alone names the symphony, as on the real set.
+    hints: { ...track.hints, work: "", trackNumber: first + i },
+  }));
+const realizationsOf = (c) =>
+  c.db
+    .prepare(
+      `SELECT r.id,(SELECT count(*) FROM realization_item i WHERE i.realization_id=r.id) AS items,
+        (SELECT count(*) FROM realization_item i WHERE i.realization_id=r.id AND i.movement_id IS NOT NULL) AS placed
+       FROM realization r ORDER BY r.rowid`,
+    )
+    .all();
+
+test("back-to-back tracks titled only with a symphony are one recording of its movements", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  scan(c, untitledSymphony("A"));
+  autoMatchTaggedWorks(c, { allowStructuredTitles: true });
+  assert.equal(count(c, "work"), 1);
+  // No movements are made up: four tracks of one recording, none named.
+  assert.deepEqual(realizationsOf(c).map(({ items, placed }) => [items, placed]), [[4, 0]]);
+  assert.equal(count(c, "movement"), 0);
+});
+
+test("untitled movements join a work with movements by position when every one lines up, else as one unnamed recording", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  const named = album("A", 0, "Symphony No. 1 in D Minor, Op. 13", {
+    titles: ["I. Grave – Allegro ma non troppo", "II. Allegro animato", "III. Larghetto", "IV. Allegro con fuoco"],
+    composer: "Sergei Rachmaninoff",
+  });
+  scan(c, [...named, ...untitledSymphony("B"), ...untitledSymphony("C", 0, { count: 3 })]);
+  autoMatchTaggedWorks(c, { allowStructuredTitles: true });
+  assert.equal(count(c, "work"), 1);
+  assert.deepEqual(realizationsOf(c).map(({ items, placed }) => [items, placed]).sort(), [[3, 0], [4, 4], [4, 4]]);
+  assert.equal(count(c, "movement"), 4);
+});
+
+test("whole pieces apart on an album, and short pieces, stay separate recordings", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  // Two whole sonatas, one at each end of the album.
+  const sonata = "Piano Sonata No. 14 in C-sharp minor, Op. 27 No. 2";
+  const tracks = album("A", 0, "unused", { titles: [sonata, "Für Elise, WoO 59", sonata] }).map((track) => ({
+    ...track,
+    hints: { ...track.hints, work: track.hints.title },
+  }));
+  scan(c, tracks);
+  autoMatchTaggedWorks(c, { allowStructuredTitles: true });
+  const sonatas = c.db.prepare("SELECT r.id FROM realization r JOIN realization_item i ON i.realization_id=r.id GROUP BY r.id HAVING count(*)=1").all();
+  assert.ok(sonatas.length >= 2, JSON.stringify(realizationsOf(c)));
+  assert.ok(realizationsOf(c).every(({ items }) => items === 1));
+});
+
+test("a symphony an older version split into one recording per untitled movement is put back together", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  // Read apart first (other pieces between), each track a whole symphony.
+  const spread = untitledSymphony("A").map((track, i) => ({ ...track, hints: { ...track.hints, trackNumber: 1 + i * 2 } }));
+  scan(c, spread);
+  autoMatchTaggedWorks(c, { allowStructuredTitles: true });
+  assert.deepEqual(realizationsOf(c).map(({ items }) => items), [1, 1, 1, 1]);
+  // The same files, now numbered one after another.
+  scan(c, untitledSymphony("A"));
+  // The library-wide pass reads no structured titles: it leaves them be.
+  autoMatchTaggedWorks(c);
+  assert.deepEqual(realizationsOf(c).map(({ items }) => items), [1, 1, 1, 1]);
+  // The album's own pass, as a scan runs it, puts them together.
+  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  assert.deepEqual(realizationsOf(c).map(({ items, placed }) => [items, placed]), [[4, 0]]);
+  assert.equal(count(c, "work"), 1);
+});
