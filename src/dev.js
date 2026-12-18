@@ -83,6 +83,20 @@ export default {
       return { from, to: target, bytes: (await fs.stat(target)).size };
     },
 
+    // A read-only query of a catalogue: this copy's, or with `from` another
+    // plugin's (the released one's, "aurral-classical"), opened read-only.
+    async sql(input) {
+      const from = input.from ? path.join(path.dirname(input.dataFolder), String(input.from)) : input.dataFolder;
+      const { DatabaseSync } = await import("node:sqlite");
+      const db = new DatabaseSync(path.join(from, "model", "classical.sqlite"), { readOnly: true });
+      try {
+        const rows = db.prepare(String(input.query)).all(...(input.params || []));
+        return { count: rows.length, rows: rows.slice(0, Number(input.limit) || 200).map((row) => ({ ...row })) };
+      } finally {
+        db.close();
+      }
+    },
+
     // A few works from the catalogue with their recording counts (read
     // only), to pick pages to open.
     async works(input) {
