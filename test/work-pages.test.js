@@ -564,8 +564,8 @@ test("covers: each recording's album art, from the release group Aurral has for 
     rows.map((row) => [row.title, row.artworkUrl]),
   );
   assert.deepEqual(art, {
-    "Berliner Philharmoniker": `https://coverartarchive.org/release-group/${RG}/front-250`,
-    "Wiener Philharmoniker": `https://coverartarchive.org/release/${RELEASE}/front-250`,
+    "Berliner Philharmoniker": `https://coverartarchive.org/release-group/${RG}/front-500`,
+    "Wiener Philharmoniker": `https://coverartarchive.org/release/${RELEASE}/front-500`,
   });
   assert.ok(asked.every(([, key]) => key === "test-key"));
   // Asked once: the next page has them already.

@@ -167,11 +167,14 @@ export function readWork(c, workId, user) {
 }
 
 const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The 500px thumbnail. Browsers load covers straight from the Cover Art
+// Archive, and Aurral turns a 250px thumbnail link into the full-size scan
+// (often 1-2 MB for a 40px row); 500px it leaves alone, at 30-100 KB.
 const coverArt = (releaseGroup, release) =>
   MBID.test(releaseGroup || "")
-    ? `https://coverartarchive.org/release-group/${releaseGroup.toLowerCase()}/front-250`
+    ? `https://coverartarchive.org/release-group/${releaseGroup.toLowerCase()}/front-500`
     : MBID.test(release || "")
-      ? `https://coverartarchive.org/release/${release.toLowerCase()}/front-250`
+      ? `https://coverartarchive.org/release/${release.toLowerCase()}/front-500`
       : null;
 
 // Pictures from Aurral's API: each recording's cover, by its first album's

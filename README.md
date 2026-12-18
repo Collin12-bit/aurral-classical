@@ -159,7 +159,9 @@ the catalogue knows has a page. The **By work** tab's headings link to it.
 Covers are each album's front cover from the Cover Art Archive, found by the
 MusicBrainz release group Aurral has for the album, and portraits are the ones
 Aurral's artist pages show. Aurral is asked once an hour for each; one it doesn't
-know, or a page that would wait more than a second and a half, shows no picture.
+know, or a page that would wait more than a second and a half, shows no picture. Covers
+are the archive's 500px thumbnails, not the full-size scans, so a page loads them
+quickly. An album Aurral has no MusicBrainz release for has no cover here yet.
 
 Choosing a recording opens its own page, headed by its cover, the composer, the
 work and who plays it. Under that are its movements, each playable on its own;
