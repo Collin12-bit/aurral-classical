@@ -129,7 +129,7 @@ test("an admin's own credits are never replaced", async (t) => {
   assert.deepEqual(await credits(), before);
 });
 
-test("MusicBrainz relations read as parts: instruments, voices, soloists; composers left out", () => {
+test("MusicBrainz relations read as parts: instruments, voices, soloists; composers only when they play", () => {
   const performers = recordingPerformers(
     {
       relations: [
@@ -161,5 +161,19 @@ test("MusicBrainz relations read as parts: instruments, voices, soloists; compos
       { composerIds: [BEETHOVEN] },
     ).map((entry) => [entry.artist.name, entry.role]),
     [["Igor Levit", "performer"]],
+  );
+  // A composer at the piano is credited for playing it.
+  assert.deepEqual(
+    recordingPerformers(
+      {
+        relations: [
+          { type: "conductor", artist: { id: "s", name: "Leopold Stokowski", type: "Person" } },
+          { type: "instrument", attributes: ["piano", "solo"], artist: { id: BEETHOVEN, name: "Ludwig van Beethoven", type: "Person" } },
+          { type: "performing orchestra", artist: { id: "o", name: "The Philadelphia Orchestra", type: "Orchestra" } },
+        ],
+      },
+      { composerIds: [BEETHOVEN] },
+    ).map((entry) => [entry.artist.name, entry.role, entry.instrument]),
+    [["Leopold Stokowski", "conductor", null], ["Ludwig van Beethoven", "soloist", "Piano"], ["The Philadelphia Orchestra", "orchestra", null]],
   );
 });

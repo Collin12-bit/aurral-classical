@@ -82,7 +82,7 @@ const ensembleRole = (artist) => {
 export function recordingPerformers(recording, { composerIds = [] } = {}) {
   const out = [];
   const add = (artist, role, instrument = null) => {
-    if (!artist?.id || composerIds.includes(artist.id)) return;
+    if (!artist?.id) return;
     const kind = kindOf(artist);
     const fitted = kind === "ensemble" ? ensembleRole(artist) : ["orchestra", "choir", "ensemble"].includes(role) ? "performer" : role;
     const key = `${artist.id}|${fitted}|${instrument || ""}`;
@@ -105,7 +105,11 @@ export function recordingPerformers(recording, { composerIds = [] } = {}) {
       else add(rel.artist, attributes.includes("solo") ? "soloist" : "performer", capital(voice && voice !== "lead" ? voice : "voice"));
     } else if (rel.type === "performer") add(rel.artist, "performer");
   }
-  if (!out.length) for (const credit of recording?.["artist-credit"] || []) add(credit.artist, "performer");
+  // A composer who plays or conducts is credited for it (Rachmaninoff at
+  // the piano); only the artist credit, which names composers as well,
+  // leaves them out.
+  if (!out.length)
+    for (const credit of recording?.["artist-credit"] || []) if (!composerIds.includes(credit.artist?.id)) add(credit.artist, "performer");
   // Someone credited both alone and with an instrument keeps the instrument.
   return out.filter((entry) => entry.instrument || !out.some((other) => other !== entry && other.artist.id === entry.artist.id && other.instrument));
 }
