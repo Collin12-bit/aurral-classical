@@ -517,6 +517,7 @@ test("covers: each recording's album art, from the release group Aurral has for 
   const { page, work } = await setup(t);
   const RG = "f5093c06-23e3-404f-aeaa-40f72885ee3a";
   const RELEASE = "0b1c2d3e-4f50-4617-8899-aabbccddeeff";
+  const VIENNA = "dea28aa9-1086-4ffa-8739-0ccc759de1ce";
   const asked = [];
   const http = await import("node:http");
   const server = http.createServer((request, response) => {
@@ -532,6 +533,17 @@ test("covers: each recording's album art, from the release group Aurral has for 
         releaseGroupMbid: null,
         mbid: RELEASE,
       },
+    };
+    // Performers the catalogue has no MusicBrainz ID for are found by name
+    // among the Library's artists.
+    albums["/api/library/artists"] = [
+      { id: 55, name: "Wiener Philharmoniker", mbid: VIENNA },
+      { id: 56, name: "Berliner Philharmoniker", mbid: null },
+    ];
+    albums[`/api/artists/${VIENNA}/cover`] = {
+      images: [
+        { image: "https://assets.fanart.tv/fanart/vienna.jpg", front: true },
+      ],
     };
     const album = albums[request.url];
     response.writeHead(album ? 200 : 404, {
@@ -562,7 +574,26 @@ test("covers: each recording's album art, from the release group Aurral has for 
     page(LISTENER, { api, page: rows[0].destination.page }),
   );
   assert.equal(one.header.artworkUrl, rows[0].artworkUrl);
-  assert.equal(asked.length, count);
+  const people = sectionOf(one, "people").items;
+  const players = people.find((person) => person.title === rows[0].title);
+  assert.ok(players, "the orchestra is on its recording");
+  if (rows[0].title === "Wiener Philharmoniker") {
+    assert.equal(
+      players.artworkUrl,
+      "https://assets.fanart.tv/fanart/vienna.jpg",
+    );
+    assert.deepEqual(players.destination, { type: "artist", mbid: VIENNA });
+  } else
+    assert.deepEqual(
+      players.destination,
+      { type: "artist", artistId: 56 },
+      "by Library artist where it has no MBID",
+    );
+  assert.equal(
+    asked.filter(([url]) => url.startsWith("/api/library/albums/")).length,
+    count,
+    "no album asked twice",
+  );
   // Without API access, no covers and no error.
   const bare = await plugin.page(page());
   assert.ok(

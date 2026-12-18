@@ -262,6 +262,58 @@ export async function pagePictures(
   return { covers, portraits };
 }
 
+// Aurral's Library artists by folded name: { id, mbid }. Listed once an
+// hour; the list keeps loading after a page stops waiting for it, so the
+// next page has it.
+const ARTISTS_TTL_MS = 60 * 60 * 1000;
+let artists = { at: 0, byName: new Map(), loading: null };
+export function libraryArtists(
+  api,
+  { now = Date.now(), fetchImpl = fetch, waitMs = PICTURE_WAIT_MS } = {},
+) {
+  if (now - artists.at < ARTISTS_TTL_MS) return Promise.resolve(artists.byName);
+  artists.loading ??= fetchImpl(`${api.url}/library/artists`, {
+    headers: { "X-Api-Key": api.key },
+    signal: AbortSignal.timeout(30_000),
+  })
+    .then((response) =>
+      response.ok
+        ? response.json()
+        : Promise.reject(new Error(`HTTP ${response.status}`)),
+    )
+    .then((list) => {
+      const byName = new Map();
+      for (const artist of Array.isArray(list) ? list : []) {
+        const key = fold(artist?.name || artist?.artistName);
+        const id = Number(artist?.id);
+        if (key && Number.isSafeInteger(id) && id > 0 && !byName.has(key))
+          byName.set(key, {
+            id,
+            mbid: MBID.test(artist?.mbid || "")
+              ? artist.mbid.toLowerCase()
+              : "",
+          });
+      }
+      artists = { at: Date.now(), byName, loading: null };
+      return byName;
+    })
+    .catch(() => {
+      // Asked again in five minutes.
+      artists = {
+        ...artists,
+        at: Date.now() - ARTISTS_TTL_MS + 5 * 60 * 1000,
+        loading: null,
+      };
+      return artists.byName;
+    });
+  return Promise.race([
+    artists.loading,
+    new Promise((resolve) =>
+      setTimeout(() => resolve(artists.byName), waitMs).unref?.(),
+    ),
+  ]);
+}
+
 // Covers for the first page's worth of recordings, and the pick and the open
 // one wherever they fall; portraits for the related works' composers.
 async function addPictures(input, data, also = [], open = null) {
@@ -277,8 +329,31 @@ async function addPictures(input, data, also = [], open = null) {
     .map((entry) => entry.composerMbid?.toLowerCase())
     .filter(Boolean);
   // A recording's own page: every album it's on, and who made it.
-  const recording = open ? findRecording(data.recordings, open) : null;
+  let recording = open ? findRecording(data.recordings, open) : null;
   if (recording) {
+    // Performers the catalogue has no MusicBrainz artist for, found by name
+    // among Aurral's Library artists (the albums' own artists).
+    const missing = recording.credits.filter((credit) => !credit.mbid);
+    if (missing.length && input?.api?.url && input?.api?.key) {
+      const library = await libraryArtists(input.api);
+      const named = (credit) => library.get(fold(credit.name));
+      const credits = recording.credits.map((credit) =>
+        credit.mbid || !named(credit)
+          ? credit
+          : {
+              ...credit,
+              mbid: named(credit).mbid || "",
+              artistId: named(credit).id,
+            },
+      );
+      recording = { ...recording, credits };
+      data = {
+        ...data,
+        recordings: data.recordings.map((entry) =>
+          entry.id === recording.id ? recording : entry,
+        ),
+      };
+    }
     albums.push(
       ...recording.releases
         .map((release) => String(release.albumId))
@@ -856,7 +931,11 @@ export function buildRecordingPage(
         title: fit(credit.name, SIZE.itemTitle) || "Unknown",
         meta: fit(part(credit), SIZE.itemMeta),
         artworkUrl: (mbid && portraits.get(mbid)) || undefined,
-        destination: mbid ? { type: "artist", mbid } : undefined,
+        destination: mbid
+          ? { type: "artist", mbid }
+          : credit.artistId
+            ? { type: "artist", artistId: credit.artistId }
+            : undefined,
       });
     });
   const sections = [
