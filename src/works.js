@@ -116,27 +116,19 @@ export function creditString(credit) {
 
 // The Work a movement belongs to, or the work itself.
 // A MusicBrainz work that is another entry for the same piece rather than a
-// piece of its own: a translation ("La traviata", english lyrics, filed as
-// a translated other version of the Italian) or a catch-all for
-// arrangements (Rachmaninoff's Second Symphony has one). { id } names the
-// original; { id: null } is a translation MusicBrainz doesn't link to its
-// original ("Aida", English lyrics). Null for a piece of its own, a
-// revision (Petrushka, 1946) or a named edition (Britten's Fairy Queen)
-// included.
-const TRANSLATION = /\b(?:lyrics|translation|translated)\b/i;
+// piece of its own: a translation MusicBrainz files as a translated other
+// version of the original ("La traviata", english lyrics). { id } names the
+// original. Null for anything else, as for a work of its own: an
+// arrangement, its catch-all included (Trifonov and Babayan's two-piano
+// Adagio is not the orchestral symphony), a revision (Petrushka, 1946), a
+// named edition (Britten's Fairy Queen), or a translation MusicBrainz
+// doesn't link to an original ("Aida", English lyrics).
 export function originalVersion(work) {
   if (!work) return null;
-  const relations = work.relations || [];
-  const translated = relations.filter(
+  const translated = (work.relations || []).filter(
     (rel) => rel.type === "other version" && rel.direction === "backward" && rel.work?.id && (rel.attributes || []).includes("translated"),
   );
-  if (translated.length === 1) return { id: translated[0].work.id, kind: "translation" };
-  const disambiguation = String(work.disambiguation || "");
-  if (/catch-all/i.test(disambiguation)) {
-    const originals = relations.filter((rel) => rel.type === "arrangement" && rel.direction === "backward" && rel.work?.id);
-    return originals.length === 1 ? { id: originals[0].work.id, kind: "catch-all" } : null;
-  }
-  return TRANSLATION.test(disambiguation) ? { id: null, kind: "translation" } : null;
+  return translated.length === 1 ? { id: translated[0].work.id, kind: "translation" } : null;
 }
 
 export async function topWork(mb, work, depth = 0, inc = "artist-rels+work-rels", { stop = () => false } = {}) {

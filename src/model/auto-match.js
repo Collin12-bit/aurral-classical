@@ -2740,7 +2740,7 @@ function mergeMapping(catalogue, keep, drop, addMissing) {
 // movement to line up; an admin's merge (`addMissing`) moves the movements
 // the kept work lacks onto it, at the end, and reports them in `added`.
 // A work MusicBrainz shows to be another entry for `keep`'s piece (its
-// translation, its catch-all for arrangements) folds into it, when matching
+// translation) folds into it, when matching
 // made both and no one edited either, and the movements line up. A
 // translation's movements the original lacks (an excerpt the Library's
 // highlights left out) are added to it, as an admin's merge adds them.
@@ -2861,11 +2861,28 @@ function compatibleAutoWorks(catalogue, a, b) {
 const ARRANGEMENT = /\b(?:arr(?:\.|anged|angement)?|transcr(?:\.|ibed|iption)?|version for|versions? pour|fassung f[üu]r|reduction|orchestrated|orch\.)(?=\s|$|\b)/i;
 const arrangement = (catalogue, id) => ARRANGEMENT.test(String(resolvedName(catalogue, id, "title") || ""));
 
+// Questions asked before different MusicBrainz works counted as different
+// works ("Aida" and its English-lyrics edition): answered, as are those
+// about a work since merged or deleted.
+function settleDistinctWorkReviews(catalogue, actor) {
+  const db = catalogue.db;
+  const live = db.prepare("SELECT 1 FROM entity WHERE id=? AND deleted_at IS NULL");
+  for (const review of db
+    .prepare("SELECT id,target_id,evidence FROM review_item WHERE kind='identity' AND status='open' AND json_extract(evidence,'$.reason')='duplicate-work'")
+    .all()) {
+    const keep = JSON.parse(review.evidence).keep;
+    if (keep && live.get(keep) && live.get(review.target_id) && compatibleAutoWorks(catalogue, keep, review.target_id)) continue;
+    db.prepare("UPDATE review_item SET status='resolved' WHERE id=?").run(review.id);
+    catalogue.audit("review.auto_resolve", review.target_id, { review: review.id, reason: "distinct-works" }, actor);
+  }
+}
+
 // Repairs catalogues built by the per-album grouping rule: same-named composers
 // and same works that were created once per album. Only auto-created entities
 // without manual edits are merged; anything else is left for review.
 export function mergeDuplicateAutoWorks(catalogue, { actor = null } = {}) {
   return transaction(catalogue.db, () => {
+    settleDistinctWorkReviews(catalogue, actor);
     let index = catalogueIndex(catalogue);
     const people = mergeDuplicateComposers(catalogue, index, actor);
     if (people) index = catalogueIndex(catalogue);
@@ -2877,7 +2894,9 @@ export function mergeDuplicateAutoWorks(catalogue, { actor = null } = {}) {
       // with a number of its own ("Symphony No. 5", "Z. 629"), is identity.
       if (!/\d/.test(JSON.parse(key)[1])) {
         for (const id of ids.slice(1))
-          if (!keptDistinct(catalogue, ids[0], id)) catalogue.review("identity", id, { reason: "duplicate-work", keep: ids[0], evidence: "same title, no number" });
+          // Different MusicBrainz works are different works: nothing to ask.
+          if (!keptDistinct(catalogue, ids[0], id) && compatibleAutoWorks(catalogue, ids[0], id))
+            catalogue.review("identity", id, { reason: "duplicate-work", keep: ids[0], evidence: "same title, no number" });
         continue;
       }
       const hasAlbumWork = (id) => catalogue.db
@@ -2901,12 +2920,11 @@ export function mergeDuplicateAutoWorks(catalogue, { actor = null } = {}) {
           catalogue.review("identity", id, { reason: "duplicate-work", keep, evidence: "work not created by automatic matching" });
         else if (severalEdited) continue;
         // An arrangement ("version for 2 pianos", "transcr. Pletnev") shares
-        // the original's key but is not the original: an admin decides.
-        else if (arrangement(catalogue, keep) !== arrangement(catalogue, id))
-          catalogue.review("identity", id, { reason: "duplicate-work", keep, evidence: "one title names an arrangement" });
+        // the original's key but is not the original: kept apart.
+        else if (arrangement(catalogue, keep) !== arrangement(catalogue, id)) continue;
         // Same title and number, different verified MusicBrainz works or
-        // composers: kept apart, for an admin to decide.
-        else if (!compatibleAutoWorks(catalogue, keep, id)) catalogue.review("identity", id, { reason: "duplicate-work", keep, evidence: "different MusicBrainz identities" });
+        // composers: different works, kept apart without asking.
+        else if (!compatibleAutoWorks(catalogue, keep, id)) continue;
         else if (mergeWork(catalogue, keep, id, actor)) works++;
         else catalogue.review("identity", id, { reason: "duplicate-work", keep });
     }
@@ -3031,8 +3049,8 @@ function repairSiblingJoins(catalogue, albumId, actor) {
 // composer, with no conflicting verified identity, are combined.
 // Works matching made before catalogue owners counted: Liszt's Searle-
 // numbered transcriptions filed under each original's composer, often one
-// work per composer from one album. An unedited one whose every track
-// credits the owner is credited to the owner instead, in place: its
+// work per composer from one album. An unedited one most of whose tracks
+// credit the owner is credited to the owner instead, in place: its
 // movements, recordings and identities stay. Pieces of one album's work
 // then share a composer, and the completion repair after this joins them.
 function repairCatalogueOwners(catalogue, albumId, actor, { rejoin = false } = {}) {
@@ -3059,13 +3077,16 @@ function repairCatalogueOwners(catalogue, albumId, actor, { rejoin = false } = {
       )
       .all(id)
       .map((row) => catalogueOwnerCredit(title, JSON.parse(row.evidence).hints || {}, composers));
-    if (!owners.length || !owners.every(Boolean)) continue;
+    // Most of its tracks: an encore of the transcription on another album
+    // (Trifonov's "Die Forelle", credited to Schubert alone) doesn't hold
+    // the set back.
+    if (!owners.length || owners.filter(Boolean).length * 2 <= owners.length) continue;
     const ids = [id, ...workMovements(catalogue, id).map((m) => m.id)];
     if (!db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(id)) continue;
     if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
     // The name most of its tracks credit.
     const counts = new Map();
-    for (const name of owners) counts.set(name, (counts.get(name) || 0) + 1);
+    for (const name of owners.filter(Boolean)) counts.set(name, (counts.get(name) || 0) + 1);
     const owner = [...counts].sort((a, b) => b[1] - a[1])[0][0];
     index ??= catalogueIndex(catalogue);
     transaction(db, () => {

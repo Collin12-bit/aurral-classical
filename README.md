@@ -181,8 +181,8 @@ works one work. Spellings agree when the surnames sound alike and every given na
 both spell is alike too, so Johann Christian and Johann Christoph Friedrich Bach stay
 two people, and an initial alone (J. S. Bach) is never taken for a name. A work known
 only from whole-work tracks joins the same work with movements. A title that names
-an arrangement ("version for 2 pianos", "transcr. Pletnev") is never folded into the
-original: an admin is asked.
+an arrangement ("version for 2 pianos", "transcr. Pletnev") is a different piece and
+stays a work of its own.
 
 Some box sets title every movement with the work alone: four tracks called
 "Symphony No. 1 in D Minor, Op. 13". Tracks like that, one after another on an album,
@@ -196,17 +196,18 @@ A work numbered in one composer's catalogue is that composer's when the track cr
 them: Liszt's Searle-numbered transcriptions ("Sechs Melodien von Franz Schubert,
 S563", the Beethoven symphonies, S464) are Liszt's, though MusicBrainz credits each to
 the composer of the original with Liszt as arranger. The owner must appear in the
-track's own artist credits, so Scarlatti's K. numbers stay Scarlatti's. Works already
+artist credits of most of the work's tracks, so Scarlatti's K. numbers stay
+Scarlatti's, and one encore credited only to Schubert doesn't hold back the rest. Works already
 filed under the original composers are credited to the owner at the album's next scan,
 and a set that was split by composer ("Ungarischer Romanzero, S241a") is made again as
 one.
 
-A MusicBrainz entry that is only another entry for a piece (a translation, such as
-La traviata with English lyrics, or a catch-all for arrangements) counts as the
-original. A work already identified that way joins the original once the background
-worker has looked at it; when the movements don't line up, an admin is asked. A
-revision (Petrushka, 1946) or a named edition (Britten's Fairy Queen) stays a work of
-its own.
+A translation that MusicBrainz links to its original (La traviata with English lyrics)
+counts as the original, and a work already identified that way joins it once the
+background worker has looked at it. Anything MusicBrainz keeps as a different work
+stays a different work, with no question asked: a translation it doesn't link (Aida in
+English), a catch-all for arrangements, a revision (Petrushka, 1946) or a named
+edition (Britten's Fairy Queen). Questions already raised about such pairs are closed.
 
 Older versions of Aurral ignore pages and keep everything the plugin does now:
 tagging, **By work**, the menu items and the download source.

@@ -297,7 +297,7 @@ test("a work recorded only in whole-work tracks folds into the same work with mo
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
 });
 
-test("an arrangement is asked about, never folded into the original", async (t) => {
+test("an arrangement stays a work of its own, with no question asked", async (t) => {
   generation = 0;
   const c = await setup(t);
   const dances = "Symphonic Dances, Op. 45";
@@ -309,6 +309,7 @@ test("an arrangement is asked about, never folded into the original", async (t) 
   mergeDuplicateAutoWorks(c);
   const works = c.db.prepare("SELECT e.id FROM entity e WHERE kind='work' AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM realization r WHERE r.work_id=e.id)").all();
   assert.equal(works.length, 2);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE kind='identity' AND status='open'").get().n, 0);
 });
 
 // A box set that titles every movement with the symphony alone.
@@ -449,4 +450,23 @@ test("a catalogue number never changes the composer unless the track credits its
   scan(c, tracks);
   autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
   assert.ok(composersOfWorks(c).every((names) => names.join() === "Domenico Scarlatti"), JSON.stringify(composersOfWorks(c)));
+});
+
+test("a question asked about two works MusicBrainz tells apart is answered: they stay two works", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  const verdi = c.createEntity("person", { roles: ["composer"] });
+  new Metadata(c).derived(verdi, "name", "Giuseppe Verdi");
+  const [italian, english] = ["aida", "aida-en"].map((mbid, i) => {
+    const id = c.createEntity("work");
+    new Metadata(c).derived(id, "title", "Aida");
+    c.credit(id, verdi, "composer", { position: 1 });
+    c.externalIdentity(id, "embedded-tags", "album-work", `aida-${i}`, { evidence: { albumId: `aida-${i}` } });
+    c.externalIdentity(id, "musicbrainz", "work", mbid, { evidence: {} });
+    return id;
+  });
+  c.review("identity", english, { reason: "duplicate-work", keep: italian, evidence: "same title, no number" });
+  mergeDuplicateAutoWorks(c);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
+  assert.equal(count(c, "work"), 2);
 });

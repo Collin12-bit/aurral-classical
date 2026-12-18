@@ -165,9 +165,8 @@ const ENGLISH = "work_english";
 // v2 (1.0.45): an identified work with no English name takes its tracks'
 // own heading with the same catalogue number. v3 (1.0.47): a work its entry
 // files under a book of works joins it as a collection.
-// v4: a work whose MusicBrainz identity is a translation or a catch-all for
-// arrangements takes its original's (or none), so the duplicate it was kept
-// apart from can join it.
+// v4: a work whose MusicBrainz identity is a translation takes its
+// original's, or joins the work that holds it.
 const ENGLISH_VERSION = "v4";
 const UNCHECKED_WORKS = `SELECT e.id FROM entity e JOIN metadata_target m ON m.entity_id=e.id JOIN field_resolution f ON f.target_id=m.id AND f.field='title'
   JOIN assertion a ON a.id=f.assertion_id AND a.source='derived'
@@ -203,10 +202,9 @@ async function englishEntryFor(ctx, catalogue, work) {
   }
   return { entry: null, verified: false };
 }
-// A work identified as a translation or a catch-all (`entry`) is the
-// original piece: that identity goes, and the original's comes in its place
-// unless another work already holds it (the duplicate merge then joins the
-// two).
+// A work identified as a translation (`entry`) is the original piece: that
+// identity goes, and the original's comes in its place unless another work
+// already holds it, which this one then joins.
 export function retireVersion(catalogue, work, entry, original, kind = null) {
   const db = catalogue.db;
   db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='musicbrainz' AND record_kind='work' AND record_id=? AND state='active'").run(work, entry);
@@ -214,7 +212,7 @@ export function retireVersion(catalogue, work, entry, original, kind = null) {
   if (original && !held) catalogue.externalIdentity(work, "musicbrainz", "work", original, { evidence: { source: "original-version", from: entry } });
   catalogue.audit("work.original_version", work, { from: entry, to: original || null }, "model-english");
   // MusicBrainz names the very work this one duplicates: no need to go by
-  // title, which for an opera ("Aida") is never enough on its own.
+  // title, which for an opera is never enough on its own.
   if (held && held !== work) mergeIntoOriginal(catalogue, held, work, "model-english", { addMissing: kind === "translation" });
 }
 async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
@@ -493,12 +491,10 @@ export async function identifyTrack(ctx, hints) {
         return stops;
       },
     }));
-  // A translation or a catch-all for arrangements is the original piece
-  // under another entry: the original is the work. A translation
-  // MusicBrainz doesn't link to its original leaves the tags to decide.
+  // A translation is the original piece under another entry: the original
+  // is the work.
   const version = originalVersion(parent);
   if (version) {
-    if (!version.id) return null;
     const original = await ctx.mb.get("work", version.id, inc);
     if (!original) {
       if (ctx.mb.lastResult === "failed") throw new Error(`MusicBrainz didn't answer for work ${version.id}`);

@@ -52,15 +52,17 @@ const mbOf = () => ({
   resolver: { resolve: async () => null },
 });
 
-test("identifyTrack: a movement of a translated work, or of a catch-all for arrangements, is the original's", async () => {
+test("identifyTrack: a movement of a translated work is the original's", async () => {
   const traviata = await identifyTrack(mbOf(), { workId: "prelude-en", title: "La traviata: Atto III. Preludio", composer: ["Giuseppe Verdi"] });
   assert.equal(traviata.workId, "traviata");
-  const second = await identifyTrack(mbOf(), { workId: "adagio-arr", title: "Symphony No. 2: III. Adagio", composer: ["Sergei Rachmaninoff"] });
-  assert.equal(second.workId, "sym2");
 });
 
-test("identifyTrack: a translation MusicBrainz doesn't link leaves the tags to decide; a revision stays itself", async () => {
-  assert.equal(await identifyTrack(mbOf(), { workId: "ballet-en", title: "Aida: Atto II. Ballet Music", composer: ["Giuseppe Verdi"] }), null);
+test("identifyTrack: an arrangement's catch-all, an unlinked translation and a revision are works of their own", async () => {
+  // Trifonov and Babayan's two-piano Adagio is not the orchestral symphony.
+  const twoPianos = await identifyTrack(mbOf(), { workId: "adagio-arr", title: "Symphony No. 2: III. Adagio", composer: ["Sergei Rachmaninoff"] });
+  assert.equal(twoPianos.workId, "sym2-arr");
+  const aida = await identifyTrack(mbOf(), { workId: "ballet-en", title: "Aida: Atto II. Ballet Music", composer: ["Giuseppe Verdi"] });
+  assert.equal(aida.workId, "aida-en");
   const petrushka = await identifyTrack(mbOf(), { workId: "fair-1946", title: "Petrushka: Scene IV", composer: ["Igor Stravinsky"] });
   assert.equal(petrushka.workId, "petrushka-1946");
 });
@@ -85,10 +87,10 @@ test("a work identified as a translation takes its original's identity, or none 
   assert.deepEqual(identities(english), ["traviata"]);
   // The original already on another work: this one keeps none, so the two
   // are no longer kept apart.
-  const catchAll = c.createEntity("work"), original = c.createEntity("work");
-  c.externalIdentity(catchAll, "musicbrainz", "work", "sym2-arr");
+  const other = c.createEntity("work"), original = c.createEntity("work");
+  c.externalIdentity(other, "musicbrainz", "work", "aida-en-2");
   c.externalIdentity(original, "musicbrainz", "work", "sym2");
-  retireVersion(c, catchAll, "sym2-arr", "sym2");
-  assert.deepEqual(identities(catchAll), []);
+  retireVersion(c, other, "aida-en-2", "sym2");
+  assert.deepEqual(identities(other), []);
   assert.deepEqual(identities(original), ["sym2"]);
 });

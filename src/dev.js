@@ -167,6 +167,8 @@ export default {
               );
               return `${name(e.target_id, "title")}: album ${JSON.parse(e.data).albumId} → ${now.join(" ; ")}`;
             }),
+            settled: c.db.prepare("SELECT target_id FROM audit_event WHERE rowid>? AND action='review.auto_resolve'").all(since).map((e) => name(e.target_id, "title")),
+            open: c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open' AND kind='identity'").get().n,
             reviews: c.db.prepare("SELECT kind,target_id,evidence FROM review_item WHERE rowid>?").all(reviews).map((r) => `${r.kind} ${name(r.target_id, "title") || name(r.target_id, "name")}: ${r.evidence}`),
           };
           throw ROLLBACK;

@@ -919,7 +919,7 @@ test("reviews: an Auto-match review closes when every track it names is in a wor
 // opera…, S385a") proposed no work, so the repair could not read its
 // number; and two same-numbered works with different MusicBrainz works
 // stayed apart with no review.
-test("matching: the works the first 1.0.27 audit left are repaired; conflicting duplicates are reviewed", async (t) => {
+test("matching: the works the first 1.0.27 audit left are repaired; works MusicBrainz tells apart stay apart", async (t) => {
   const tag = (composer, extra = {}) => (title) => ({ title, composer: [composer], genres: ["Classical"], ...extra });
   const liszt = tag("Franz Liszt");
   const valses = [2, 3, 4, 1].map((n) => `Valse oubliée No. ${n}, S215 No. ${n}`);
@@ -977,9 +977,9 @@ test("matching: the works the first 1.0.27 audit left are repaired; conflicting 
     .prepare("SELECT count(*) AS n FROM entity e JOIN metadata_target m ON m.entity_id=e.id JOIN field_resolution f ON f.target_id=m.id AND f.field='title' JOIN assertion a ON a.id=f.assertion_id WHERE e.kind='work' AND e.deleted_at IS NULL AND a.value LIKE '%S385i%'")
     .get().n;
   assert.equal(titled385i, 1);
-  // The Fairy Queens stay two works, and an admin is asked.
+  // The Fairy Queens stay two works: MusicBrainz says two, so nobody is asked.
   assert.ok(queens.every((id) => c.db.prepare("SELECT deleted_at FROM entity WHERE id=?").get(id).deleted_at == null));
-  assert.equal(c.db.prepare("SELECT json_extract(evidence,'$.reason') AS reason FROM review_item WHERE status='open' AND kind='identity' AND target_id=?").get(queens[1])?.reason, "duplicate-work");
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open' AND kind='identity' AND target_id IN (?,?)").get(...queens).n, 0);
 });
 
 // From the first scan on 1.0.28: the repair took Liszt's S121 concerto out of
