@@ -519,6 +519,28 @@ function context(data, user, actions) {
       ? `${present} of ${plural(movements, "movement")}`
       : undefined;
   };
+  // A list row's meta: "2007 · 4 tracks · 26 min", and "3 of 4 movements"
+  // for a partial one. Beside the chevron: on a phone Aurral puts the
+  // chevron on a line of its own under the title, so it goes there with
+  // these rather than alone.
+  const rowMeta = (recording) => {
+    const tracks = recording.items.length;
+    const ms = recording.items.reduce(
+      (sum, entry) => sum + (Number(entry.durationMs) || 0),
+      0,
+    );
+    return fit(
+      [
+        recording.year,
+        tracks && plural(tracks, "track"),
+        ms >= 60_000 && `${Math.round(ms / 60_000)} min`,
+        partial(recording),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      SIZE.itemMeta,
+    );
+  };
   const year = (recording) =>
     fit(
       [recording.year, recording.recordLabel].filter(Boolean).join(" · "),
@@ -539,6 +561,7 @@ function context(data, user, actions) {
     action,
     pickActions,
     partial,
+    rowMeta,
     year,
     performers,
     movements,
@@ -654,32 +677,13 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
   // it, "2007 · 4 tracks · 26 min", and a chevron to its own page. No play
   // button of its own (Aurral would draw one in place of the cover): Play
   // at the top plays the pick, and each recording's page plays it.
-  const row = (recording) => {
-    const tracks = recording.items.length;
-    const ms = recording.items.reduce(
-      (sum, entry) => sum + (Number(entry.durationMs) || 0),
-      0,
-    );
-    // As the row's meta, beside the chevron: on a phone Aurral puts the
-    // chevron on a line of its own under the title, so it goes there with
-    // these rather than alone.
-    return compact({
+  const row = (recording) =>
+    compact({
       ...item(recording),
       trackIds: undefined,
       detail: undefined,
-      meta: fit(
-        [
-          recording.year,
-          tracks && plural(tracks, "track"),
-          ms >= 60_000 && `${Math.round(ms / 60_000)} min`,
-          ctx.partial(recording),
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        SIZE.itemMeta,
-      ),
+      meta: ctx.rowMeta(recording),
     });
-  };
 
   if (picked) {
     sections.push({
@@ -743,44 +747,33 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
   return { header, sections: sections.slice(0, LIMITS.sections) };
 }
 
-// Every recording you own, with the buttons to pick one.
+// Every recording you own, in rows like the work page's: the cover, who
+// plays it, "2007 · 4 tracks · 26 min" and a chevron to its own page, where
+// it plays (a row with tracks would show a play button in place of its
+// cover). Your recording and the household pick are named above theirs.
 export function buildRecordingsPage(data, user, { actions = new Set() } = {}) {
   const ctx = context(data, user, actions);
-  const { work, recordings, picked, positions } = ctx;
-  const used = new Set();
+  const { work, recordings, picked } = ctx;
   const rows = [];
   // The pick first, then the rest as the catalogue lists them, while they fit.
   for (const recording of picked
     ? [picked, ...recordings.filter((entry) => entry !== picked)]
     : recordings) {
     if (rows.length >= LIMITS.items) break;
-    const ids = trackIdsOf(recording, positions);
-    // A recording past 200 tracks, or past the page's 1,000, is left out
-    // rather than shown as one that won't play.
-    if (
-      ids.length > LIMITS.itemTrackIds ||
-      [...ids].filter((id) => !used.has(id)).length + used.size >
-        LIMITS.pageTrackIds
-    )
-      continue;
-    ids.forEach((id) => used.add(id));
     const page = recordingPageKey(work.id, recording.id);
-    const marks = [
-      ctx.partial(recording),
-      ctx.mine === recording.id
-        ? "Your recording"
-        : data.adminPickId === recording.id
-          ? "Household pick"
-          : null,
-    ].filter(Boolean);
     const buttons = ctx.pickActions(recording);
     rows.push(
       compact({
         id: recording.id,
+        label:
+          ctx.mine === recording.id
+            ? "Your recording"
+            : data.adminPickId === recording.id
+              ? "Household pick"
+              : undefined,
         title: ctx.performers(recording),
-        detail: ctx.year(recording),
-        meta: fit(marks.join(" · "), SIZE.itemMeta),
-        trackIds: ids.length ? ids : undefined,
+        meta: ctx.rowMeta(recording),
+        artworkUrl: recording.artworkUrl,
         destination: page ? { type: "page", page } : undefined,
         actions: buttons.length ? buttons : undefined,
       }),

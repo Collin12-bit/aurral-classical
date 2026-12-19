@@ -971,10 +971,14 @@ test("a big work stays within Aurral's limits and says what didn't fit", () => {
   });
   assert.equal(short.items[0].trackIds, undefined, "rows open their page");
   assert.match(short.items[0].meta, /20 tracks/);
-  // The full list: 1,000 track IDs a page, so 50 recordings of 20 tracks.
+  // The full list: 50 recordings a page.
   const all = buildRecordingsPage(data, ADMIN, { actions: new Set(ALL) });
   assert.deepEqual(pageProblems(all), []);
   assert.equal(all.sections[0].items.length, 50);
+  // Rows as on the work page: no play button in place of the cover.
+  assert.equal(all.sections[0].items[0].trackIds, undefined);
+  assert.equal(all.sections[0].items[0].detail, undefined);
+  assert.match(all.sections[0].items[0].meta, /20 tracks/);
   assert.equal(
     all.sections[0].detail,
     "Showing 50 of 80; 30 more didn't fit on one page.",
@@ -999,13 +1003,14 @@ test("a big work stays within Aurral's limits and says what didn't fit", () => {
       (item) => !item.trackIds && item.destination,
     ),
   );
-  // A recording past 200 tracks would not play whole from the list.
+  // A recording past 200 tracks is listed too: rows open its page, where
+  // it plays.
   const huge = buildRecordingsPage(
     bigWork({ recordings: 2, tracks: 250 }),
     LISTENER,
   );
   assert.deepEqual(pageProblems(huge), []);
-  assert.equal(huge.sections[0].items.length, 0);
+  assert.equal(huge.sections[0].items.length, 2);
 });
 
 test("album group headings link to work pages only on a host that opens them", async (t) => {
