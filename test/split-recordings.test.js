@@ -142,3 +142,106 @@ test("a recording someone picked is never joined", async (t) => {
   autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
   assert.deepEqual(recordings(c).map((r) => r.n), [3, 3]);
 });
+
+// A ballet on one album, one of its tracks linked by MusicBrainz to the
+// work's later revision.
+const scenes = ["The Shrovetide Fair", "Russian Dance", "Petrushka's Room", "The Moor's Room", "Dance of the Coachmen", "The Masqueraders"];
+const petrushka = (albumId) =>
+  scenes.map((scene, i) => ({
+    coreId: `${albumId}-${i}`,
+    fileId: `${albumId}-${i}`,
+    path: `/library/${albumId}/${i}.flac`,
+    size: 1000,
+    durationMs: 60000,
+    fingerprint: `audio-sha256-v2:${albumId}-${i}`,
+    albumId,
+    hints: {
+      title: `Petrushka: ${scene}`,
+      album: "Stravinsky: Petrushka",
+      artist: "Igor Stravinsky — London Symphony Orchestra",
+      composer: ["Igor Stravinsky"],
+      work: "",
+      trackNumber: i + 1,
+      discNumber: 1,
+      genres: ["Classical"],
+    },
+  }));
+const linkedTo = (c, stray, { strayWork = "mb-petrushka-1946" } = {}) =>
+  new Map(
+    c.db
+      .prepare("SELECT id,json_extract(evidence,'$.hints.trackNumber') AS n,json_extract(evidence,'$.hints.title') AS title FROM track_link")
+      .all()
+      .map(({ id, n, title }) => [
+        id,
+        {
+          work: "Petrushka",
+          workId: stray.includes(n) ? strayWork : "mb-petrushka",
+          movement: title.split(": ")[1],
+          leafWorkId: `leaf-${n}`,
+          composers: ["Igor Stravinsky"],
+          composerIds: {},
+          aliases: [],
+        },
+      ]),
+  );
+const placed = (c) =>
+  c.db
+    .prepare(
+      `SELECT r.work_id AS work,json_extract(t.evidence,'$.hints.trackNumber') AS n FROM realization r
+       JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+       ORDER BY r.id,i.sequence`,
+    )
+    .all();
+
+test("a track of an opera or ballet MusicBrainz links to a sibling version stays in the performance", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  scan(c, petrushka("A"));
+  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true, providerMatches: linkedTo(c, [5]) });
+  const rows = placed(c);
+  assert.equal(new Set(rows.map((row) => row.work)).size, 1, JSON.stringify(rows));
+  assert.deepEqual(rows.map((row) => row.n), [1, 2, 3, 4, 5, 6]);
+  // The stray movement sits in the work in album order.
+  const work = rows[0].work;
+  const order = c.db
+    .prepare("SELECT r.target_id FROM relation r WHERE r.kind='movement' AND r.source_id=? ORDER BY r.position")
+    .all(work)
+    .map((row) => resolvedName(c, row.target_id, "title"));
+  assert.equal(order[4], "Dance of the Coachmen", JSON.stringify(order));
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM audit_event WHERE action='work.join_sibling_runs'").get().n, 1);
+});
+
+test("two works that only share a title start are not joined: a catalogue number tells them apart", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  const tracks = petrushka("A").map((track, i) => ({
+    ...track,
+    hints: { ...track.hints, title: i < 3 ? `Sonata, K. 545: ${scenes[i]}` : `Sonata, K. 330: ${scenes[i]}`, composer: ["Wolfgang Amadeus Mozart"] },
+  }));
+  scan(c, tracks);
+  const matches = new Map(
+    c.db
+      .prepare("SELECT id,json_extract(evidence,'$.hints.trackNumber') AS n,json_extract(evidence,'$.hints.title') AS title FROM track_link")
+      .all()
+      .map(({ id, n, title }) => [
+        id,
+        { work: title.split(": ")[0], workId: n < 4 ? "mb-545" : "mb-330", movement: title.split(": ")[1], leafWorkId: `leaf-${n}`, composers: ["Wolfgang Amadeus Mozart"], composerIds: {}, aliases: [] },
+      ]),
+  );
+  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true, providerMatches: matches });
+  assert.equal(new Set(placed(c).map((row) => row.work)).size, 2);
+});
+
+test("volumes of a set are not one performance, however alike their titles", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  scan(c, petrushka("A"));
+  const matches = new Map(
+    [...linkedTo(c, [5, 6])].map(([id, match]) => [
+      id,
+      { ...match, work: match.workId === "mb-petrushka" ? "Etudes for Piano, Volume 1" : "Etudes for Piano, Volume 2", workId: match.workId === "mb-petrushka" ? "mb-v1" : "mb-v2" },
+    ]),
+  );
+  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true, providerMatches: matches });
+  assert.equal(new Set(placed(c).map((row) => row.work)).size, 2);
+});

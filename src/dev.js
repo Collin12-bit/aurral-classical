@@ -146,6 +146,10 @@ export default {
               .prepare("SELECT target_id,data FROM audit_event WHERE rowid>? AND action='work.join_split_recordings'")
               .all(since)
               .map((e) => `${name(e.target_id, "title")}: ${JSON.parse(e.data).joined.length + 1} recordings → 1`),
+            siblings: c.db
+              .prepare("SELECT target_id,data FROM audit_event WHERE rowid>? AND action='work.join_sibling_runs'")
+              .all(since)
+              .map((e) => `${name(e.target_id, "title")} ← ${JSON.parse(e.data).tracks} track(s) of ${JSON.parse(e.data).joined.map((id) => name(id, "title")).join(", ")} (album ${JSON.parse(e.data).albumId})`),
             rejoined: c.db.prepare("SELECT count(*) AS n FROM audit_event WHERE rowid>? AND action='work.rejoin_owned_pieces'").get(since).n,
             made: c.db
               .prepare(
@@ -187,6 +191,8 @@ export default {
             settled: c.db.prepare("SELECT target_id FROM audit_event WHERE rowid>? AND action='review.auto_resolve'").all(since).map((e) => name(e.target_id, "title")),
             open: c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open' AND kind='identity'").get().n,
             reviews: c.db.prepare("SELECT kind,target_id,evidence FROM review_item WHERE rowid>?").all(reviews).map((r) => `${r.kind} ${name(r.target_id, "title") || name(r.target_id, "name")}: ${r.evidence}`),
+            // `after`: a read-only query on the result, before it is rolled back.
+            ...(input.after && { after: c.db.prepare(String(input.after)).all().map((row) => ({ ...row })) }),
           };
           throw ROLLBACK;
         });

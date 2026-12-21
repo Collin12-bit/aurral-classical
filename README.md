@@ -225,6 +225,15 @@ stays a different work, with no question asked: a translation it doesn't link (A
 English), a catch-all for arrangements, a revision (Petrushka, 1946) or a named
 edition (Britten's Fairy Queen). Questions already raised about such pairs are closed.
 
+One performance on an album stays one work, though. When MusicBrainz links one track of
+an opera or ballet to a sibling version (La traviata's Act III prelude to the English
+translation, a dance of Petrushka to the 1946 revision, Carmen's overture to another
+entry), that track joins the work the rest of the album's run belongs to, in its place
+between the movements around it. This needs the tracks to follow one another under the
+same title by the same composer, with more of them in the main work; a different
+catalogue number or volume ("Etudes for Piano, Volume 1" and "Volume 2") keeps two works
+apart, and tracks someone picked, favourited or edited are left alone.
+
 Older versions of Aurral ignore pages and keep everything the plugin does now:
 tagging, **By work**, the menu items and the download source.
 

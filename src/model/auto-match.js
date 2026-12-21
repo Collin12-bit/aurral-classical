@@ -3281,6 +3281,32 @@ function repairUntitledRuns(catalogue, albumId, actor) {
   return repaired;
 }
 
+// Moves one realization's recordings, performers and contents to another
+// performance of the same album, then drops what is left of it. Its items
+// must already have moved.
+function absorbPerformance(db, { targetPw, targetPerformance, other, pw, performance, now }) {
+  db.prepare("UPDATE recording_content SET performance_work_id=? WHERE performance_work_id=?").run(targetPw, pw);
+  for (const link of db.prepare("SELECT id,source_id FROM relation WHERE kind='recording_performance' AND target_id=?").all(performance)) {
+    const already = db
+      .prepare("SELECT 1 FROM relation WHERE kind='recording_performance' AND source_id=? AND target_id=?")
+      .get(link.source_id, targetPerformance);
+    if (already) db.prepare("DELETE FROM relation WHERE id=?").run(link.id);
+    else db.prepare("UPDATE relation SET target_id=? WHERE id=?").run(targetPerformance, link.id);
+  }
+  // The performers each part credited, kept once.
+  db.prepare(
+    `UPDATE credit SET target_id=? WHERE target_id=? AND NOT EXISTS(SELECT 1 FROM credit c WHERE c.target_id=?
+       AND c.contributor_id=credit.contributor_id AND c.role=credit.role AND c.instrument IS credit.instrument)`,
+  ).run(targetPerformance, performance, targetPerformance);
+  db.prepare("DELETE FROM credit WHERE target_id=?").run(performance);
+  db.prepare("DELETE FROM realization WHERE id=?").run(other);
+  if (!db.prepare("SELECT 1 FROM realization WHERE performance_work_id=?").get(pw)) {
+    db.prepare("DELETE FROM relation WHERE id=?").run(pw);
+    if (!db.prepare("SELECT 1 FROM relation WHERE source_id=? OR target_id=?").get(performance, performance))
+      db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id=? AND deleted_at IS NULL").run(now, now, performance);
+  }
+}
+
 // One performance of a catalogue-numbered work that an album's tracks split
 // into several recordings, one per composer credited ("Hexaméron, S. 392":
 // Liszt's introduction, then Thalberg's, Pixis's… variations), as matching
@@ -3350,29 +3376,7 @@ function joinSplitRecordings(catalogue, albumId, actor) {
       for (const other of realizations) {
         if (other === target) continue;
         const pw = items.find((item) => item.realization === other).pw;
-        const performance = performances.get(other);
-        db.prepare("UPDATE recording_content SET performance_work_id=? WHERE performance_work_id=?").run(targetPw, pw);
-        for (const link of db
-          .prepare("SELECT id,source_id FROM relation WHERE kind='recording_performance' AND target_id=?")
-          .all(performance)) {
-          const already = db
-            .prepare("SELECT 1 FROM relation WHERE kind='recording_performance' AND source_id=? AND target_id=?")
-            .get(link.source_id, targetPerformance);
-          if (already) db.prepare("DELETE FROM relation WHERE id=?").run(link.id);
-          else db.prepare("UPDATE relation SET target_id=? WHERE id=?").run(targetPerformance, link.id);
-        }
-        // The performers each part credited, kept once.
-        db.prepare(
-          `UPDATE credit SET target_id=? WHERE target_id=? AND NOT EXISTS(SELECT 1 FROM credit c WHERE c.target_id=?
-             AND c.contributor_id=credit.contributor_id AND c.role=credit.role AND c.instrument IS credit.instrument)`,
-        ).run(targetPerformance, performance, targetPerformance);
-        db.prepare("DELETE FROM credit WHERE target_id=?").run(performance);
-        db.prepare("DELETE FROM realization WHERE id=?").run(other);
-        if (!db.prepare("SELECT 1 FROM realization WHERE performance_work_id=?").get(pw)) {
-          db.prepare("DELETE FROM relation WHERE id=?").run(pw);
-          if (!db.prepare("SELECT 1 FROM relation WHERE source_id=? OR target_id=?").get(performance, performance))
-            db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id=? AND deleted_at IS NULL").run(now, now, performance);
-        }
+        absorbPerformance(db, { targetPw, targetPerformance, other, pw, performance: performances.get(other), now });
       }
       catalogue.audit(
         "work.join_split_recordings",
@@ -3382,6 +3386,140 @@ function joinSplitRecordings(catalogue, albumId, actor) {
       );
     });
     repaired++;
+  }
+  return repaired;
+}
+
+// One performance of a stage work (an opera, a ballet) that MusicBrainz
+// splits: a track inside the run whose recording it links to a sibling
+// version (Petrushka's 1946 revision, Aida in English) went to that
+// version's work. Tracks that follow one another on an album under one
+// title, by one composer, are one performance, so the stray tracks join the
+// work most of the run belongs to, each after the movement before it.
+// Only when both works came from MusicBrainz and no catalogue number tells
+// them apart, and no one picked, favourited or edited the stray tracks.
+function joinSiblingRuns(catalogue, albumId, actor) {
+  const db = catalogue.db;
+  const rows = db
+    .prepare(
+      `SELECT r.id AS realization,r.work_id AS work,r.performance_work_id AS pw,i.id,i.movement_id,t.evidence
+       FROM realization r JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL
+       JOIN realization_item i ON i.realization_id=r.id
+       JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+       ${albumId == null ? "" : "WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?"}`,
+    )
+    .all(...(albumId == null ? [] : [String(albumId)]))
+    .map((row) => {
+      const evidence = JSON.parse(row.evidence);
+      return {
+        ...row,
+        albumId: String(evidence.albumId),
+        discNumber: Number(evidence.hints?.discNumber) || 1,
+        trackNumber: Number(evidence.hints?.trackNumber),
+      };
+    })
+    .filter((row) => Number.isSafeInteger(row.trackNumber));
+  const titles = new Map();
+  const titleOf = (work) => {
+    if (!titles.has(work)) titles.set(work, String(resolvedName(catalogue, work, "title") || ""));
+    return titles.get(work);
+  };
+  // The whole title, less a trailing catalogue number ("Carmen, WD 31" is
+  // Carmen); "Volume 1" and "Volume 2" stay apart, as do two numbers.
+  const TRAILING_NUMBER = /,\s*([A-Z]{1,5}\.?\s*\d[\w./:-]*)\s*$/;
+  const nameOf = (work) => words(titleOf(work).replace(TRAILING_NUMBER, ""));
+  const numberOf = (work) => words(titleOf(work).match(TRAILING_NUMBER)?.[1] || "");
+  const sameWork = (a, b) =>
+    a === b || (nameOf(a) && nameOf(a) === nameOf(b) && (!numberOf(a) || !numberOf(b) || numberOf(a) === numberOf(b)));
+  const composers = (work) =>
+    db.prepare("SELECT contributor_id FROM credit WHERE target_id=? AND role='composer' AND state='active'").all(work).map((row) => row.contributor_id);
+  const identified = db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND provider='musicbrainz' AND state='active'");
+  const itemCount = db.prepare("SELECT count(*) AS n FROM realization_item WHERE realization_id=?");
+  const usedElsewhere = db.prepare("SELECT 1 FROM realization_item WHERE movement_id=? AND realization_id!=?");
+  const picked = db.prepare(
+    "SELECT 1 FROM user_work_state WHERE picked_realization_id=? UNION SELECT 1 FROM admin_work_pick WHERE realization_id=?",
+  );
+  const performanceOf = db.prepare("SELECT source_id FROM relation WHERE id=?");
+  const favourite = db.prepare("SELECT 1 FROM user_recording_state WHERE performance_id=?");
+  const byAlbum = new Map();
+  for (const row of rows) byAlbum.set(row.albumId, [...(byAlbum.get(row.albumId) || []), row]);
+  let repaired = 0;
+  for (const items of byAlbum.values()) {
+    const runs = [];
+    for (const item of items.sort(albumOrder)) {
+      const last = runs.at(-1)?.at(-1);
+      if (last && followsOn(last, item) && sameWork(last.work, item.work)) runs.at(-1).push(item);
+      else runs.push([item]);
+    }
+    for (const run of runs) {
+      const sizes = new Map();
+      for (const item of run) sizes.set(item.realization, (sizes.get(item.realization) || 0) + 1);
+      if (sizes.size < 2) continue;
+      const [target, most] = [...sizes].sort((a, b) => b[1] - a[1])[0];
+      const work = run.find((item) => item.realization === target).work;
+      // The run holds the whole of each recording, and the larger one is the
+      // performance.
+      if ([...sizes].some(([id, n]) => itemCount.get(id).n !== n)) continue;
+      if ([...sizes].some(([id, n]) => id !== target && n >= most)) continue;
+      const works = [...new Set(run.map((item) => item.work))];
+      if (works.length < 2 || works.some((id) => !identified.get(id))) continue;
+      const subjects = works.map((id) => catalogueSubject(titleOf(id))).filter(Boolean);
+      if (new Set(subjects).size > 1) continue;
+      const own = new Set(composers(work));
+      if (works.some((id) => !composers(id).some((person) => own.has(person)))) continue;
+      const strays = run.filter((item) => item.realization !== target);
+      if (strays.some((item) => item.work === work || item.movement_id == null || usedElsewhere.get(item.movement_id, item.realization))) continue;
+      const others = [...new Set(strays.map((item) => item.realization))];
+      if (others.some((id) => picked.get(id, id))) continue;
+      const performances = new Map(run.map((item) => [item.realization, performanceOf.get(item.pw)?.source_id]));
+      if (others.some((id) => !performances.get(id) || favourite.get(performances.get(id)))) continue;
+      const ids = works.flatMap((id) => [id, ...workMovements(catalogue, id).map((m) => m.id)]);
+      if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+      const targetPw = run.find((item) => item.realization === target).pw;
+      const now = Date.now();
+      transaction(db, () => {
+        // Each stray movement moves to the work, right after the movement
+        // of the track before it.
+        let after = null;
+        for (const item of run) {
+          if (item.realization === target) {
+            after = item.movement_id;
+            continue;
+          }
+          const position = after
+            ? db.prepare("SELECT position FROM relation WHERE kind='movement' AND source_id=? AND target_id=?").get(work, after).position + 1
+            : 1;
+          shiftUp(catalogue, "relation", "position", "kind='movement' AND source_id=?", [work], position);
+          db.prepare("UPDATE relation SET source_id=?,position=? WHERE kind='movement' AND source_id=? AND target_id=?").run(
+            work,
+            position,
+            item.work,
+            item.movement_id,
+          );
+          after = item.movement_id;
+        }
+        run.forEach((item, i) =>
+          db.prepare("UPDATE realization_item SET realization_id=?,sequence=? WHERE id=?").run(target, 2000000 + i + 1, item.id),
+        );
+        run.forEach((item, i) => db.prepare("UPDATE realization_item SET sequence=? WHERE id=?").run(i + 1, item.id));
+        for (const other of others)
+          absorbPerformance(db, {
+            targetPw,
+            targetPerformance: performances.get(target),
+            other,
+            pw: strays.find((item) => item.realization === other).pw,
+            performance: performances.get(other),
+            now,
+          });
+        catalogue.audit(
+          "work.join_sibling_runs",
+          work,
+          { albumId: run[0].albumId, joined: [...new Set(strays.map((item) => item.work))], tracks: strays.length },
+          actor,
+        );
+      });
+      repaired++;
+    }
   }
   return repaired;
 }
@@ -3755,6 +3893,7 @@ export function autoMatchTaggedWorks(
   if (allowStructuredTitles) repairUntitledRuns(catalogue, albumId, actor);
   repairSiblingJoins(catalogue, albumId, actor);
   joinSplitRecordings(catalogue, albumId, actor);
+  joinSiblingRuns(catalogue, albumId, actor);
   const groups = candidates(
     catalogue,
     albumId,
@@ -3797,6 +3936,8 @@ export function autoMatchTaggedWorks(
   let created = 0;
   for (const group of groups)
     if (createGroup(catalogue, group, actor, index)) created++;
+  // What this pass made from MusicBrainz's own links, put together at once.
+  if (created && albumId != null) joinSiblingRuns(catalogue, albumId, actor);
   keyMovementTitles(catalogue, { albumId });
   // Who plays each newly matched performance, from its tags; and where the
   // tags now disagree with a conductor an admin set.
