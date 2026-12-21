@@ -192,8 +192,8 @@ test("matching: a corroborated artist-field composer makes a work; an uncorrobor
   assert.equal(works.length, 1);
   const composer = c.db.prepare("SELECT contributor_id FROM credit WHERE target_id=? AND role='composer'").get(works[0].id).contributor_id;
   assert.equal(JSON.parse(c.db.prepare("SELECT a.value FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id WHERE f.target_id=? AND f.field='name'").get(composer).value), "Antonín Dvořák");
-  const review = c.db.prepare("SELECT evidence FROM review_item WHERE kind='auto_match' AND status='open'").all().map((row) => JSON.parse(row.evidence));
-  assert.ok(review.some((entry) => entry.reason === "uncertain-composer" && entry.albumId === "guest" && entry.composers[0] === "Anna Example"));
+  // "Anna Example" is only guessed from the artist field: no work, and nothing asked.
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
   // The album page names the performer without the composer.
   const page = renderAlbumPresentation(c, "dvorak");
   assert.equal(page.groups[0].items[0].performer, "Czech Philharmonic");

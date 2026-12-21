@@ -137,14 +137,10 @@ export class Metadata {
       const affected = new Set([...known, ...Object.keys(fields)]);
       // Materialize the prior display so stale/deleted responses cannot choose another provider silently.
       for (const field of affected) this.resolve(target, field);
+      // A match MusicBrainz isn't sure of changes nothing.
       if (confidence < 0.95) {
-        this.catalogue.review("provider_match", target, {
-          provider,
-          recordId,
-          confidence,
-          fields,
-        });
-        return { review: true };
+        this.catalogue.audit("provider.declined", target, { provider, recordId, confidence });
+        return { declined: true };
       }
       if (state !== "active") {
         this.db
@@ -152,11 +148,7 @@ export class Metadata {
             "UPDATE assertion SET state=? WHERE target_id=? AND provider=? AND record_id=? AND state!='superseded'",
           )
           .run(state, target, provider, recordId);
-        this.catalogue.reviewEntry("provider_state", target, `${provider}:${recordId}`, {
-          provider,
-          recordId,
-          state,
-        });
+
       } else {
         // An admin's value, or a blank they set, holds over what a provider
         // says: a manual value not pinned yet is pinned before the provider's
@@ -184,11 +176,7 @@ export class Metadata {
                 "UPDATE assertion SET state='stale' WHERE target_id=? AND field=? AND provider=? AND record_id=? AND state!='superseded'",
               )
               .run(target, field, provider, recordId);
-            this.catalogue.reviewEntry("provider_omission", target, `${provider}:${recordId}:${field}`, {
-              provider,
-              recordId,
-              field,
-            });
+
           }
       }
       this.db
@@ -282,17 +270,8 @@ export class Metadata {
         providers[0] ||
         rows.find((r) => r.source === "manual") ||
         rows.find((r) => r.source === "derived");
-    // A pinned field is settled; its providers disagreeing needs no review.
-    if (
-      !pin &&
-      providers.length > 1 &&
-      providers.some((r) => r.value !== providers[0].value)
-    )
-      this.catalogue.reviewEntry("provider_conflict", target, field, {
-        field,
-        assertions: providers.map((r) => r.id),
-        values: providers.map((r) => ({ provider: r.provider, recordId: r.record_id, value: JSON.parse(r.value) })),
-      });
+    // Providers that disagree are settled by their order; an admin can pin
+    // another value.
     if (!chosen)
       return {
         value: undefined,

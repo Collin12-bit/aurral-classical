@@ -36569,7 +36569,9 @@ CREATE TABLE crawl_artist (
     // are albums with tracks left unsure, for the rules that now decide
     // them, albums whose movements didn't map onto their work's, and
     // albums of performers asked about; questions about those are closed,
-    // since no page answers them. Identified works with no movements have
+    // since no page answers them; so are the questions no rule replaced
+    // with a rescan (an uncertain or shared composer name, a deleted work,
+    // a provider's doubtful match). Identified works with no movements have
     // their English names looked up again, for a piece titled as its set.
     version: 7,
     sql: `
@@ -36577,14 +36579,16 @@ CREATE TEMP TABLE rescan AS SELECT DISTINCT CAST(json_extract(t.evidence,'$.albu
  FROM review_item v JOIN track_link t ON t.id=v.target_id
  WHERE v.status='open' AND (v.kind='track_link' OR (v.kind='classification' AND t.state='active'));
 INSERT INTO rescan SELECT DISTINCT CAST(json_extract(evidence,'$.albumId') AS TEXT) FROM review_item
- WHERE kind='auto_match' AND status='open' AND json_extract(evidence,'$.reason')='movement-mismatch';
+ WHERE kind='auto_match' AND status='open' AND json_extract(evidence,'$.reason') IN ('movement-mismatch','ambiguous-work');
 INSERT INTO rescan SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) FROM review_item v
  JOIN relation pw ON pw.kind='performance_work' AND (pw.source_id=v.target_id OR pw.source_id IN (SELECT target_id FROM credit WHERE contributor_id=v.target_id))
  JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id
  JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
  WHERE v.kind='contributor_identity' AND v.status='open';
 UPDATE review_item SET status='resolved' WHERE kind='classification' AND status='open';
-UPDATE review_item SET status='resolved' WHERE kind='auto_match' AND status='open' AND json_extract(evidence,'$.reason')='movement-mismatch';
+UPDATE review_item SET status='resolved' WHERE status='open' AND (kind='auto_match'
+ OR kind IN ('credit_conflict','provider_match','provider_state','provider_omission','provider_conflict')
+ OR (kind='identity' AND json_extract(evidence,'$.reason') IS NULL));
 UPDATE album_source SET signature=NULL,scanned_at=NULL WHERE album_id IN (SELECT album_id FROM rescan);
 UPDATE entity SET data=json_remove(data,'$.englishChecked') WHERE kind='work' AND deleted_at IS NULL
  AND EXISTS(SELECT 1 FROM external_identity x WHERE x.entity_id=entity.id AND x.provider='musicbrainz' AND x.record_kind='work' AND x.state='active')
@@ -36995,13 +36999,7 @@ var Catalogue = class {
         `SELECT entity_id FROM external_identity WHERE provider=? AND record_kind=? AND record_id=? AND state='active'`
       ).get(provider, recordKind, recordId);
       if (confidence < threshold || existing && existing.entity_id !== entity) {
-        this.review("identity", entity, {
-          provider,
-          recordKind,
-          recordId,
-          confidence,
-          evidence
-        });
+        this.audit("identity.declined", entity, { provider, recordKind, recordId, confidence, heldBy: existing?.entity_id ?? null });
         return false;
       }
       this.db.prepare(
@@ -37311,23 +37309,13 @@ var Metadata = class {
       const affected = /* @__PURE__ */ new Set([...known, ...Object.keys(fields)]);
       for (const field of affected) this.resolve(target, field);
       if (confidence < 0.95) {
-        this.catalogue.review("provider_match", target, {
-          provider,
-          recordId,
-          confidence,
-          fields
-        });
-        return { review: true };
+        this.catalogue.audit("provider.declined", target, { provider, recordId, confidence });
+        return { declined: true };
       }
       if (state !== "active") {
         this.db.prepare(
           "UPDATE assertion SET state=? WHERE target_id=? AND provider=? AND record_id=? AND state!='superseded'"
         ).run(state, target, provider, recordId);
-        this.catalogue.reviewEntry("provider_state", target, `${provider}:${recordId}`, {
-          provider,
-          recordId,
-          state
-        });
       } else {
         if (keepManual)
           for (const field of Object.keys(fields)) {
@@ -37348,11 +37336,6 @@ var Metadata = class {
             this.db.prepare(
               "UPDATE assertion SET state='stale' WHERE target_id=? AND field=? AND provider=? AND record_id=? AND state!='superseded'"
             ).run(target, field, provider, recordId);
-            this.catalogue.reviewEntry("provider_omission", target, `${provider}:${recordId}:${field}`, {
-              provider,
-              recordId,
-              field
-            });
           }
       }
       this.db.prepare(
@@ -37420,12 +37403,6 @@ var Metadata = class {
       chosen = previous;
     else
       chosen = providers[0] || rows.find((r) => r.source === "manual") || rows.find((r) => r.source === "derived");
-    if (!pin && providers.length > 1 && providers.some((r) => r.value !== providers[0].value))
-      this.catalogue.reviewEntry("provider_conflict", target, field, {
-        field,
-        assertions: providers.map((r) => r.id),
-        values: providers.map((r) => ({ provider: r.provider, recordId: r.record_id, value: JSON.parse(r.value) }))
-      });
     if (!chosen)
       return {
         value: void 0,
@@ -37723,12 +37700,6 @@ function contributorIndex(c) {
   }
   return byName;
 }
-function raiseReview(c, kind, target, evidence) {
-  const settled = c.db.prepare("SELECT 1 FROM review_item WHERE kind=? AND target_id=? AND status='resolved' AND json_extract(evidence,'$.key')=? LIMIT 1").get(kind, target, evidence.key);
-  if (settled) return false;
-  c.review(kind, target, evidence);
-  return true;
-}
 var artistIdOf = (c, id) => c.db.prepare("SELECT record_id FROM external_identity WHERE entity_id=? AND provider='musicbrainz' AND record_kind='artist' AND state='active'").get(id)?.record_id || null;
 function contributorFor(c, index, name, { mbid = null, kind = "person", metadata = new Metadata(c) } = {}) {
   const key = words(name);
@@ -37793,29 +37764,6 @@ function deriveCredits(c, { albumId = null } = {}) {
     }
   }
   return added;
-}
-function conductorConflicts(c, { albumId = null } = {}) {
-  const rows = c.db.prepare(
-    `SELECT DISTINCT k.target_id AS performance FROM credit k
-       JOIN relation pw ON pw.source_id=k.target_id AND pw.kind='performance_work' JOIN realization r ON r.performance_work_id=pw.id
-       JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
-       WHERE k.role='conductor' AND k.source='manual' AND k.state='active'
-       ${albumId == null ? "" : "AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?"}`
-  ).all(...albumId == null ? [] : [String(albumId)]);
-  const tracksOf = c.db.prepare(
-    `SELECT DISTINCT t.evidence FROM relation pw JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id
-     JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active' WHERE pw.kind='performance_work' AND pw.source_id=?`
-  );
-  let raised = 0;
-  for (const { performance: performance2 } of rows) {
-    const tagged = [...new Set(tracksOf.all(performance2).map((row) => text(JSON.parse(row.evidence).hints?.conductor)))];
-    if (tagged.length !== 1 || !tagged[0]) continue;
-    const credited = c.db.prepare("SELECT contributor_id AS id FROM credit WHERE target_id=? AND role='conductor' AND state='active' ORDER BY id").all(performance2).map((row) => row.id);
-    const names = credited.flatMap((id) => [resolvedName(c, id, "name"), ...c.db.prepare("SELECT text FROM alias WHERE entity_id=?").all(id).map((row) => row.text)]).map((name) => words(String(name ?? "")));
-    if (names.includes(words(tagged[0]))) continue;
-    if (raiseReview(c, "credit_conflict", performance2, { reason: "conductor", role: "conductor", tagged: tagged[0], credited, key: `conductor|${words(tagged[0])}|${credited.join(",")}` })) raised++;
-  }
-  return raised;
 }
 
 // src/search/normalize.js
@@ -39206,18 +39154,7 @@ function madeBeforeSuffixes(catalogue, group) {
   return typeof title === "string" && catalogueSubject(title) === catalogueSubject(wanted);
 }
 function createGroup(catalogue, group, actor, index) {
-  if (group.composerSource?.confidence === "medium") {
-    const tracks = [...group.tracks].sort(albumOrder);
-    catalogue.review("auto_match", tracks[0].id, {
-      reason: "uncertain-composer",
-      composers: group.composers,
-      work: group.work,
-      source: "artist field",
-      albumId: group.albumId,
-      tracks: tracks.map((t) => t.id)
-    });
-    return false;
-  }
+  if (group.composerSource?.confidence === "medium") return false;
   if (group.tracks.some((track) => track.attached))
     return extendRealization(catalogue, group, actor, index);
   const metadata = new Metadata(catalogue);
@@ -39335,29 +39272,11 @@ function createGroup(catalogue, group, actor, index) {
         if (sameName2.some((id) => artistIdOf2(catalogue, id) === mbid)) return false;
         return sameName2.filter((id) => !artistIdOf2(catalogue, id)).length > 1;
       });
-      if (ambiguous.length) {
-        catalogue.review("auto_match", ordered[0].id, {
-          reason: "ambiguous-composer",
-          composers: ambiguous,
-          candidates: ambiguous.flatMap((name) => index.people.get(words3(name))),
-          albumId: group.albumId,
-          tracks: ordered.map((t) => t.id)
-        });
-        return false;
-      }
+      if (ambiguous.length) return false;
       const suppressed = suppressionKeys(group.work, group.composers, group.providerWorkId).find(
         (key2) => catalogue.db.prepare("SELECT 1 FROM match_suppression WHERE key=?").get(key2)
       );
-      if (suppressed) {
-        catalogue.review("auto_match", ordered[0].id, {
-          reason: "deleted-work",
-          suppression: suppressed,
-          work: group.work,
-          albumId: group.albumId,
-          tracks: ordered.map((t) => t.id)
-        });
-        return false;
-      }
+      if (suppressed) return false;
       work = catalogue.createEntity("work");
       metadata.derived(work, "title", group.work);
       group.composers.forEach((name, i) => {
@@ -41007,7 +40926,6 @@ function autoMatchTaggedWorks(catalogue, {
   repairTagArtistIds(catalogue, { albumId, actor });
   deriveCredits(catalogue, { albumId });
   settleContributorReviews(catalogue, albumId, actor);
-  conductorConflicts(catalogue, { albumId });
   linkReissues(catalogue, { albumId });
   resolveSettledReviews(catalogue, albumId, actor);
   return { created, candidates: groups.length };
@@ -42458,6 +42376,24 @@ function reconcileTracks(catalogue, snapshot, album) {
     const demand = /* @__PURE__ */ new Map();
     for (const c of candidates2)
       for (const item of c.items) demand.set(item, (demand.get(item) || 0) + 1);
+    const contested = candidates2.filter((c) => !owners.has(c) && c.items.length && (c.items.length > 1 || c.items.some((item) => demand.get(item) > 1)));
+    if (contested.length) {
+      const closeness = (old, item) => {
+        const evidence = JSON.parse(old.evidence);
+        return (item.path === evidence.path ? 8 : 0) + (item.coreId === old.core_id ? 4 : 0) + (item.fileId === old.file_id ? 2 : 0) + (item.hints?.trackNumber != null && item.hints.trackNumber === evidence.hints?.trackNumber && (item.hints?.discNumber ?? 1) === (evidence.hints?.discNumber ?? 1) ? 1 : 0);
+      };
+      const order2 = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+      const pairs = contested.flatMap((c) => c.items.map((item) => ({ c, item, score: closeness(c.old, item) }))).sort((a, b) => b.score - a.score || order2(a.c.old.id, b.c.old.id) || order2(String(a.item.path), String(b.item.path)));
+      const paired = /* @__PURE__ */ new Map(), taken = /* @__PURE__ */ new Set();
+      for (const { c, item } of pairs)
+        if (!paired.has(c) && !taken.has(item)) {
+          paired.set(c, item);
+          taken.add(item);
+        }
+      for (const c of contested) c.items = paired.has(c) ? [paired.get(c)] : [];
+      demand.clear();
+      for (const c of candidates2) for (const item of c.items) demand.set(item, (demand.get(item) || 0) + 1);
+    }
     const rows = [], now = Date.now();
     if (album == null)
       db.prepare("UPDATE track_link SET state='missing' WHERE instance_id=?").run(snapshot.instanceId);
@@ -42508,14 +42444,8 @@ function reconcileTracks(catalogue, snapshot, album) {
           continue;
         }
         if (changedEpoch || items.length || reused.length) {
-          db.prepare(
-            "UPDATE track_link SET state='review',updated_at=? WHERE id=?"
-          ).run(now, old.id);
-          catalogue.review("track_link", old.id, {
-            epochChanged: !!changedEpoch,
-            candidates: items,
-            reused
-          });
+          db.prepare("UPDATE review_item SET status='resolved' WHERE kind='track_link' AND target_id=? AND status='open'").run(old.id);
+          catalogue.audit("track.unmatched", old.id, { epochChanged: !!changedEpoch, generation: snapshot.generation });
         }
       }
     }

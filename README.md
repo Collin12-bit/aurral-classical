@@ -279,9 +279,17 @@ stay with it. Plugin 3.0.0 failed to recognize files read by 2.x and made a seco
 of each; those copies are folded back into the originals at the album's next scan, and
 the catalogue rereads the albums concerned once after the update. Where the copy has
 since been edited or placed in a better work, the copy is kept and the original
-retired. A file that now holds another recording is treated as a new track. None of
-this asks a question: there is no page to answer one, so each case has a rule that keeps
-the music where you can play it.
+retired. A file that now holds another recording is treated as a new track. Identical
+copies of one recording are paired with the tracks they were, closest first (the same
+path, then Aurral's track and file, then the track number), and a file nothing is sure
+of is read as a new track. None of this asks a question: each case has a rule that
+keeps the music where you can play it.
+
+The plugin asks nothing anywhere else either. A composer guessed only from the artist
+field, or a name several composers share, makes no work: MusicBrainz's identification,
+which names the composer by ID, places those tracks. A work an admin deleted isn't made
+again. A conductor an admin credited stays credited whatever the tags say later, and a
+MusicBrainz match the plugin isn't sure of changes nothing.
 
 Older versions of Aurral ignore pages and keep everything the plugin does now:
 tagging, **By work**, the menu items and the download source.

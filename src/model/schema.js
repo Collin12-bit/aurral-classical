@@ -256,7 +256,9 @@ CREATE TABLE crawl_artist (
     // are albums with tracks left unsure, for the rules that now decide
     // them, albums whose movements didn't map onto their work's, and
     // albums of performers asked about; questions about those are closed,
-    // since no page answers them. Identified works with no movements have
+    // since no page answers them; so are the questions no rule replaced
+    // with a rescan (an uncertain or shared composer name, a deleted work,
+    // a provider's doubtful match). Identified works with no movements have
     // their English names looked up again, for a piece titled as its set.
     version: 7,
     sql: `
@@ -264,14 +266,16 @@ CREATE TEMP TABLE rescan AS SELECT DISTINCT CAST(json_extract(t.evidence,'$.albu
  FROM review_item v JOIN track_link t ON t.id=v.target_id
  WHERE v.status='open' AND (v.kind='track_link' OR (v.kind='classification' AND t.state='active'));
 INSERT INTO rescan SELECT DISTINCT CAST(json_extract(evidence,'$.albumId') AS TEXT) FROM review_item
- WHERE kind='auto_match' AND status='open' AND json_extract(evidence,'$.reason')='movement-mismatch';
+ WHERE kind='auto_match' AND status='open' AND json_extract(evidence,'$.reason') IN ('movement-mismatch','ambiguous-work');
 INSERT INTO rescan SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) FROM review_item v
  JOIN relation pw ON pw.kind='performance_work' AND (pw.source_id=v.target_id OR pw.source_id IN (SELECT target_id FROM credit WHERE contributor_id=v.target_id))
  JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id
  JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
  WHERE v.kind='contributor_identity' AND v.status='open';
 UPDATE review_item SET status='resolved' WHERE kind='classification' AND status='open';
-UPDATE review_item SET status='resolved' WHERE kind='auto_match' AND status='open' AND json_extract(evidence,'$.reason')='movement-mismatch';
+UPDATE review_item SET status='resolved' WHERE status='open' AND (kind='auto_match'
+ OR kind IN ('credit_conflict','provider_match','provider_state','provider_omission','provider_conflict')
+ OR (kind='identity' AND json_extract(evidence,'$.reason') IS NULL));
 UPDATE album_source SET signature=NULL,scanned_at=NULL WHERE album_id IN (SELECT album_id FROM rescan);
 UPDATE entity SET data=json_remove(data,'$.englishChecked') WHERE kind='work' AND deleted_at IS NULL
  AND EXISTS(SELECT 1 FROM external_identity x WHERE x.entity_id=entity.id AND x.provider='musicbrainz' AND x.record_kind='work' AND x.state='active')

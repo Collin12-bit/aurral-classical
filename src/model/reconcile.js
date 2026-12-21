@@ -192,6 +192,35 @@ function reconcileTracks(catalogue, snapshot, album) {
     const demand = new Map();
     for (const c of candidates)
       for (const item of c.items) demand.set(item, (demand.get(item) || 0) + 1);
+    // Links and files that could each be several of the others (identical
+    // copies of one recording): paired one to one, closest first (the same
+    // path, then Aurral's track, its file, then the track number), where an
+    // earlier version left them all waiting on a question no page asks.
+    const contested = candidates.filter((c) => !owners.has(c) && c.items.length && (c.items.length > 1 || c.items.some((item) => demand.get(item) > 1)));
+    if (contested.length) {
+      const closeness = (old, item) => {
+        const evidence = JSON.parse(old.evidence);
+        return (
+          (item.path === evidence.path ? 8 : 0) +
+          (item.coreId === old.core_id ? 4 : 0) +
+          (item.fileId === old.file_id ? 2 : 0) +
+          (item.hints?.trackNumber != null && item.hints.trackNumber === evidence.hints?.trackNumber && (item.hints?.discNumber ?? 1) === (evidence.hints?.discNumber ?? 1) ? 1 : 0)
+        );
+      };
+      const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+      const pairs = contested
+        .flatMap((c) => c.items.map((item) => ({ c, item, score: closeness(c.old, item) })))
+        .sort((a, b) => b.score - a.score || order(a.c.old.id, b.c.old.id) || order(String(a.item.path), String(b.item.path)));
+      const paired = new Map(), taken = new Set();
+      for (const { c, item } of pairs)
+        if (!paired.has(c) && !taken.has(item)) {
+          paired.set(c, item);
+          taken.add(item);
+        }
+      for (const c of contested) c.items = paired.has(c) ? [paired.get(c)] : [];
+      demand.clear();
+      for (const c of candidates) for (const item of c.items) demand.set(item, (demand.get(item) || 0) + 1);
+    }
     const rows = [],
       now = Date.now();
     if (album == null)
@@ -266,15 +295,12 @@ function reconcileTracks(catalogue, snapshot, album) {
           catalogue.audit("track.replaced", old.id, { by: reused.map((item) => item.fileId), generation: snapshot.generation });
           continue;
         }
+        // Nothing left that is surely this file (Aurral's library was made
+        // anew, or its file went to another link): it is gone, as a deleted
+        // file is, and the files are read as new tracks.
         if (changedEpoch || items.length || reused.length) {
-          db.prepare(
-            "UPDATE track_link SET state='review',updated_at=? WHERE id=?",
-          ).run(now, old.id);
-          catalogue.review("track_link", old.id, {
-            epochChanged: !!changedEpoch,
-            candidates: items,
-            reused,
-          });
+          db.prepare("UPDATE review_item SET status='resolved' WHERE kind='track_link' AND target_id=? AND status='open'").run(old.id);
+          catalogue.audit("track.unmatched", old.id, { epochChanged: !!changedEpoch, generation: snapshot.generation });
         }
       }
     }

@@ -315,13 +315,13 @@ test("#14 multiple historical reviews claiming the same file require a decision"
   assert.deepEqual(c.db.prepare("PRAGMA foreign_key_check").all(), []);
 });
 
-test("#14 multiple current tracks claiming the same stable file stay ambiguous", async (t) => {
+test("#14 of several current tracks claiming the same stable file, the closest keeps the link and the other is new; nothing is asked", async (t) => {
   const { c } = await retagCatalogue(t);
   const [old] = reconcile(c, snapshot([priorContainer()], 1));
-  const result = reconcile(c, snapshot([retagged(), retagged({ coreId: "another-track" })], 2));
-  assert.deepEqual(result, []);
-  assert.equal(c.db.prepare("SELECT state FROM track_link WHERE id=?").get(old.id).state, "review");
-  assert.equal(c.db.prepare("SELECT count(*) AS n FROM track_link").get().n, 1);
-  const review = c.db.prepare("SELECT evidence FROM review_item WHERE target_id=? AND status='open'").get(old.id);
-  assert.equal(JSON.parse(review.evidence).candidates.length, 2);
+  const result = reconcile(c, snapshot([retagged({ coreId: "another-track" }), retagged()], 2));
+  assert.equal(result.length, 2);
+  assert.equal(c.db.prepare("SELECT state FROM track_link WHERE id=?").get(old.id).state, "active");
+  assert.ok(["another-track", retagged().coreId].includes(c.db.prepare("SELECT core_id FROM track_link WHERE id=?").get(old.id).core_id));
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM track_link").get().n, 2);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
 });

@@ -98,17 +98,6 @@ export function contributorIndex(c) {
   return byName;
 }
 
-// A review an admin dismissed or decided is not raised again for the same
-// target and evidence (`evidence.key`): new evidence asks again (E3's rule).
-export function raiseReview(c, kind, target, evidence) {
-  const settled = c.db
-    .prepare("SELECT 1 FROM review_item WHERE kind=? AND target_id=? AND status='resolved' AND json_extract(evidence,'$.key')=? LIMIT 1")
-    .get(kind, target, evidence.key);
-  if (settled) return false;
-  c.review(kind, target, evidence);
-  return true;
-}
-
 const artistIdOf = (c, id) =>
   c.db.prepare("SELECT record_id FROM external_identity WHERE entity_id=? AND provider='musicbrainz' AND record_kind='artist' AND state='active'").get(id)?.record_id || null;
 
@@ -203,7 +192,8 @@ export function deriveCredits(c, { albumId = null } = {}) {
 }
 
 // A conductor an admin credited by hand, and tags that now name someone
-// else: the admin decides. Derivation never touches their credit.
+// else: the admin's credit stands (derivation never touches it). Listed on
+// the admin page, nothing asked.
 export function conductorConflicts(c, { albumId = null } = {}) {
   const rows = c.db
     .prepare(
@@ -218,7 +208,7 @@ export function conductorConflicts(c, { albumId = null } = {}) {
     `SELECT DISTINCT t.evidence FROM relation pw JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id
      JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active' WHERE pw.kind='performance_work' AND pw.source_id=?`,
   );
-  let raised = 0;
+  const conflicts = [];
   for (const { performance } of rows) {
     const tagged = [...new Set(tracksOf.all(performance).map((row) => text(JSON.parse(row.evidence).hints?.conductor)))];
     // Only when every track names the same conductor.
@@ -226,7 +216,7 @@ export function conductorConflicts(c, { albumId = null } = {}) {
     const credited = c.db.prepare("SELECT contributor_id AS id FROM credit WHERE target_id=? AND role='conductor' AND state='active' ORDER BY id").all(performance).map((row) => row.id);
     const names = credited.flatMap((id) => [resolvedName(c, id, "name"), ...c.db.prepare("SELECT text FROM alias WHERE entity_id=?").all(id).map((row) => row.text)]).map((name) => words(String(name ?? "")));
     if (names.includes(words(tagged[0]))) continue;
-    if (raiseReview(c, "credit_conflict", performance, { reason: "conductor", role: "conductor", tagged: tagged[0], credited, key: `conductor|${words(tagged[0])}|${credited.join(",")}` })) raised++;
+    conflicts.push({ performance, tagged: tagged[0], credited });
   }
-  return raised;
+  return conflicts;
 }

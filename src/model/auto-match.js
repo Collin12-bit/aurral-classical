@@ -3,7 +3,7 @@ import { Metadata } from "./metadata.js";
 import { transaction } from "./database.js";
 import { catalogueNumber, catalogueOwner, cataloguePiece, foldedCatalogue } from "../works.js";
 import { artistCredits, composersOf } from "./credits.js";
-import { artistIds, conductorConflicts, contributorIndex, deriveCredits } from "./contributors.js";
+import { artistIds, contributorIndex, deriveCredits } from "./contributors.js";
 import { linkReissues } from "./reissues.js";
 import { skeleton } from "../search/normalize.js";
 
@@ -1709,20 +1709,9 @@ function madeBeforeSuffixes(catalogue, group) {
 }
 
 function createGroup(catalogue, group, actor, index) {
-  // A composer read from the artist field with nothing to back it up: an
-  // admin confirms before any work is made.
-  if (group.composerSource?.confidence === "medium") {
-    const tracks = [...group.tracks].sort(albumOrder);
-    catalogue.review("auto_match", tracks[0].id, {
-      reason: "uncertain-composer",
-      composers: group.composers,
-      work: group.work,
-      source: "artist field",
-      albumId: group.albumId,
-      tracks: tracks.map((t) => t.id),
-    });
-    return false;
-  }
+  // A composer read from the artist field with nothing to back it up makes
+  // no work: the tracks wait for MusicBrainz's identification instead.
+  if (group.composerSource?.confidence === "medium") return false;
   if (group.tracks.some((track) => track.attached))
     return extendRealization(catalogue, group, actor, index);
   const metadata = new Metadata(catalogue);
@@ -1921,31 +1910,16 @@ function createGroup(catalogue, group, actor, index) {
         if (sameName.some((id) => artistIdOf(catalogue, id) === mbid)) return false;
         return sameName.filter((id) => !artistIdOf(catalogue, id)).length > 1;
       });
-      if (ambiguous.length) {
-        catalogue.review("auto_match", ordered[0].id, {
-          reason: "ambiguous-composer",
-          composers: ambiguous,
-          candidates: ambiguous.flatMap((name) => index.people.get(words(name))),
-          albumId: group.albumId,
-          tracks: ordered.map((t) => t.id),
-        });
-        return false;
-      }
+      // Which of several same-named composers wrote it is not guessed (two
+      // Johann Strausses): no work is made, and MusicBrainz's
+      // identification, which names the composer by ID, places the tracks.
+      if (ambiguous.length) return false;
       // An admin deleted this work: matching never makes it again on its
-      // own; the album waits in review until the admin allows it.
+      // own, until the admin allows it on the admin page.
       const suppressed = suppressionKeys(group.work, group.composers, group.providerWorkId).find((key) =>
         catalogue.db.prepare("SELECT 1 FROM match_suppression WHERE key=?").get(key),
       );
-      if (suppressed) {
-        catalogue.review("auto_match", ordered[0].id, {
-          reason: "deleted-work",
-          suppression: suppressed,
-          work: group.work,
-          albumId: group.albumId,
-          tracks: ordered.map((t) => t.id),
-        });
-        return false;
-      }
+      if (suppressed) return false;
       work = catalogue.createEntity("work");
       metadata.derived(work, "title", group.work);
       // An ambiguous composer stops the group before this (ambiguous-composer).
@@ -4176,7 +4150,6 @@ export function autoMatchTaggedWorks(
   repairTagArtistIds(catalogue, { albumId, actor });
   deriveCredits(catalogue, { albumId });
   settleContributorReviews(catalogue, albumId, actor);
-  conductorConflicts(catalogue, { albumId });
   // One performance on several releases, stored once its performers are known.
   linkReissues(catalogue, { albumId });
   resolveSettledReviews(catalogue, albumId, actor);

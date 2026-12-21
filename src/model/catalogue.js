@@ -263,13 +263,9 @@ export class Catalogue {
         confidence < threshold ||
         (existing && existing.entity_id !== entity)
       ) {
-        this.review("identity", entity, {
-          provider,
-          recordKind,
-          recordId,
-          confidence,
-          evidence,
-        });
+        // Kept by the entity that holds it (or not taken, below the
+        // threshold); noted, not asked about.
+        this.audit("identity.declined", entity, { provider, recordKind, recordId, confidence, heldBy: existing?.entity_id ?? null });
         return false;
       }
       this.db
