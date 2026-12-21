@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { migrations as shippedMigrations } from "./schema.js";
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export function validateDatabase(db) {
   if (

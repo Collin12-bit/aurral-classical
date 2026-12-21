@@ -245,3 +245,51 @@ test("volumes of a set are not one performance, however alike their titles", asy
   autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true, providerMatches: matches });
   assert.equal(new Set(placed(c).map((row) => row.work)).size, 2);
 });
+
+// Piano arrangements of two songs from one set, which MusicBrainz files
+// under the set.
+const romances = (albumId) =>
+  ["Lilacs, op. 21 no. 5 (Version for Piano)", "How Fair This Spot, op. 21 no. 7 (Transcr. Volodos for Piano)"].map((title, i) => ({
+    coreId: `${albumId}-${i}`,
+    fileId: `${albumId}-${i}`,
+    path: `/library/${albumId}/${i}.flac`,
+    size: 1000,
+    durationMs: 60000,
+    fingerprint: `audio-sha256-v2:${albumId}-${i}`,
+    albumId,
+    hints: { title, album: "Rachmaninoff / Tchaikovsky", composer: ["Sergei Rachmaninoff"], work: "", trackNumber: 8 + i, discNumber: 1, genres: ["Classical"] },
+  }));
+const inSongSet = (c) =>
+  new Map(
+    c.db
+      .prepare("SELECT id,json_extract(evidence,'$.hints.title') AS title FROM track_link")
+      .all()
+      .map(({ id, title }) => [id, { work: "12 Romances, op. 21", workId: "mb-romances", movement: title.split(" (")[0], leafWorkId: `leaf-${title}`, composers: ["Sergei Rachmaninoff"], composerIds: {}, aliases: [] }]),
+  );
+const titles = (c) =>
+  c.db
+    .prepare("SELECT DISTINCT r.work_id AS work FROM realization r")
+    .all()
+    .map((row) => resolvedName(c, row.work, "title"))
+    .sort();
+
+test("an arrangement a track's title names is a piece of its own, though MusicBrainz files it under the original", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  scan(c, romances("A"));
+  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true, providerMatches: inSongSet(c) });
+  assert.ok(!titles(c).includes("12 Romances, op. 21"), JSON.stringify(titles(c)));
+});
+
+test("arrangements an earlier pass filed under the original are made pieces of their own", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  // Read first without the arrangement in the title, as MusicBrainz files them.
+  const plain = romances("A").map((track) => ({ ...track, hints: { ...track.hints, title: track.hints.title.split(" (")[0] } }));
+  scan(c, plain);
+  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true, providerMatches: inSongSet(c) });
+  assert.deepEqual(titles(c), ["12 Romances, op. 21"]);
+  scan(c, romances("A"));
+  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  assert.deepEqual(titles(c), ["How Fair This Spot, op. 21 no. 7 (Transcr. Volodos for Piano)", "Lilacs, op. 21 no. 5 (Version for Piano)"]);
+});

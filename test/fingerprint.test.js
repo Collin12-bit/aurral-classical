@@ -81,11 +81,13 @@ test("a retag keeps the track link active and its work attachment", async (t) =>
     c.db.prepare("SELECT count(*) AS n FROM track_link").get().n,
     1,
   );
-  // Different audio at the same path is still never silently reassigned.
-  reconcile(c, snapshot([item({ fingerprint: `${AUDIO_PREFIX}y`, size: 1400 })], 4));
+  // Different audio at the same path is still never silently reassigned:
+  // the old file is gone and the new one is a link of its own.
+  const [other] = reconcile(c, snapshot([item({ fingerprint: `${AUDIO_PREFIX}y`, size: 1400 })], 4));
+  assert.notEqual(other.id, link.id);
   assert.equal(
     c.db.prepare("SELECT state FROM track_link WHERE id=?").get(link.id).state,
-    "review",
+    "missing",
   );
 });
 
@@ -257,10 +259,12 @@ for (const edit of ["track", "movement", "classification"]) {
     const parts = s.parts(), items = c.db.prepare("SELECT * FROM realization_item ORDER BY id").all();
     reconcile(c, snapshot([s.next, s.second], 2));
     assert.equal(c.db.prepare("SELECT state FROM track_link WHERE id=?").get(s.newer).state, "active");
-    assert.equal(c.db.prepare("SELECT state FROM track_link WHERE id=?").get(s.original[0].id).state, "review");
+    // The edited newer link is kept; the old one is retired, not deleted.
+    assert.equal(c.db.prepare("SELECT state FROM track_link WHERE id=?").get(s.original[0].id).state, "missing");
     assert.deepEqual(s.parts(), parts);
     assert.deepEqual(c.db.prepare("SELECT * FROM realization_item ORDER BY id").all(), items);
-    assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE kind='track_link' AND status='open'").get().n, 1);
+    assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE kind='track_link' AND status='open'").get().n, 0);
+    assert.equal(c.db.prepare("SELECT count(*) AS n FROM audit_event WHERE action='track.superseded'").get().n, 1);
     assert.deepEqual(c.db.prepare("PRAGMA foreign_key_check").all(), []);
   });
 }

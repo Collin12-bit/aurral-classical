@@ -15,6 +15,7 @@ import { slskdSettings } from "./settings.js";
 import { requestTags } from "./tag-requests.js";
 import { backupDatabase, transaction } from "./model/database.js";
 import { autoMatchTaggedWorks, mergeDuplicateAutoWorks } from "./model/auto-match.js";
+import { reconcileAlbum, classify } from "./model/reconcile.js";
 import { retireVersion } from "./model/runtime.js";
 import { workPage, workPageKey } from "./model/work-pages.js";
 import { openForPage } from "./model/album-groups.js";
@@ -119,6 +120,17 @@ export default {
           // `retire`: [work, entry, original] triples, as the English-names
           // job would retire them, before the merges.
           for (const [work, entry, original, kind] of input.retire || []) retireVersion(c, work, entry, original, kind);
+          // `rescan`: those albums scanned again from the files last read,
+          // before their passes.
+          for (const albumId of input.rescan || []) {
+            const instance = c.db.prepare("SELECT id,epoch FROM core_instance LIMIT 1").get();
+            const files = c.db
+              .prepare("SELECT evidence FROM track_link WHERE state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?")
+              .all(String(albumId))
+              .map((row) => JSON.parse(row.evidence));
+            const rows = reconcileAlbum(c, { instanceId: instance.id, epoch: instance.epoch, albumId: String(albumId), tracks: files });
+            for (const row of rows) classify(c, row.id, row.hints);
+          }
           // `albums`: those albums' passes, one by one, as a scan runs them.
           const result = input.albums
             ? input.albums.map((albumId) => {

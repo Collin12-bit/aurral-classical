@@ -377,9 +377,13 @@ function candidates(
     // Prelude").
     const heading = splitTitle(withoutComposer(tagged.title, tagged.composer)).head || "";
     const inCollection = offered && CATALOGUE_RANGE.test(clean(offered.work)) && catalogueSubject(heading) && !CATALOGUE_RANGE.test(heading);
-    const provider = (offered && own && provablyDifferent(own, catalogueSubject(clean(offered.work)))) || inCollection ? null : offered;
+    // Nor the original for a track whose own title names an arrangement of
+    // it ("Lilacs, op. 21 no. 5 (Version for Piano)", "(Transcr. Volodos)"):
+    // an arrangement is a piece of its own, not part of the song set.
+    const arranged = offered && namesArrangement(tagged.title) && !namesArrangement(offered.work);
+    const provider = (offered && own && provablyDifferent(own, catalogueSubject(clean(offered.work)))) || inCollection || arranged ? null : offered;
     const local = proposedWork(hints, true);
-    const proposal = provider
+    let proposal = provider
       ? {
           // The tags' own title wins when it names the same catalogue number.
           title:
@@ -395,6 +399,12 @@ function candidates(
           ...(provider.standalone && { standalone: true }),
         }
       : proposedWork(hints, allowStructuredTitles) || numberedRun(hints, numbered) || sharedWorkTag(row, hints);
+    // An arrangement on a track of its own is a whole piece, named as the
+    // track names it.
+    // (A title with a movement, "…(Transcr. Pletnev): I. March", is a
+    // movement of the arrangement, as before.)
+    if (!provider && namesArrangement(hints.title) && !splitTitle(clean(hints.title)).head && (arranged || !proposal || !proposal.standalone))
+      proposal = { title: clean(hints.title), evidence: "title", standalone: true };
     // GROUPING names a whole piece the way WORK does.
     if (
       proposal &&
@@ -1730,7 +1740,27 @@ function createGroup(catalogue, group, actor, index) {
   const madeHere = existingIdentity(catalogue, "album-work", recordId);
   const wanted = catalogueSubject(group.catalogue ? `${group.work}, ${group.catalogue}` : group.work);
   const falseJoin = (work) => Boolean(wanted) && provablyDifferent(wanted, catalogueSubject(String(resolvedName(catalogue, work, "title") || "")));
-  if (madeHere && !falseJoin(madeHere)) return false;
+  // Files replaced since (another copy, or another recording under the
+  // same Aurral track) weren't taken out by anyone: the album makes the
+  // piece again from its new files.
+  const replacedHere = (work) =>
+    !catalogue.db
+      .prepare(
+        `SELECT 1 FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
+         JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=? AND t.state='active'
+         AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=? LIMIT 1`,
+      )
+      .get(work, group.albumId) &&
+    Boolean(
+      catalogue.db
+        .prepare(
+          `SELECT 1 FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
+           JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=? AND t.state!='active'
+           AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=? LIMIT 1`,
+        )
+        .get(work, group.albumId),
+    );
+  if (madeHere && !falseJoin(madeHere) && !replacedHere(madeHere)) return false;
   if ((group.spellingKeys || []).some((key) => {
     const made = existingIdentity(catalogue, "album-work", identity("album-work", key));
     return made && !falseJoin(made);
@@ -2930,6 +2960,43 @@ function compatibleAutoWorks(catalogue, a, b) {
 
 const ARRANGEMENT = /\b(?:arr(?:\.|anged|angement)?|transcr(?:\.|ibed|iption)?|version for|versions? pour|fassung f[üu]r|reduction|orchestrated|orch\.)(?=\s|$|\b)/i;
 const arrangement = (catalogue, id) => ARRANGEMENT.test(String(resolvedName(catalogue, id, "title") || ""));
+function namesArrangement(title) {
+  return ARRANGEMENT.test(String(title || ""));
+}
+
+// Tracks an earlier pass put, together with others, in the original work
+// MusicBrainz names (two arranged songs as "2 of 12 Romances"), whose own
+// titles name an arrangement the work's title doesn't: taken out, so the
+// album's pass makes each the piece of its own the title names. One alone
+// in its work is filed rightly and stays.
+function releaseArrangements(catalogue, albumId, actor) {
+  const db = catalogue.db;
+  const picked = db.prepare(
+    "SELECT 1 FROM user_work_state WHERE picked_realization_id=? UNION SELECT 1 FROM admin_work_pick WHERE realization_id=?",
+  );
+  const rows = db
+    .prepare(
+      `SELECT i.id AS item,r.id AS realization,r.work_id AS work,t.id AS track,json_extract(t.evidence,'$.hints.title') AS title
+       FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
+       JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+       WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?
+       AND EXISTS(SELECT 1 FROM external_identity x WHERE x.entity_id=r.work_id AND x.provider='musicbrainz' AND x.state='active')
+       AND (SELECT count(*) FROM realization_item o WHERE o.realization_id=r.id)>1`,
+    )
+    .all(String(albumId))
+    .filter((row) => namesArrangement(row.title) && !namesArrangement(resolvedName(catalogue, row.work, "title")));
+  const ids = (work) => [work, ...workMovements(catalogue, work).map((m) => m.id)];
+  const free = rows.filter(
+    (row) => !picked.get(row.realization, row.realization) && !editedInEditor(catalogue, ids(row.work)) && !hasManualEdits(catalogue, ids(row.work)),
+  );
+  if (!free.length) return 0;
+  transaction(db, () => {
+    for (const row of free) catalogue.detachItem(row.item, { dropRecording: true });
+    for (const work of new Set(free.map((row) => row.work)))
+      catalogue.audit("work.release_arrangements", work, { albumId: String(albumId), tracks: free.filter((row) => row.work === work).map((row) => row.track) }, actor);
+  });
+  return free.length;
+}
 
 // Questions asked before different MusicBrainz works counted as different
 // works ("Aida" and its English-lyrics edition): answered, as are those
@@ -3891,6 +3958,7 @@ export function autoMatchTaggedWorks(
   repairCompletionSplits(catalogue, albumId, actor);
   // Only a pass that reads structured titles can make the run again.
   if (allowStructuredTitles) repairUntitledRuns(catalogue, albumId, actor);
+  if (allowStructuredTitles && albumId != null) releaseArrangements(catalogue, albumId, actor);
   repairSiblingJoins(catalogue, albumId, actor);
   joinSplitRecordings(catalogue, albumId, actor);
   joinSiblingRuns(catalogue, albumId, actor);

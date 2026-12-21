@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { transaction } from "./database.js";
 import { json } from "./catalogue.js";
 import { tagSensitive } from "../fingerprint.js";
-import { sameRetaggedFile, repairRetaggedLinks } from "./retag-repair.js";
+import { sameRetaggedFile, sameAurralFile, sameAurralTrack, repairRetaggedLinks } from "./retag-repair.js";
 import { classificationEvidence, albumMajority } from "./classify-evidence.js";
 
 const sameAudio = (a, b) =>
@@ -22,8 +22,10 @@ function match(previous, candidate) {
     candidate.fingerprint &&
     !tagSensitive(old.fingerprint) &&
     !tagSensitive(candidate.fingerprint);
+  if (decisive && old.fingerprint !== candidate.fingerprint) return false;
+  // A copy that replaced the file may be a few milliseconds longer.
+  if (sameAurralTrack(previous, candidate)) return true;
   if (
-    (decisive && old.fingerprint !== candidate.fingerprint) ||
     (old.durationMs != null &&
       candidate.durationMs != null &&
       old.durationMs !== candidate.durationMs)
@@ -37,7 +39,9 @@ function match(previous, candidate) {
   )
     return true;
   if (sameRetaggedFile(old, previous.file_id, candidate)) return true;
-  // Paths alone, provider recording IDs and titles never establish identity.
+  if (sameAurralFile(previous, candidate)) return true;
+  // Paths alone, provider recording IDs and titles alone never establish
+  // identity (Aurral's own track with them does, above).
   // The same host track/file at the same path with the same duration is the
   // same recording even when a tag edit changed its size or container hash.
   return (
@@ -120,7 +124,7 @@ function reconcileTracks(catalogue, snapshot, album) {
     db.prepare(
       `INSERT INTO core_instance VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET epoch=excluded.epoch,generation=excluded.generation`,
     ).run(snapshot.instanceId, snapshot.epoch, snapshot.generation);
-    const repair = changedEpoch ? { resolved: new Set(), blocked: new Set() } : repairRetaggedLinks(catalogue, snapshot);
+    const repair = changedEpoch ? { resolved: new Set(), blocked: new Set(), superseded: new Set() } : repairRetaggedLinks(catalogue, snapshot);
     const previous =
       album == null
         ? db.prepare("SELECT * FROM track_link WHERE instance_id=?").all(snapshot.instanceId)
@@ -129,6 +133,8 @@ function reconcileTracks(catalogue, snapshot, album) {
     for (const item of tracks) {
       for (const key of [
         json(["core", item.coreId, item.fileId]),
+        // Aurral's track alone, for a file read under another name.
+        json(["track", item.coreId]),
         json(["file", item.fileId, item.path]),
         ...(item.fingerprint ? [json(["hash", item.fingerprint])] : []),
         ...(item.stableFileId ? [json(["stable", item.stableFileId])] : []),
@@ -141,6 +147,7 @@ function reconcileTracks(catalogue, snapshot, album) {
       const evidence = JSON.parse(old.evidence);
       const pool = new Set([
         ...(index.get(json(["core", old.core_id, old.file_id])) || []),
+        ...(index.get(json(["track", old.core_id])) || []),
         ...(index.get(json(["file", old.file_id, evidence.path])) || []),
         ...(index.get(json(["hash", evidence.fingerprint])) || []),
         ...(index.get(json(["stable", evidence.stableFileId])) || []),
@@ -153,6 +160,8 @@ function reconcileTracks(catalogue, snapshot, album) {
           match(old, item),
       );
       const sameFile = [...pool].filter((item) => item.fileId === old.file_id && item.path === evidence.path && match(old, item));
+      // Retired in favour of a newer or a placed link: it takes no file.
+      if (repair.superseded.has(old.id)) return { old, exact: null, sameFile: null, items: [] };
       return {
         old,
         exact: changedEpoch ? null : exact,
@@ -203,7 +212,8 @@ function reconcileTracks(catalogue, snapshot, album) {
       if (items.length === 1 && demand.get(items[0]) === 1) {
         const item = items[0];
         claimed.add(item);
-        if (repair.resolved.has(old.id)) db.prepare("UPDATE review_item SET status='resolved' WHERE kind='track_link' AND target_id=? AND status='open'").run(old.id);
+        // It holds a file again: whatever an earlier scan asked about it is settled.
+        db.prepare("UPDATE review_item SET status='resolved' WHERE kind='track_link' AND target_id=? AND status='open'").run(old.id);
         // An unchanged file needs no new evidence row or audit event; repeated
         // scans otherwise grow the database by one of each per track.
         // The ctime a scan keeps only says whether the file was written
@@ -236,8 +246,24 @@ function reconcileTracks(catalogue, snapshot, album) {
             !exactClaims.has(t) &&
             (t.coreId === old.core_id || t.path === JSON.parse(old.evidence).path),
         );
+        // A newer link already plays this file and is the one kept.
+        if (repair.superseded.has(old.id)) {
+          db.prepare("UPDATE track_link SET state='missing',updated_at=? WHERE id=?").run(now, old.id);
+          db.prepare("UPDATE review_item SET status='resolved' WHERE kind='track_link' AND target_id=? AND status='open'").run(old.id);
+          catalogue.audit("track.superseded", old.id, { generation: snapshot.generation });
+          continue;
+        }
         if (repair.blocked.has(old.id) && !items.length && !reused.length) {
           db.prepare("UPDATE track_link SET state='review' WHERE id=?").run(old.id);
+          continue;
+        }
+        // Aurral's track (or the path) now holds another recording: the old
+        // file is gone, as a deleted one is, rather than waiting on a
+        // question no page asks.
+        if (!changedEpoch && !items.length && reused.length && !repair.blocked.has(old.id)) {
+          db.prepare("UPDATE track_link SET state='missing',updated_at=? WHERE id=?").run(now, old.id);
+          db.prepare("UPDATE review_item SET status='resolved' WHERE kind='track_link' AND target_id=? AND status='open'").run(old.id);
+          catalogue.audit("track.replaced", old.id, { by: reused.map((item) => item.fileId), generation: snapshot.generation });
           continue;
         }
         if (changedEpoch || items.length || reused.length) {
@@ -276,6 +302,13 @@ function reconcileTracks(catalogue, snapshot, album) {
       catalogue.audit("track.create", id, { generation: snapshot.generation });
       rows.push({ ...item, id });
     }
+    // A link whose file is gone has nothing left to decide: a question an
+    // earlier scan left on it is closed (the file now playing in its place,
+    // if any, has its own link).
+    const stale = `UPDATE review_item SET status='resolved' WHERE kind='track_link' AND status='open'
+      AND target_id IN (SELECT id FROM track_link WHERE instance_id=? AND state='missing'`;
+    if (album == null) db.prepare(stale + ")").run(snapshot.instanceId);
+    else db.prepare(stale + ` AND ${IN_ALBUM})`).run(snapshot.instanceId, album);
     return rows;
   });
 }

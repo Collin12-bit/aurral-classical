@@ -234,6 +234,21 @@ same title by the same composer, with more of them in the main work; a different
 catalogue number or volume ("Etudes for Piano, Volume 1" and "Volume 2") keeps two works
 apart, and tracks someone picked, favourited or edited are left alone.
 
+Arranged songs that MusicBrainz files under their original set are each a work of their
+own when the album runs them together: two Rachmaninoff songs from op. 21 "Version for
+Piano" are two works, no longer "2 of 12 Romances". A lone arrangement stays in the work
+MusicBrainz names (a piano Vocalise under Vocalise).
+
+A file is the same file when Aurral moves or renames it, or when a better copy replaces
+it with the same tags and length (a FLAC for an MP3): its work, recording and picks
+stay with it. Plugin 3.0.0 failed to recognize files read by 2.x and made a second copy
+of each; those copies are folded back into the originals at the album's next scan, and
+the catalogue rereads the albums concerned once after the update. Where the copy has
+since been edited or placed in a better work, the copy is kept and the original
+retired. A file that now holds another recording is treated as a new track. None of
+this asks a question: there is no page to answer one, so each case has a rule that keeps
+the music where you can play it.
+
 Older versions of Aurral ignore pages and keep everything the plugin does now:
 tagging, **By work**, the menu items and the download source.
 

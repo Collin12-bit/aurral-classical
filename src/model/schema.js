@@ -249,4 +249,18 @@ CREATE TABLE crawl_artist (
 );
 `,
   },
+  {
+    // Plugin 3.0 named files by album and path, where 2.x used Aurral's file
+    // id, and set aside every file it had read before. Their albums are
+    // scanned again at the next crawl, which now knows the files again.
+    version: 7,
+    sql: `
+CREATE TEMP TABLE rescan AS SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album_id
+ FROM review_item v JOIN track_link t ON t.id=v.target_id WHERE v.kind='track_link' AND v.status='open';
+UPDATE album_source SET signature=NULL,scanned_at=NULL WHERE album_id IN (SELECT album_id FROM rescan);
+UPDATE crawl_artist SET listed_at=0
+ WHERE EXISTS(SELECT 1 FROM json_each(crawl_artist.albums) j WHERE j.value IN (SELECT album_id FROM rescan));
+DROP TABLE rescan;
+`,
+  },
 ];
