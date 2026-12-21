@@ -454,7 +454,7 @@ test("matching: a movement number never maps a track onto a differently named mo
   assert.deepEqual(mapToMovements(sonata, tracks("1. Allegro con brio", "2. Adagio cantabile", "3. Rondo")), ["s1", "s2", "s3"]);
 });
 
-test("matching: excerpts on two albums never land on each other's movements by position", async (t) => {
+test("matching: excerpts on two albums never land on each other's movements by position, and ask nothing", async (t) => {
   const bach = (title) => ({ title, composer: ["Johann Sebastian Bach"], genres: ["Classical"] });
   const suite = (movements) => movements.map((m) => `Cello Suite No. 1 in G major, BWV 1007: ${m}`).map(bach);
   const c = await catalogueWith(t, [
@@ -465,17 +465,13 @@ test("matching: excerpts on two albums never land on each other's movements by p
   const [[work, odd]] = renderAlbumPresentation(c, "odd").groups.map((group) => [group.workId, group.items.map((item) => item.title)]);
   assert.ok(work);
   assert.deepEqual(odd, ["I. Prélude", "IV. Sarabande", "VI. Gigue"]);
-  // The second album waits for an admin instead of playing "II. Allemande"
-  // as "I. Prélude". It is no fuller recording of the suite, so it does not
-  // extend the work either.
-  assert.ok(!renderAlbumPresentation(c, "even")?.groups.some((group) => group.workId === work));
+  // The second album never plays "II. Allemande" as "I. Prélude": it is a
+  // recording of the suite on no movement, its rows named by its own titles,
+  // and the work keeps its movements. Nothing waits on a question.
+  const even = renderAlbumPresentation(c, "even").groups;
+  assert.deepEqual(even.map((group) => [group.workId, group.items.map((item) => item.title)]), [[work, ["II. Allemande", "III. Courante", "V. Menuet I & II"]]]);
   assert.deepEqual(workMovementTitles(c, work), ["I. Prélude", "IV. Sarabande", "VI. Gigue"]);
-  const reviews = c.db
-    .prepare("SELECT json_extract(evidence,'$.albumId') AS album FROM review_item WHERE status='open' AND json_extract(evidence,'$.reason')='movement-mismatch'")
-    .all()
-    .map((row) => row.album);
-  assert.deepEqual(reviews, ["even"]);
-
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
 });
 
 test("matching: a title naming a whole piece is a work; a set with its own opus is one work", async (t) => {
@@ -1769,4 +1765,31 @@ test("a movement an earlier scan named with the track's whole title shows the mo
   const middle = c.db.prepare("SELECT target_id FROM relation WHERE kind='movement' AND source_id=? AND position=2").get(workId).target_id;
   new Metadata(c).derived(middle, "title", titles[1].title);
   assert.deepEqual(rows(), [[work, ["Allegro vivace", "Andante", "Allegro assai"]]]);
+});
+
+// From the 3.0 audit: 69 open movement-mismatch reviews, some 450 tracks in
+// no work. A complete performance titled another way takes the work's
+// movements in order; a piece whose numbers say otherwise never does.
+test("matching: a complete album titled another way takes the work's movements in order, and asks nothing", async (t) => {
+  const bach = (title) => ({ title, composer: ["Johann Sebastian Bach"], genres: ["Classical"] });
+  const brahms = (title) => ({ title, composer: ["Johannes Brahms"], genres: ["Classical"] });
+  const goldberg = (parts) => parts.map((m) => `Goldberg Variations, BWV 988: ${m}`).map(bach);
+  const c = await catalogueWith(t, [
+    { id: "first", album: "Goldberg", albumArtist: "Pianist", artist: "Pianist", titles: goldberg(["I. Aria", "II. Variatio 1 a 1 clav.", "III. Variatio 2 a 1 clav.", "IV. Variatio 3 a 1 clav. Canone all'unisono"]) },
+    { id: "second", album: "Goldberg Live", albumArtist: "Other", artist: "Other", titles: goldberg(["Aria", "Var. 1. a 1 Clav.", "Var. 2. a 1 Clav.", "Var. 3. Canone all'Unisono a 1 Clav."]) },
+    { id: "intermezzo", album: "Brahms", albumArtist: "Pianist", artist: "Pianist", titles: ["3 Intermezzi, Op. 117: No. 3 in C-sharp minor. Andante con moto"].map(brahms) },
+    { id: "other", album: "Brahms Live", albumArtist: "Other", artist: "Other", titles: ["3 Intermezzi, Op. 117: No. 2 in B-flat minor. Andante non troppo"].map(brahms) },
+  ]);
+  for (const albumId of ["first", "second", "intermezzo", "other"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const [first] = renderAlbumPresentation(c, "first").groups;
+  const [second] = renderAlbumPresentation(c, "second").groups;
+  assert.equal(second.workId, first.workId);
+  assert.deepEqual(workMovementTitles(c, first.workId).length, 4);
+  assert.deepEqual(second.items.map((item) => item.movementNumbers), first.items.map((item) => item.movementNumbers));
+  const [intermezzo] = renderAlbumPresentation(c, "intermezzo").groups;
+  const [other] = renderAlbumPresentation(c, "other").groups;
+  // No. 2 is never played as No. 3.
+  assert.ok(other.items.every((item) => !item.movementNumbers?.length));
+  assert.equal(workMovementTitles(c, intermezzo.workId).length, 1);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
 });

@@ -145,7 +145,10 @@ function queueItem(metadata, row, workTitle = null, links = null, ofWork = "") {
         ? row.movement_ids.map((id) => entityValue(metadata, id, "title", "")).filter(Boolean).join(" / ")
         : row.movement_id
           ? movementName(row.movement_id)
-          : trackTitle(evidence),
+          : // On no movement of the work its title names: its own part of
+            // the title ("II. Allemande"), not the work's name again.
+            (ofWork && movementTitle({ title: withoutComposer(trackTitle(evidence), composersOf(evidence.hints || {})), work: evidence.hints?.work }, ofWork)) ||
+            trackTitle(evidence),
     artist: text(evidence.hints?.artist, text(evidence.hints?.albumArtist, "")),
     performer: performerOf(evidence.hints),
     album: text(evidence.hints?.album, ""),
@@ -572,6 +575,8 @@ function recordingEntry(c, metadata, workId, movements, id, entries, fact, relea
       entry.movement_id && entries.filter((other) => other.movement_id === entry.movement_id).length > 1
         ? entityValue(metadata, workId, "title", "")
         : null,
+      null,
+      entityValue(metadata, workId, "title", ""),
     ),
   );
   entries.forEach((entry, i) => (items[i].movementIds = entry.movement_ids.filter(Boolean)));

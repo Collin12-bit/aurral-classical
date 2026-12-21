@@ -110,7 +110,7 @@ test("two albums of the same work share one work, one composer and its movements
   assert.equal(renderWork(c, work, { id: 1, role: "user" }).recordings.length, 3);
 });
 
-test("an album whose movements can't be mapped is held for review, not duplicated", async (t) => {
+test("an album whose movements can't be mapped is a recording of the work on no movement, not duplicated", async (t) => {
   generation = 0;
   const c = await setup(t);
   scan(c, [
@@ -119,10 +119,9 @@ test("an album whose movements can't be mapped is held for review, not duplicate
   ]);
   autoMatchTaggedWorks(c, {});
   assert.equal(count(c, "work"), 1);
-  assert.equal(
-    c.db.prepare("SELECT count(*) AS n FROM review_item WHERE kind='auto_match' AND status='open'").get().n,
-    1,
-  );
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE kind='auto_match' AND status='open'").get().n, 0);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization").get().n, 2);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization_item WHERE movement_id IS NULL").get().n, 2);
 });
 
 test("different composers or works never merge", async (t) => {

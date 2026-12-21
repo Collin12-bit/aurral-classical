@@ -52,6 +52,7 @@ CI runs the tests on Node 22 and 24 and fails if `index.js` doesn't match `src/`
 - **Keep `"api": 1` working on Aurral 3.4.x.** New capabilities go behind `hostFeatures` (an absent list is empty), and the manifest declares nothing 3.4.x rejects, such as an action with `target: "page"`.
 - **Keep the plugin's own data in its data folder** (`ctx.dataFolder`). Never write to Aurral's database.
 - **Tests come with changes.** Add or update a test for each behavior change; the fakes in `test/helpers.js` stand in for every network call.
+- **Run the corpus checks before committing** a change to matching, grouping, classification or presentation: `npm test`, not `test:quick`. They compare real releases with Apple Music Classical and with non-classical music, and must pass; `test:quick` skips them.
 - **Keep the README in step** with settings and behavior, briefly.
 - **No personal data in the repo**: no real server addresses, paths, usernames, emails or keys in code, tests, docs or commit messages. Use placeholders like `http://slskd:5030`.
 

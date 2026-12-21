@@ -1186,6 +1186,24 @@ function composerEntity(catalogue, metadata, index, name, mbid = null) {
   return person;
 }
 
+// Two movement titles with a word in common beyond numbers, keys and the
+// smallest words, whose numbers, where both give some, share one ("Var. 1.
+// a 1 Clav." and "II. Variatio 1 a 1 clav."; not "II. Allemande" and "I.
+// Prélude", nor "No. 2 in B-flat minor" and "No. 3 in C-sharp minor").
+const ROMAN_WORD = /^[ivxlc]+$/;
+const KEY_WORDS = new Set(["major", "minor", "flat", "sharp", "dur", "moll", "majeur", "mineur", "maggiore", "minore", "the", "and", "from", "for", "with"]);
+function sharesWord(a, b) {
+  const tokens = (title) => words(title).split(" ").filter(Boolean);
+  const significant = (title) =>
+    new Set(tokens(title).filter((word) => word.length > 2 && !/^\d+$/.test(word) && !ROMAN_WORD.test(word) && !KEY_WORDS.has(word)));
+  const numbers = (title) =>
+    new Set(tokens(title).flatMap((word) => (/^\d+$/.test(word) ? [Number(word)] : ROMAN_WORD.test(word) ? [romanValue(word)] : [])));
+  const left = significant(a);
+  if (![...significant(b)].some((word) => left.has(word))) return false;
+  const [x, y] = [numbers(a), numbers(b)];
+  return !x.size || !y.size || [...x].some((n) => y.has(n));
+}
+
 export function workMovements(catalogue, work) {
   return catalogue.db
     .prepare(
@@ -1600,13 +1618,9 @@ function extendRealization(catalogue, group, actor, people) {
         const named = movementTitle({ title: track.parsedTitle, work: track.evidence.hints?.work }, workTitle);
         for (const section of sectionTitles(named || "")) {
           const existing = existingMovement(section, reserved);
-          if (!existing) {
-            catalogue.review("auto_match", pending[0].id, {
-              reason: "movement-mismatch", work: realization.work_id,
-              albumId: group.albumId, tracks: pending.map((t) => t.id),
-            });
-            return false;
-          }
+          // A work someone edited takes no movement it lacks: the tracks
+          // stay as they are, on the album.
+          if (!existing) return false;
           reserved.add(existing.id);
         }
       }
@@ -1897,15 +1911,19 @@ function createGroup(catalogue, group, actor, index) {
       if (!movements && existing.length) movements = expandIncompleteWork(catalogue, metadata, work, existing, ordered, setSubject, group, actor);
       // Excerpts the work lacks, after the ones it has.
       if (!movements && existing.length && group.excerpt && !excerpts) movements = place();
+      // Same work, but its titles don't map onto the movements ("Var. 1" on
+      // the work's "II. Variatio 1"): a track for every movement is the
+      // whole work, in the album's order; fewer or more are one recording of
+      // it whose tracks no movement is named for. Either way the music is
+      // filed under its work, not left waiting on a question.
       if (!movements && existing.length) {
-        // Same work, but the album's movements can't be mapped safely.
-        catalogue.review("auto_match", ordered[0].id, {
-          reason: "movement-mismatch",
-          work,
-          albumId: group.albumId,
-          tracks: ordered.map((t) => t.id),
-        });
-        return false;
+        const ids = [work, ...existing.map((movement) => movement.id)];
+        // A work someone edited takes nothing it doesn't already name.
+        if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) return false;
+        movements =
+          existing.length === ordered.length && ordered.every((track, i) => sharesWord(track.movementTitle || track.parsedTitle, existing[i].title))
+            ? existing.map((movement) => movement.id)
+            : ordered.map(() => null);
       }
       ordered.forEach((track, i) => typeof movements?.[i] === "string" && recordLeaf(catalogue, movements[i], track.providerLeaf));
       // Record the identity on the work the tags made, so tag and MusicBrainz

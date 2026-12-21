@@ -204,6 +204,13 @@ recording, listed as Part 1, Part 2 and so on, and no movement names are made up
 Albums read before this are put back together the next time they are scanned, unless
 someone picked one of the split recordings.
 
+An album of a work the catalogue already has, whose titles name the movements another
+way ("Var. 1" where the work has "II. Variatio 1"), still joins that work. With a track
+for every movement, each sharing a word and a number with its movement, the tracks take
+the movements in order. Otherwise the album is one recording of the work on no
+movement, each row named by its own title ("II. Allemande"), so no track ever plays as
+another movement. A work someone edited takes nothing it doesn't already name.
+
 A work numbered in one composer's catalogue is that composer's when the track credits
 them: Liszt's Searle-numbered transcriptions ("Sechs Melodien von Franz Schubert,
 S563", the Beethoven symphonies, S464) are Liszt's, though MusicBrainz credits each to

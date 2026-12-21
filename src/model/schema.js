@@ -254,13 +254,17 @@ CREATE TABLE crawl_artist (
     // id, and set aside every file it had read before. Their albums are
     // scanned again at the next crawl, which now knows the files again. So
     // are albums with tracks left unsure, for the rules that now decide
-    // them; questions about those are closed, since no page answers them.
+    // them, and albums whose movements didn't map onto their work's;
+    // questions about those are closed, since no page answers them.
     version: 7,
     sql: `
 CREATE TEMP TABLE rescan AS SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album_id
  FROM review_item v JOIN track_link t ON t.id=v.target_id
  WHERE v.status='open' AND (v.kind='track_link' OR (v.kind='classification' AND t.state='active'));
+INSERT INTO rescan SELECT DISTINCT CAST(json_extract(evidence,'$.albumId') AS TEXT) FROM review_item
+ WHERE kind='auto_match' AND status='open' AND json_extract(evidence,'$.reason')='movement-mismatch';
 UPDATE review_item SET status='resolved' WHERE kind='classification' AND status='open';
+UPDATE review_item SET status='resolved' WHERE kind='auto_match' AND status='open' AND json_extract(evidence,'$.reason')='movement-mismatch';
 UPDATE album_source SET signature=NULL,scanned_at=NULL WHERE album_id IN (SELECT album_id FROM rescan);
 UPDATE crawl_artist SET listed_at=0
  WHERE EXISTS(SELECT 1 FROM json_each(crawl_artist.albums) j WHERE j.value IN (SELECT album_id FROM rescan));
