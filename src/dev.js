@@ -142,6 +142,10 @@ export default {
               .prepare("SELECT target_id,data FROM audit_event WHERE rowid>? AND action='work.repair_catalogue_owner'")
               .all(since)
               .map((e) => `${JSON.parse(e.data).title} (${JSON.parse(e.data).composers.join(", ")} → ${JSON.parse(e.data).owner})`),
+            joined: c.db
+              .prepare("SELECT target_id,data FROM audit_event WHERE rowid>? AND action='work.join_split_recordings'")
+              .all(since)
+              .map((e) => `${name(e.target_id, "title")}: ${JSON.parse(e.data).joined.length + 1} recordings → 1`),
             rejoined: c.db.prepare("SELECT count(*) AS n FROM audit_event WHERE rowid>? AND action='work.rejoin_owned_pieces'").get(since).n,
             made: c.db
               .prepare(

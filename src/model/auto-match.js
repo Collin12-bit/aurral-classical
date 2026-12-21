@@ -64,7 +64,9 @@ export function nameKey(name) {
 // spaced dash. "B-flat" has no spaces, so it stays in the work.
 // A colon straight before a quote counts too ('Carmen, Act 1:"Avec la
 // garde…"'); "Hob. XVI:52" has none, so it stays whole.
-const WORK_HEAD = /^(.+?)(?:\s*[:;]\s+|\s+[–—-]\s+|:(?=["“„'‘]))(.+)$/;
+// So does a colon straight before a numbered part ("Ungarischer Romanzero,
+// S241a:No 14, D major", "K. 330:II. Andante"); "1:30" stays whole.
+const WORK_HEAD = /^(.+?)(?:\s*[:;]\s+|\s+[–—-]\s+|:(?=["“„'‘])|:(?=(?:No|Nr|N°)\.?\s*\d|[IVXLC]+\.\s))(.+)$/;
 export const titleHead = (title) => splitTitle(title).head;
 // Some stores separate a numbered movement with a comma instead:
 // "Winterreise, D. 911, II. Die Wetterfahne". That counts only when the head
@@ -257,6 +259,53 @@ function catalogueOwnerCredit(title, hints, composers) {
   return credited.find((name) => owners.includes(surnameOf(name))) || null;
 }
 
+// The names a track credits: its composer tag and its artist fields.
+// Composer names whole ("Bach, Johann Sebastian"); artist fields split.
+function creditedNames(hints, composers) {
+  return [
+    ...composers,
+    ...[hints?.artist, hints?.albumArtist, ...(Array.isArray(hints?.artists) ? hints.artists : [])]
+      .filter((value) => typeof value === "string")
+      .flatMap((value) => value.split(/\s+[—–-]\s+|\s*[;\/&]\s*|,\s+/)),
+  ]
+    .map(clean)
+    .filter(Boolean);
+}
+
+const ownedNumberKey = (row, title) =>
+  catalogueOwner(title).length && foldedCatalogue(title)
+    ? `${row.instance_id}\u0000${row.evidence.albumId}\u0000${foldedCatalogue(title)}`
+    : null;
+
+// Per album and owned catalogue number (S, BWV, K, D…: not opus numbers,
+// which every composer has), the owner's name when most tracks credit them
+// and some tracks' composer tags leave them out.
+function ownedCatalogueOwners(prepared) {
+  const counts = new Map();
+  for (const { row, hints, proposal, rawComposers } of prepared) {
+    const key = proposal && ownedNumberKey(row, proposal.title);
+    if (!key) continue;
+    const owners = catalogueOwner(proposal.title);
+    const entry = counts.get(key) || { tracks: 0, crediting: 0, tagged: 0, names: new Map() };
+    entry.tracks++;
+    if (rawComposers.some((value) => owners.includes(surnameOf(value)))) entry.tagged++;
+    const name = creditedNames(hints, rawComposers).find((value) => owners.includes(surnameOf(value)));
+    if (name) {
+      entry.crediting++;
+      entry.names.set(name, (entry.names.get(name) || 0) + 1);
+    }
+    counts.set(key, entry);
+  }
+  const result = new Map();
+  for (const [key, entry] of counts) {
+    // Every composer tag naming the owner (Mozart, with Süßmayr on some
+    // movements) is the completion matching already joins.
+    if (entry.tracks < 2 || entry.crediting * 2 <= entry.tracks || entry.tagged === entry.tracks) continue;
+    result.set(key, [...entry.names].sort((a, b) => b[1] - a[1])[0][0]);
+  }
+  return result;
+}
+
 function candidates(
   catalogue,
   albumId = null,
@@ -314,6 +363,7 @@ function candidates(
     if (!head || !hints.composer?.length || isCollectionLike(head) || namesComposer(head, hints.composer)) return null;
     return (sharedHeads.get(`${row.evidence.albumId}\u0000${words(head)}`) || 0) >= 2 ? { title: head, evidence: "work-tag" } : null;
   };
+  const prepared = [];
   for (const row of rows) {
     const tagged = row.evidence.hints || {};
     const hints = { ...tagged, title: withoutComposer(tagged.title, tagged.composer) };
@@ -367,8 +417,28 @@ function candidates(
           .filter(Boolean),
       ),
     ];
-    const owner = proposal && catalogueOwnerCredit(proposal.title, hints, rawComposers);
-    if (owner) rawComposers = [owner];
+    prepared.push({ row, tagged, hints, offered, own, provider, local, proposal, credit, rawComposers });
+  }
+  // A catalogue number belongs to one composer: when most of an album's
+  // tracks of "Hexaméron, S. 392" credit Liszt, every one of them is his,
+  // whoever wrote the variation's theme or the song he set.
+  const owners = ownedCatalogueOwners(prepared);
+  for (const { row, tagged, hints, offered, own, provider, local, proposal, credit, rawComposers: tagComposers } of prepared) {
+    let rawComposers = tagComposers;
+    // A track whose tag names the owner beside others (Mozart and Süßmayr on
+    // the Lacrimosa) joins the owner's work and keeps the others on its own
+    // recording; one that names only others is the owner's alone.
+    let movementComposers = null;
+    const majority = proposal && owners.get(ownedNumberKey(row, proposal.title));
+    const ownerNames = proposal ? catalogueOwner(proposal.title) : [];
+    const tagOwner = majority && rawComposers.find((name) => ownerNames.includes(surnameOf(name)));
+    if (tagOwner) {
+      if (rawComposers.length > 1) movementComposers = rawComposers;
+      rawComposers = [tagOwner];
+    } else {
+      const owner = majority || (proposal && catalogueOwnerCredit(proposal.title, hints, rawComposers));
+      if (owner) rawComposers = [owner];
+    }
     const composers = canonicalComposers(catalogue, composerIndex, rawComposers, provider?.composerIds);
     const trackNumber = Number(hints.trackNumber);
     const discNumber = Number(hints.discNumber) || 1;
@@ -442,7 +512,7 @@ function candidates(
     group.titles.set(proposal.title, (group.titles.get(proposal.title) || 0) + 1);
     group.tracks.push({
       ...row,
-      composers,
+      composers: movementComposers ? canonicalComposers(catalogue, composerIndex, movementComposers, provider?.composerIds) : composers,
       providerMovement: provider?.movement ? clean(provider.movement) : null,
       providerLeaf: provider?.leafWorkId || null,
       title: clean(tagged.title),
@@ -3211,6 +3281,111 @@ function repairUntitledRuns(catalogue, albumId, actor) {
   return repaired;
 }
 
+// One performance of a catalogue-numbered work that an album's tracks split
+// into several recordings, one per composer credited ("Hexaméron, S. 392":
+// Liszt's introduction, then Thalberg's, Pixis's… variations), as matching
+// before the owner of the number decided did. Joined in place, so the work
+// and its MusicBrainz identity stay; only when the tracks follow one another
+// on the album, no movement repeats, and no one picked, favourited or edited
+// any of it.
+function joinSplitRecordings(catalogue, albumId, actor) {
+  const db = catalogue.db;
+  const rows = db
+    .prepare(
+      `SELECT r.id AS realization,r.work_id AS work,r.performance_work_id AS pw,i.id,i.movement_id,i.sequence,t.evidence
+       FROM realization r JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL
+       JOIN realization_item i ON i.realization_id=r.id
+       JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+       ${albumId == null ? "" : `WHERE r.work_id IN (SELECT r2.work_id FROM realization r2 JOIN realization_item i2 ON i2.realization_id=r2.id
+         JOIN segment s2 ON s2.id=i2.segment_id JOIN track_link t2 ON t2.id=s2.track_link_id
+         WHERE CAST(json_extract(t2.evidence,'$.albumId') AS TEXT)=?)`}`,
+    )
+    .all(...(albumId == null ? [] : [String(albumId)]))
+    .map((row) => {
+      const evidence = JSON.parse(row.evidence);
+      return {
+        ...row,
+        albumId: String(evidence.albumId),
+        discNumber: Number(evidence.hints?.discNumber) || 1,
+        trackNumber: Number(evidence.hints?.trackNumber),
+      };
+    });
+  const byWork = new Map();
+  for (const row of rows) byWork.set(row.work, [...(byWork.get(row.work) || []), row]);
+  const picked = db.prepare(
+    "SELECT 1 FROM user_work_state WHERE picked_realization_id=? UNION SELECT 1 FROM admin_work_pick WHERE realization_id=?",
+  );
+  const performanceOf = db.prepare("SELECT source_id FROM relation WHERE id=?");
+  const favourite = db.prepare("SELECT 1 FROM user_recording_state WHERE performance_id=?");
+  let repaired = 0;
+  for (const [work, items] of byWork) {
+    const realizations = [...new Set(items.map((item) => item.realization))];
+    if (realizations.length < 2) continue;
+    const title = String(resolvedName(catalogue, work, "title") || "");
+    if (!catalogueOwner(title).length) continue;
+    // Every recording of the work on this one album, and nowhere else.
+    const albums = new Set(items.map((item) => item.albumId));
+    if (albums.size !== 1 || (albumId != null && !albums.has(String(albumId)))) continue;
+    if (items.some((item) => !Number.isSafeInteger(item.trackNumber))) continue;
+    const ordered = [...items].sort(albumOrder);
+    if (ordered.some((item, i) => i && !followsOn(ordered[i - 1], item))) continue;
+    const movements = ordered.map((item) => item.movement_id);
+    if (movements.some((id) => id == null) || new Set(movements).size !== movements.length) continue;
+    if (realizations.some((id) => picked.get(id, id))) continue;
+    const performances = new Map(items.map((item) => [item.realization, performanceOf.get(item.pw)?.source_id]));
+    if ([...performances.values()].some((id) => !id || favourite.get(id))) continue;
+    const ids = [work, ...workMovements(catalogue, work).map((m) => m.id)];
+    if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    // The recording that holds the album's first track keeps the rest.
+    const target = ordered[0].realization;
+    const targetPw = ordered[0].pw;
+    const targetPerformance = performances.get(target);
+    const now = Date.now();
+    transaction(db, () => {
+      // Album order, through a gap so the unique sequence never collides.
+      ordered.forEach((item, i) =>
+        db.prepare("UPDATE realization_item SET realization_id=?,sequence=? WHERE id=?").run(target, 2000000 + i + 1, item.id),
+      );
+      ordered.forEach((item, i) => db.prepare("UPDATE realization_item SET sequence=? WHERE id=?").run(i + 1, item.id));
+      for (const other of realizations) {
+        if (other === target) continue;
+        const pw = items.find((item) => item.realization === other).pw;
+        const performance = performances.get(other);
+        db.prepare("UPDATE recording_content SET performance_work_id=? WHERE performance_work_id=?").run(targetPw, pw);
+        for (const link of db
+          .prepare("SELECT id,source_id FROM relation WHERE kind='recording_performance' AND target_id=?")
+          .all(performance)) {
+          const already = db
+            .prepare("SELECT 1 FROM relation WHERE kind='recording_performance' AND source_id=? AND target_id=?")
+            .get(link.source_id, targetPerformance);
+          if (already) db.prepare("DELETE FROM relation WHERE id=?").run(link.id);
+          else db.prepare("UPDATE relation SET target_id=? WHERE id=?").run(targetPerformance, link.id);
+        }
+        // The performers each part credited, kept once.
+        db.prepare(
+          `UPDATE credit SET target_id=? WHERE target_id=? AND NOT EXISTS(SELECT 1 FROM credit c WHERE c.target_id=?
+             AND c.contributor_id=credit.contributor_id AND c.role=credit.role AND c.instrument IS credit.instrument)`,
+        ).run(targetPerformance, performance, targetPerformance);
+        db.prepare("DELETE FROM credit WHERE target_id=?").run(performance);
+        db.prepare("DELETE FROM realization WHERE id=?").run(other);
+        if (!db.prepare("SELECT 1 FROM realization WHERE performance_work_id=?").get(pw)) {
+          db.prepare("DELETE FROM relation WHERE id=?").run(pw);
+          if (!db.prepare("SELECT 1 FROM relation WHERE source_id=? OR target_id=?").get(performance, performance))
+            db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id=? AND deleted_at IS NULL").run(now, now, performance);
+        }
+      }
+      catalogue.audit(
+        "work.join_split_recordings",
+        work,
+        { albumId: ordered[0].albumId, joined: realizations.filter((id) => id !== target), into: target },
+        actor,
+      );
+    });
+    repaired++;
+  }
+  return repaired;
+}
+
 function repairCompletionSplits(catalogue, albumId, actor) {
   const db = catalogue.db;
   const families = new Map();
@@ -3579,6 +3754,7 @@ export function autoMatchTaggedWorks(
   // Only a pass that reads structured titles can make the run again.
   if (allowStructuredTitles) repairUntitledRuns(catalogue, albumId, actor);
   repairSiblingJoins(catalogue, albumId, actor);
+  joinSplitRecordings(catalogue, albumId, actor);
   const groups = candidates(
     catalogue,
     albumId,

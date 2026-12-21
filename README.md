@@ -206,6 +206,18 @@ filed under the original composers are credited to the owner at the album's next
 and a set that was split by composer ("Ungarischer Romanzero, S241a") is made again as
 one.
 
+The catalogue number decides this for the whole album: when most of an album's tracks of
+"Hexaméron, S. 392" credit Liszt, all of them are one recording of his work, including
+the variations tagged only with Thalberg, Pixis or Chopin. A track tagged with the owner
+and someone else (Bellini's theme) keeps the other composer on its own movement. Opus
+numbers never count, as every composer has them, and neither does a work whose every
+track already names its composer (Mozart's Requiem with Süßmayr on some movements),
+which is already one work. A colon straight before a numbered part ("S241a:No 14")
+separates the work from the part, as a colon and a space do. One work that an album
+already splits into several recordings, its tracks following one another with no
+movement twice, is joined into one recording at the next scan, keeping the work and
+its MusicBrainz link, unless someone picked, favourited or edited any of it.
+
 A translation that MusicBrainz links to its original (La traviata with English lyrics)
 counts as the original, and a work already identified that way joins it once the
 background worker has looked at it. Anything MusicBrainz keeps as a different work
