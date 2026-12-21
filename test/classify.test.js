@@ -41,11 +41,11 @@ test("title, WORK and album text count as classical evidence; no evidence is not
   cases.forEach(([hints, expected], i) =>
     assert.equal(classify(c, links[i].id, hints), expected, JSON.stringify(hints)),
   );
+  // Unsure tracks ask no one: no page answers the question.
   assert.equal(
     c.db.prepare("SELECT count(*) AS n FROM review_item WHERE kind='classification'").get().n,
-    1,
+    0,
   );
-  // A later, clearer scan closes the earlier review item.
   classify(c, links[4].id, { title: "Piano Sonata No. 11 in A major, K. 331: I. Andante grazioso", composer: ["Someone"], composerDistinct: true });
   assert.equal(
     c.db.prepare("SELECT count(*) AS n FROM review_item WHERE kind='classification' AND status='open'").get().n,
@@ -56,9 +56,9 @@ test("title, WORK and album text count as classical evidence; no evidence is not
   assert.equal(classify(c, links[5].id, { title: "Song for a Friend" }), "classical");
 });
 
-// L17 (#35): a composer credit alone keeps a track unsure without asking the
-// admin about it; any other classical evidence still does.
-test("a track with only a composer credit is unsure with no review item", async (t) => {
+// L17 (#35): an unsure track asks no one, whatever its evidence; a question
+// opened before closes at its next classification.
+test("an unsure track has no review item", async (t) => {
   const folders = await tempFolders();
   const c = await openCatalogue(folders.dataFolder);
   t.after(async () => {
@@ -79,12 +79,11 @@ test("a track with only a composer credit is unsure with no review item", async 
   assert.equal(classify(c, links[1].id, { title: "Gute Nacht", composer: ["Franz Schubert"] }), "unsure", "a lied tagged with its composer only stays unsure");
   assert.equal(open(links[1].id), 0);
   assert.equal(classify(c, links[2].id, { title: "Adagio", composer: ["Someone"] }), "unsure");
-  assert.equal(open(links[2].id), 1, "a form or tempo word still asks");
+  assert.equal(open(links[2].id), 0, "nor does a form or tempo word");
   // An item opened before this closes at the next classification.
   c.review("classification", links[0].id, { hints: {}, score: 0 });
   classify(c, links[0].id, { title: "Hey Jude", artist: "The Beatles", composer: ["John Lennon", "Paul McCartney"] });
   assert.equal(open(links[0].id), 0);
-  // An admin's "unsure" is a question the admin asked: it stays.
   classify(c, links[0].id, {}, { manual: "unsure", actor: "admin" });
-  assert.equal(open(links[0].id), 1);
+  assert.equal(open(links[0].id), 0);
 });

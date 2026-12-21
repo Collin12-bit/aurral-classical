@@ -135,6 +135,14 @@ matched get their English names with the album's own lookup.
 Admins also get **Rescan classical works** in the album menu: it reads the album's files
 again now and looks its unplaced classical tracks up on MusicBrainz.
 
+**By work** takes a track as classical from its own tags: a classical genre (in any
+language: Clásica, Klassik, Classique), a catalogue number, a numbered movement, a form
+or a credited composer. A soundtrack, pop or jazz genre counts against it, unless the
+track is also tagged Classical and names a classical piece by a credited composer
+(Kapustin's preludes, Shostakovich's jazz suites). Most of an album being classical
+makes the rest of it classical too. A track left unsure stays out, with no question
+waiting on anyone.
+
 ## Work pages
 
 On an Aurral with plugin pages (newer than 3.4.x; lklynet/aurral#3011), each work
@@ -233,11 +241,6 @@ between the movements around it. This needs the tracks to follow one another und
 same title by the same composer, with more of them in the main work; a different
 catalogue number or volume ("Etudes for Piano, Volume 1" and "Volume 2") keeps two works
 apart, and tracks someone picked, favourited or edited are left alone.
-
-Arranged songs that MusicBrainz files under their original set are each a work of their
-own when the album runs them together: two Rachmaninoff songs from op. 21 "Version for
-Piano" are two works, no longer "2 of 12 Romances". A lone arrangement stays in the work
-MusicBrainz names (a piano Vocalise under Vocalise).
 
 A file is the same file when Aurral moves or renames it, or when a better copy replaces
 it with the same tags and length (a FLAC for an MP3): its work, recording and picks

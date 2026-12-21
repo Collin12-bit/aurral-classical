@@ -346,26 +346,22 @@ export function classify(
     // Track-level decision from the track's own evidence; see
     // classify-evidence.js. Pins (above) and an album pin passed down as
     // `inherited` take precedence.
-    const { score, decision, reason } = classificationEvidence(hints);
+    const { score, decision } = classificationEvidence(hints);
     const state = manual || inherited || decision;
-    // A composer credit is all most tagged pop has; such a track stays
-    // unsure (lieder and early music are often tagged no better) but asks no
-    // one. An admin sends its album to Classical, or the album's majority does.
-    const ask = state === "unsure" && (manual || inherited || reason !== "composer credit only");
+    // An unsure track is left out of the classical views, as a track that
+    // isn't classical is, and asks no one: no page answers a question. An
+    // admin sends its album to Classical, or the album's majority does.
     catalogue.db
       .prepare(
         `INSERT INTO classification VALUES (?,?,?,?,?,1,?) ON CONFLICT(target_id)
       DO UPDATE SET state=excluded.state,pinned=excluded.pinned,score=excluded.score,evidence=excluded.evidence,updated_at=excluded.updated_at`,
       )
       .run(target, state, manual ? 1 : 0, score, json(hints), Date.now());
-    if (ask)
-      catalogue.review("classification", target, { hints, score });
-    else
-      catalogue.db
-        .prepare(
-          "UPDATE review_item SET status='resolved' WHERE kind='classification' AND target_id=? AND status='open'",
-        )
-        .run(target);
+    catalogue.db
+      .prepare(
+        "UPDATE review_item SET status='resolved' WHERE kind='classification' AND target_id=? AND status='open'",
+      )
+      .run(target);
     if (manual) catalogue.audit("classification.pin", target, { state }, actor);
     return state;
   });

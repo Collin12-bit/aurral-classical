@@ -46,7 +46,8 @@ const AMBIGUOUS_NAMES = new Set(["romantic", "contemporary", "avant garde", "mod
 const CLASSICAL_NAMES = new Set(
   [...DEFAULT_CLASSICAL_GENRES, "classical period", "early romantic", "late romantic"].map(normGenre).filter((genre) => !AMBIGUOUS_NAMES.has(genre)),
 );
-const CLASSICAL_WORD = /(^|\s)classical(\s|$)/;
+// The word in other languages too: "Clásica", "Klassik", "Musique classique".
+const CLASSICAL_WORD = /(^|\s)(?:classical|cl[aá]sica|cl[aá]ssica|classique|klassik|klassisk|klassiek|klasyczna|klasszikus|klasick[aá]|klassika|klasik)(\s|$)/u;
 // An album titled as a film, television or game soundtrack is that context
 // whatever its genre tags say ("Interstellar: Original Motion Picture
 // Soundtrack" tagged Classical).
@@ -76,7 +77,7 @@ const NUMBERED_TEMPO = new RegExp(`(?:^|[:;\\-–—]\\s*)[IVXL]{1,6}\\.\\s*${TE
 const CATALOGUE_NUMBER =
   /\b(op(?:us)?\.?|bwv|buxwv|swv|wwv|kv?\.?|d\.|hob\.?|rv|woo|hwv|sz\.?|twv|trv)\s*\d|,\s*(?:L\.|M\.|S\.|FP)\s*\d/i;
 const FORM =
-  /\b(symphon(?:y|ie)|sinfonia|sonata|concerto|suite|partita|string quartet|piano trio|quintet|nocturne|mazurka|polonaise|etude|prelude|fugue|toccata|cantata|oratorio|requiem|mass in|missa|motet|madrigal|lieder|impromptu|ballade|rhapsody|overture)(?:s|es)?\b/i;
+  /\b(symphon(?:y|ie)|sinfonia|sonata|concerto|suite|partita|string quartet|piano trio|quintet|nocturne|mazurka|polonaise|etude|prelude|fugue|toccata|cantata|oratorio|requiem|mass in|missa|motet|madrigal|lieder|impromptu|ballade|rhapsody|overture|fantas(?:y|ia|ie)|variations on|symphonic poem|tone poem)(?:s|es)?\b/i;
 // "Bach: The Goldberg Variations", "Ravel: Boléro": an album named after a
 // composer. Supporting evidence only: never enough on its own.
 const NAME_WORD = "\\p{Lu}[\\p{L}'’.\\-]+";
@@ -168,7 +169,18 @@ export function classificationEvidence(hints = {}) {
     // Popular genres outweigh titles and credits. A track only stays in
     // review when something verifiable (a catalogue number, a movement or
     // composer relation, or also a classical genre) says otherwise.
-    if (strong.length) {
+    // Tagged classical as well, credited to a composer who isn't the
+    // performer, and named as a classical piece is (a catalogue number, a
+    // movement or composer relation, a form or a numbered movement), or with
+    // a WORK tag beside a catalogue number: classical music in a popular
+    // style, such as Kapustin's preludes or Shostakovich's jazz suites. Songs
+    // have songwriters but no such titles.
+    const named = verified.length || signals.some((s) => s.signal === "form word in title" || s.signal === "numbered movement");
+    const workTagged = verified.length && signals.some((s) => s.signal === "WORK tag");
+    if (kinds.classical.length && !kinds.context.length && ((credited && named) || workTagged)) {
+      decision = "classical";
+      reason = `classical genre and a credited classical work despite ${kinds.ordinary.join("; ")} genre`;
+    } else if (strong.length) {
       decision = "unsure";
       reason = `${kinds.ordinary.join("; ")} genre conflicts with ${strong.map((s) => s.signal).join(", ")}`;
     } else {
