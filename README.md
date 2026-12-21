@@ -211,6 +211,15 @@ the movements in order. Otherwise the album is one recording of the work on no
 movement, each row named by its own title ("II. Allemande"), so no track ever plays as
 another movement. A work someone edited takes nothing it doesn't already name.
 
+The same rule settles a work the catalogue holds twice, from two albums read before it
+applied. Same composer and the same title with a number of its own ("Swan Lake, Op.
+20", "Études, op. 10") make one work: the copy with more movements is kept, and each
+track of the other takes the kept work's movement with the same number ("Act I, 8.
+Danse des coupes" is "No. 8 Goblet Dance") or the same name before its tempo
+("Introduction"), else stays in the work on no movement under its own title. A title
+with no number ("Prelude"), a work MusicBrainz tells apart, or one someone edited or
+made by hand stays a work of its own. None of this waits on a question.
+
 A work numbered in one composer's catalogue is that composer's when the track credits
 them: Liszt's Searle-numbered transcriptions ("Sechs Melodien von Franz Schubert,
 S563", the Beethoven symphonies, S464) are Liszt's, though MusicBrainz credits each to

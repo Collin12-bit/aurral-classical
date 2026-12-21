@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { tempFolders } from "./helpers.js";
 import { artistCredits, composersOf } from "../src/model/credits.js";
 import { classificationEvidence } from "../src/model/classify-evidence.js";
-import { fileCollectionsFromTags, releaseRangeWorks, recordTaggedLeaves, splitTitle, stripWorkPrefix, autoMatchTaggedWorks, withoutComposer, mapToMovements, movementParts, sectionTitles, catalogueSubject, workKey, mergeWork, provablyDifferent } from "../src/model/auto-match.js";
+import { fileCollectionsFromTags, releaseRangeWorks, recordTaggedLeaves, splitTitle, stripWorkPrefix, autoMatchTaggedWorks, withoutComposer, mapToMovements, movementParts, sectionTitles, catalogueSubject, workKey, mergeWork, mergeDuplicateAutoWorks, provablyDifferent } from "../src/model/auto-match.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, classify } from "../src/model/reconcile.js";
@@ -874,7 +874,7 @@ test("matching: works an old merge joined across sibling numbers come apart; twi
   assert.equal(c.db.prepare("SELECT COUNT(*) AS n FROM audit_event WHERE action='work.split_sibling'").get().n, 4);
 });
 
-test("matching: duplicate works merge on a number; a title with none goes to review", async (t) => {
+test("matching: duplicate works merge on a number; a title with none stays two works, and nothing is asked", async (t) => {
   const c = await catalogueWith(t, []);
   const metadata = new Metadata(c);
   const composer = c.createEntity("person", { roles: ["composer"] });
@@ -892,7 +892,68 @@ test("matching: duplicate works merge on a number; a title with none goes to rev
   const live = (id) => c.db.prepare("SELECT deleted_at FROM entity WHERE id=?").get(id).deleted_at == null;
   assert.deepEqual(vocalise.map(live), [true, false]);
   assert.deepEqual(prelude.map(live), [true, true]);
-  assert.equal(c.db.prepare("SELECT json_extract(evidence,'$.reason') AS reason FROM review_item WHERE status='open' AND target_id=?").get(prelude[1])?.reason, "duplicate-work");
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
+});
+
+// From the 3.0 catalogue: a Swan Lake selection ("Act I, 8. Danse des
+// coupes") and the whole ballet ("No. 8 Goblet Dance"), and a single
+// "Etude no. 8 in F major" beside Chopin's whole Op. 10, waited on a
+// duplicate-work question no page answers.
+test("matching: a duplicate whose movements don't line up merges, its tracks on no movement or on the one numbered the same", async (t) => {
+  const c = await catalogueWith(t, [
+    { id: "a", album: "Études", albumArtist: "Pollini", artist: "Pollini", titles: Array.from({ length: 12 }, (_, i) => `Track ${i + 1}`) },
+    { id: "b", album: "Recital", albumArtist: "Kissin", artist: "Kissin", titles: ["Track 1", "Track 2"] },
+    { id: "c", album: "Swan Lake", albumArtist: "LSO", artist: "LSO", titles: ["Track 1", "Track 2", "Track 3", "Track 4"] },
+    { id: "d", album: "Ballet highlights", albumArtist: "BPO", artist: "BPO", titles: ["Track 1", "Track 2", "Track 3"] },
+  ]);
+  const metadata = new Metadata(c);
+  const composer = c.createEntity("person", { roles: ["composer"] });
+  metadata.derived(composer, "name", "Frédéric Chopin");
+  const work = (title, album, movements) => {
+    const id = c.createEntity("work");
+    metadata.derived(id, "title", title);
+    c.credit(id, composer, "composer", { position: 1 });
+    c.externalIdentity(id, "embedded-tags", "album-work", `${title}-${album}`, { evidence: { albumId: album } });
+    const ids = movements.map((name, i) => {
+      const movement = c.createEntity("movement");
+      metadata.derived(movement, "title", name);
+      c.relate("movement", id, movement, { position: i + 1 });
+      return movement;
+    });
+    const performance = c.createEntity("performance");
+    const pw = c.relate("performance_work", performance, id);
+    const recording = c.createEntity("recording");
+    c.relate("recording_performance", recording, performance);
+    const realization = c.realization(id, pw);
+    ids.forEach((movement, i) => {
+      const track = c.db.prepare("SELECT id FROM track_link WHERE core_id=?").get(`${album}-${i}`).id;
+      const segment = c.segment(track, { kind: "whole" });
+      c.segmentContent(segment, c.recordingContent(recording, pw, { movement, position: i + 1 }));
+      c.realizationItem(realization, segment, { movement, sequence: i + 1 });
+    });
+    return { id, ids };
+  };
+  const whole = work("Études, op. 10", "a", Array.from({ length: 12 }, (_, i) => `No. ${i + 1} in ${"CAECGEFFFAEC"[i]}`));
+  const single = work("12 Etudes, op. 10", "b", ["Etude no. 8 in F major", "Tristesse"]);
+  const ballet = work("Swan Lake, Op. 20", "c", ["Introduction (Moderato assai)", "No. 1 Scène (Allegro giusto)", "No. 2 Valse (Tempo di valse)", "No. 3 Scène (Allegro moderato)"]);
+  work("Swan Lake, op. 20", "d", ["Introduction", "Act I, 2. Valse", "Act III, Pas de deux"]);
+  mergeDuplicateAutoWorks(c);
+  const live = (id) => c.db.prepare("SELECT deleted_at FROM entity WHERE id=?").get(id).deleted_at == null;
+  assert.ok(live(whole.id));
+  assert.ok(!live(single.id));
+  const items = (work, album) =>
+    c.db
+      .prepare(
+        `SELECT i.movement_id AS movement FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
+         JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=? AND t.core_id LIKE ? ORDER BY i.sequence`,
+      )
+      .all(work, `${album}-%`)
+      .map((row) => row.movement);
+  assert.deepEqual(items(whole.id, "b"), [whole.ids[7], null]);
+  // "Act I, 2." is the ballet's No. 2; the Act III pas de deux is none of these three.
+  assert.deepEqual(items(ballet.id, "d"), [ballet.ids[0], ballet.ids[2], null]);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM relation WHERE kind='movement' AND source_id=?").get(whole.id).n, 12);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
 });
 
 // From the 1.0.22 audit: 99 open movement-mismatch reviews, many for tracks

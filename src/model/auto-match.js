@@ -2824,7 +2824,31 @@ function keepActiveCredit(db, kept, moving) {
     db.prepare("UPDATE credit SET state='active',source=? WHERE id=?").run(moving.source, kept.id);
 }
 
-function mergeMapping(catalogue, keep, drop, addMissing) {
+// A piece's "No. 8" wherever its title gives it ("Etude no. 8 in F major"),
+// or a stage work's number after its act ("Act I, 8. Danse des coupes").
+function pieceNo(title) {
+  const parts = movementParts(title);
+  if (parts.piece) return parts.index;
+  const match =
+    clean(title).match(/(?:^|[\s,(])(?:no|nr|n°)\.?\s*(\d+)(?!\d)/i) || clean(title).match(/^(?:act|akt|acte|atto)\s+[ivx\d]+[,.:]?\s+(\d+)[.)]\s/i);
+  return match ? Number(match[1]) : null;
+}
+// The one movement whose name starts with this whole name and adds only its
+// tempo: "Introduction" in "Introduction (Moderato assai; Allegro non troppo)".
+function namedWithTempo(movements, title) {
+  const name = words(title);
+  if (!name || /\d/.test(name)) return null;
+  const found = movements.filter((movement) => {
+    const rest = clean(movement.title).slice(clean(title).length);
+    return words(movement.title).startsWith(name) && /^\s*\(/.test(rest) && words(clean(movement.title).slice(0, clean(title).length)) === name;
+  });
+  return found.length === 1 ? found[0] : null;
+}
+// `loose`: the dropped work's movements that don't line up become
+// recordings of the kept work on no movement (null), as an album titled
+// another way does; only the same title, or the one movement with the
+// same "No." number, is taken for a match.
+function mergeMapping(catalogue, keep, drop, addMissing, loose = false) {
   const keepMovements = workMovements(catalogue, keep),
     dropMovements = workMovements(catalogue, drop);
   if (!dropMovements.length) return { dropMovements, mapped: [] };
@@ -2833,12 +2857,16 @@ function mergeMapping(catalogue, keep, drop, addMissing) {
     dropMovements.map((m) => ({ movementTitle: resolvedName(catalogue, m.id, "title") || "" })),
   );
   if (full && (!addMissing || full.every((id) => typeof id === "string"))) return { dropMovements, mapped: full };
-  if (!addMissing) return null;
+  if (!addMissing && !loose) return null;
   const used = new Set();
   const mapped = dropMovements.map((d) => {
+    const number = loose ? pieceNo(d.title) : null;
+    const numbered = number == null ? [] : keepMovements.filter((k) => !used.has(k.id) && pieceNo(k.title) === number);
     const found =
       keepMovements.find((k) => !used.has(k.id) && k.text && k.text === d.text && (k.index == null || d.index == null || k.index === d.index)) ||
-      keepMovements.find((k) => !used.has(k.id) && k.index != null && k.index === d.index && (!k.text || !d.text));
+      keepMovements.find((k) => !used.has(k.id) && k.index != null && k.index === d.index && (!k.text || !d.text)) ||
+      (numbered.length === 1 ? numbered[0] : null) ||
+      (loose ? namedWithTempo(keepMovements.filter((k) => !used.has(k.id)), d.title) : null);
     if (!found) return null;
     used.add(found.id);
     return found.id;
@@ -2868,8 +2896,8 @@ export function mergeIntoOriginal(catalogue, keep, drop, actor, { addMissing = f
   return Boolean(mergeWork(catalogue, keep, drop, actor, { addMissing }));
 }
 
-export function mergeWork(catalogue, keep, drop, actor, { addMissing = false } = {}) {
-  const mapping = mergeMapping(catalogue, keep, drop, addMissing);
+export function mergeWork(catalogue, keep, drop, actor, { addMissing = false, loose = false } = {}) {
+  const mapping = mergeMapping(catalogue, keep, drop, addMissing, loose);
   if (!mapping) return false;
   const map = new Map(mapping.dropMovements.map((m, i) => [m.id, mapping.mapped[i]]));
   const added = [];
@@ -2879,6 +2907,14 @@ export function mergeWork(catalogue, keep, drop, actor, { addMissing = false } =
   db.prepare("DELETE FROM relation WHERE kind='collection_member' AND target_id=?").run(drop);
   db.prepare("UPDATE realization SET work_id=? WHERE work_id=?").run(keep, drop);
   for (const [from, to] of map) {
+    if (!to && !addMissing) {
+      // Recorded on no movement of the kept work: the tracks keep their
+      // own titles.
+      db.prepare("UPDATE realization_item SET movement_id=NULL WHERE movement_id=?").run(from);
+      db.prepare("UPDATE recording_content SET movement_id=NULL WHERE movement_id=?").run(from);
+      db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id=?").run(Date.now(), Date.now(), from);
+      continue;
+    }
     if (!to) {
       // The kept work has no such movement: this one joins it, last.
       const position = db.prepare("SELECT coalesce(max(position),0)+1 AS n FROM relation WHERE kind='movement' AND source_id=?").get(keep).n;
@@ -2970,25 +3006,22 @@ function compatibleAutoWorks(catalogue, a, b) {
 
 const ARRANGEMENT = /\b(?:arr(?:\.|anged|angement)?|transcr(?:\.|ibed|iption)?|version for|versions? pour|fassung f[üu]r|reduction|orchestrated|orch\.)(?=\s|$|\b)/i;
 const arrangement = (catalogue, id) => ARRANGEMENT.test(String(resolvedName(catalogue, id, "title") || ""));
-// Questions asked before different MusicBrainz works counted as different
-// works ("Aida" and its English-lyrics edition): answered, as are those
-// about a work since merged or deleted.
+// Duplicate-work questions earlier versions asked: no page answers them, and
+// the rules below now decide each pair (different MusicBrainz works, "Aida"
+// and its English-lyrics edition, stay apart; the same work merges).
 function settleDistinctWorkReviews(catalogue, actor) {
   const db = catalogue.db;
-  const live = db.prepare("SELECT 1 FROM entity WHERE id=? AND deleted_at IS NULL");
   for (const review of db
-    .prepare("SELECT id,target_id,evidence FROM review_item WHERE kind='identity' AND status='open' AND json_extract(evidence,'$.reason')='duplicate-work'")
+    .prepare("SELECT id,target_id FROM review_item WHERE kind='identity' AND status='open' AND json_extract(evidence,'$.reason')='duplicate-work'")
     .all()) {
-    const keep = JSON.parse(review.evidence).keep;
-    if (keep && live.get(keep) && live.get(review.target_id) && compatibleAutoWorks(catalogue, keep, review.target_id)) continue;
     db.prepare("UPDATE review_item SET status='resolved' WHERE id=?").run(review.id);
-    catalogue.audit("review.auto_resolve", review.target_id, { review: review.id, reason: "distinct-works" }, actor);
+    catalogue.audit("review.auto_resolve", review.target_id, { review: review.id, reason: "decided-by-rule" }, actor);
   }
 }
 
 // Repairs catalogues built by the per-album grouping rule: same-named composers
 // and same works that were created once per album. Only auto-created entities
-// without manual edits are merged; anything else is left for review.
+// without manual edits are merged; anything else is kept apart.
 export function mergeDuplicateAutoWorks(catalogue, { actor = null } = {}) {
   return transaction(catalogue.db, () => {
     settleDistinctWorkReviews(catalogue, actor);
@@ -2999,15 +3032,9 @@ export function mergeDuplicateAutoWorks(catalogue, { actor = null } = {}) {
     for (const [key, ids] of index.works) {
       if (ids.length < 2) continue;
       // Same composers and a title with no number ("Prelude", "Ave Maria")
-      // can be two pieces: an admin decides. A catalogue number, or a title
-      // with a number of its own ("Symphony No. 5", "Z. 629"), is identity.
-      if (!/\d/.test(JSON.parse(key)[1])) {
-        for (const id of ids.slice(1))
-          // Different MusicBrainz works are different works: nothing to ask.
-          if (!keptDistinct(catalogue, ids[0], id) && compatibleAutoWorks(catalogue, ids[0], id))
-            catalogue.review("identity", id, { reason: "duplicate-work", keep: ids[0], evidence: "same title, no number" });
-        continue;
-      }
+      // can be two pieces: kept apart. A catalogue number, or a title with a
+      // number of its own ("Symphony No. 5", "Z. 629"), is identity.
+      if (!/\d/.test(JSON.parse(key)[1])) continue;
       const hasAlbumWork = (id) => catalogue.db
         .prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(id);
       const auto = (id) =>
@@ -3023,19 +3050,19 @@ export function mergeDuplicateAutoWorks(catalogue, { actor = null } = {}) {
       for (const id of ids.filter((id) => id !== keep))
         // An admin said these are two works: never merged, never asked again.
         if (keptDistinct(catalogue, keep, id)) continue;
-        // A work made outside automatic album matching is never silently
-        // folded into another work, nor used to absorb an auto-created one.
-        else if (!hasAlbumWork(keep) || !hasAlbumWork(id))
-          catalogue.review("identity", id, { reason: "duplicate-work", keep, evidence: "work not created by automatic matching" });
-        else if (severalEdited) continue;
+        // A work made outside automatic album matching is never folded into
+        // another work, nor used to absorb an auto-created one.
+        else if (!hasAlbumWork(keep) || !hasAlbumWork(id) || severalEdited) continue;
         // An arrangement ("version for 2 pianos", "transcr. Pletnev") shares
         // the original's key but is not the original: kept apart.
         else if (arrangement(catalogue, keep) !== arrangement(catalogue, id)) continue;
         // Same title and number, different verified MusicBrainz works or
         // composers: different works, kept apart without asking.
         else if (!compatibleAutoWorks(catalogue, keep, id)) continue;
-        else if (mergeWork(catalogue, keep, id, actor)) works++;
-        else catalogue.review("identity", id, { reason: "duplicate-work", keep });
+        // Movements that don't line up ("Act I, 8. Danse des coupes" in a
+        // selection, "No. 8 Goblet Dance" in the whole ballet) are recordings
+        // of the work on no movement, under their own titles.
+        else if (mergeWork(catalogue, keep, id, actor, { loose: true })) works++;
     }
     return { people, works };
   });

@@ -40020,7 +40020,22 @@ function keepActiveCredit(db, kept, moving) {
   if (kept.state === "removed" && moving.state === "active")
     db.prepare("UPDATE credit SET state='active',source=? WHERE id=?").run(moving.source, kept.id);
 }
-function mergeMapping(catalogue, keep, drop, addMissing) {
+function pieceNo(title) {
+  const parts = movementParts(title);
+  if (parts.piece) return parts.index;
+  const match2 = clean2(title).match(/(?:^|[\s,(])(?:no|nr|n°)\.?\s*(\d+)(?!\d)/i) || clean2(title).match(/^(?:act|akt|acte|atto)\s+[ivx\d]+[,.:]?\s+(\d+)[.)]\s/i);
+  return match2 ? Number(match2[1]) : null;
+}
+function namedWithTempo(movements, title) {
+  const name = words3(title);
+  if (!name || /\d/.test(name)) return null;
+  const found = movements.filter((movement) => {
+    const rest = clean2(movement.title).slice(clean2(title).length);
+    return words3(movement.title).startsWith(name) && /^\s*\(/.test(rest) && words3(clean2(movement.title).slice(0, clean2(title).length)) === name;
+  });
+  return found.length === 1 ? found[0] : null;
+}
+function mergeMapping(catalogue, keep, drop, addMissing, loose = false) {
   const keepMovements = workMovements(catalogue, keep), dropMovements = workMovements(catalogue, drop);
   if (!dropMovements.length) return { dropMovements, mapped: [] };
   const full = mapToMovements(
@@ -40028,10 +40043,12 @@ function mergeMapping(catalogue, keep, drop, addMissing) {
     dropMovements.map((m) => ({ movementTitle: resolvedName(catalogue, m.id, "title") || "" }))
   );
   if (full && (!addMissing || full.every((id) => typeof id === "string"))) return { dropMovements, mapped: full };
-  if (!addMissing) return null;
+  if (!addMissing && !loose) return null;
   const used = /* @__PURE__ */ new Set();
   const mapped = dropMovements.map((d) => {
-    const found = keepMovements.find((k) => !used.has(k.id) && k.text && k.text === d.text && (k.index == null || d.index == null || k.index === d.index)) || keepMovements.find((k) => !used.has(k.id) && k.index != null && k.index === d.index && (!k.text || !d.text));
+    const number = loose ? pieceNo(d.title) : null;
+    const numbered = number == null ? [] : keepMovements.filter((k) => !used.has(k.id) && pieceNo(k.title) === number);
+    const found = keepMovements.find((k) => !used.has(k.id) && k.text && k.text === d.text && (k.index == null || d.index == null || k.index === d.index)) || keepMovements.find((k) => !used.has(k.id) && k.index != null && k.index === d.index && (!k.text || !d.text)) || (numbered.length === 1 ? numbered[0] : null) || (loose ? namedWithTempo(keepMovements.filter((k) => !used.has(k.id)), d.title) : null);
     if (!found) return null;
     used.add(found.id);
     return found.id;
@@ -40046,8 +40063,8 @@ function mergeIntoOriginal(catalogue, keep, drop, actor, { addMissing = false } 
   if (keep === drop || !auto(keep) || !auto(drop)) return false;
   return Boolean(mergeWork(catalogue, keep, drop, actor, { addMissing }));
 }
-function mergeWork(catalogue, keep, drop, actor, { addMissing = false } = {}) {
-  const mapping = mergeMapping(catalogue, keep, drop, addMissing);
+function mergeWork(catalogue, keep, drop, actor, { addMissing = false, loose = false } = {}) {
+  const mapping = mergeMapping(catalogue, keep, drop, addMissing, loose);
   if (!mapping) return false;
   const map = new Map(mapping.dropMovements.map((m, i) => [m.id, mapping.mapped[i]]));
   const added = [];
@@ -40057,6 +40074,12 @@ function mergeWork(catalogue, keep, drop, actor, { addMissing = false } = {}) {
   db.prepare("DELETE FROM relation WHERE kind='collection_member' AND target_id=?").run(drop);
   db.prepare("UPDATE realization SET work_id=? WHERE work_id=?").run(keep, drop);
   for (const [from, to] of map) {
+    if (!to && !addMissing) {
+      db.prepare("UPDATE realization_item SET movement_id=NULL WHERE movement_id=?").run(from);
+      db.prepare("UPDATE recording_content SET movement_id=NULL WHERE movement_id=?").run(from);
+      db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id=?").run(Date.now(), Date.now(), from);
+      continue;
+    }
     if (!to) {
       const position = db.prepare("SELECT coalesce(max(position),0)+1 AS n FROM relation WHERE kind='movement' AND source_id=?").get(keep).n;
       db.prepare("UPDATE relation SET source_id=?,position=? WHERE kind='movement' AND source_id=? AND target_id=?").run(keep, position, drop, from);
@@ -40126,12 +40149,9 @@ var ARRANGEMENT = /\b(?:arr(?:\.|anged|angement)?|transcr(?:\.|ibed|iption)?|ver
 var arrangement = (catalogue, id) => ARRANGEMENT.test(String(resolvedName(catalogue, id, "title") || ""));
 function settleDistinctWorkReviews(catalogue, actor) {
   const db = catalogue.db;
-  const live = db.prepare("SELECT 1 FROM entity WHERE id=? AND deleted_at IS NULL");
-  for (const review of db.prepare("SELECT id,target_id,evidence FROM review_item WHERE kind='identity' AND status='open' AND json_extract(evidence,'$.reason')='duplicate-work'").all()) {
-    const keep = JSON.parse(review.evidence).keep;
-    if (keep && live.get(keep) && live.get(review.target_id) && compatibleAutoWorks(catalogue, keep, review.target_id)) continue;
+  for (const review of db.prepare("SELECT id,target_id FROM review_item WHERE kind='identity' AND status='open' AND json_extract(evidence,'$.reason')='duplicate-work'").all()) {
     db.prepare("UPDATE review_item SET status='resolved' WHERE id=?").run(review.id);
-    catalogue.audit("review.auto_resolve", review.target_id, { review: review.id, reason: "distinct-works" }, actor);
+    catalogue.audit("review.auto_resolve", review.target_id, { review: review.id, reason: "decided-by-rule" }, actor);
   }
 }
 function mergeDuplicateAutoWorks(catalogue, { actor = null } = {}) {
@@ -40143,12 +40163,7 @@ function mergeDuplicateAutoWorks(catalogue, { actor = null } = {}) {
     let works = 0;
     for (const [key, ids] of index.works) {
       if (ids.length < 2) continue;
-      if (!/\d/.test(JSON.parse(key)[1])) {
-        for (const id of ids.slice(1))
-          if (!keptDistinct(catalogue, ids[0], id) && compatibleAutoWorks(catalogue, ids[0], id))
-            catalogue.review("identity", id, { reason: "duplicate-work", keep: ids[0], evidence: "same title, no number" });
-        continue;
-      }
+      if (!/\d/.test(JSON.parse(key)[1])) continue;
       const hasAlbumWork = (id) => catalogue.db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(id);
       const auto = (id) => hasAlbumWork(id) && !hasManualEdits(catalogue, [id, ...workMovements(catalogue, id).map((m) => m.id)]);
       const movementCount = (id) => workMovements(catalogue, id).length;
@@ -40156,13 +40171,10 @@ function mergeDuplicateAutoWorks(catalogue, { actor = null } = {}) {
       const severalEdited = ids.filter((id) => !auto(id)).length > 1;
       for (const id of ids.filter((id2) => id2 !== keep))
         if (keptDistinct(catalogue, keep, id)) continue;
-        else if (!hasAlbumWork(keep) || !hasAlbumWork(id))
-          catalogue.review("identity", id, { reason: "duplicate-work", keep, evidence: "work not created by automatic matching" });
-        else if (severalEdited) continue;
+        else if (!hasAlbumWork(keep) || !hasAlbumWork(id) || severalEdited) continue;
         else if (arrangement(catalogue, keep) !== arrangement(catalogue, id)) continue;
         else if (!compatibleAutoWorks(catalogue, keep, id)) continue;
-        else if (mergeWork(catalogue, keep, id, actor)) works++;
-        else catalogue.review("identity", id, { reason: "duplicate-work", keep });
+        else if (mergeWork(catalogue, keep, id, actor, { loose: true })) works++;
     }
     return { people, works };
   });
