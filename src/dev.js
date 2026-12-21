@@ -151,6 +151,19 @@ export default {
               )
               .all(entities)
               .map((w) => `${name(w.id, "title")} — ${(w.people || "").split(",").map((id) => name(id, "name")).join(", ")}: ${w.tracks} tracks`),
+            // `show`: [albumId, title LIKE pattern] pairs; where each such
+            // track is now: its work, its recording (and its size), its movement.
+            shown: (input.show || []).map(([album, pattern]) =>
+              c.db
+                .prepare(
+                  `SELECT json_extract(t.evidence,'$.hints.discNumber')*1000+json_extract(t.evidence,'$.hints.trackNumber') AS pos,t.state,
+                     r.work_id,r.id AS rid,i.movement_id,(SELECT count(*) FROM realization_item x WHERE x.realization_id=r.id) AS n
+                   FROM track_link t LEFT JOIN segment s ON s.track_link_id=t.id LEFT JOIN realization_item i ON i.segment_id=s.id LEFT JOIN realization r ON r.id=i.realization_id
+                   WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=? AND json_extract(t.evidence,'$.hints.title') LIKE ? ORDER BY pos`,
+                )
+                .all(String(album), pattern)
+                .map((row) => `${row.pos} ${row.state} → ${row.work_id ? `${String(name(row.work_id, "title")).slice(0, 40)} [${row.rid.slice(0, 6)}×${row.n}] ${name(row.movement_id, "title") ?? "whole"}` : "UNMATCHED"}`),
+            ),
             untitled: untitled.map((e) => {
               const runs = JSON.parse(e.data).tracks;
               // Where each run's tracks are now: the work and how many tracks its recording has.
