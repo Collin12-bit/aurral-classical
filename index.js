@@ -3993,11 +3993,11 @@ var require_utils = __commonJS({
         }
         const year = date.getFullYear();
         const month = this.padNumber(date.getMonth() + 1);
-        const day = this.padNumber(date.getDate());
+        const day2 = this.padNumber(date.getDate());
         const hours = this.padNumber(date.getHours());
         const minutes = this.padNumber(date.getMinutes());
         const seconds = this.padNumber(date.getSeconds());
-        return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`;
+        return `${year}-${month}-${day2}T${hours}:${minutes}:${seconds}`;
       }
       static padNumber(value) {
         return String(value).padStart(2, "0");
@@ -4014,7 +4014,7 @@ var require_byteVector = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ByteVector = exports.Encoding = exports.StringType = void 0;
     var IConv = require_lib();
-    var fs13 = __require("fs");
+    var fs14 = __require("fs");
     var utils_1 = require_utils();
     var StringType2;
     (function(StringType3) {
@@ -4237,7 +4237,7 @@ var require_byteVector = __commonJS({
        */
       static fromPath(path16) {
         utils_1.Guards.truthy(path16, "path");
-        const fileBuffer = fs13.readFileSync(path16);
+        const fileBuffer = fs14.readFileSync(path16);
         return _ByteVector.fromByteArray(fileBuffer);
       }
       /**
@@ -5252,7 +5252,7 @@ var require_stream = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Stream = exports.SeekOrigin = void 0;
-    var fs13 = __require("fs");
+    var fs14 = __require("fs");
     var utils_1 = require_utils();
     var byteVector_1 = require_byteVector();
     var SeekOrigin;
@@ -5267,14 +5267,14 @@ var require_stream = __commonJS({
         this._canWrite = canWrite;
         this._fd = fd;
         this._position = 0;
-        this._length = fs13.fstatSync(fd).size;
+        this._length = fs14.fstatSync(fd).size;
       }
       static createAsRead(path16) {
-        const fd = fs13.openSync(path16, "r");
+        const fd = fs14.openSync(path16, "r");
         return new _Stream(fd, false);
       }
       static createAsReadWrite(path16) {
-        const fd = fs13.openSync(path16, "r+");
+        const fd = fs14.openSync(path16, "r+");
         return new _Stream(fd, true);
       }
       // #endregion
@@ -5300,11 +5300,11 @@ var require_stream = __commonJS({
       // #region Public Methods
       /** @inheritDoc */
       close() {
-        fs13.closeSync(this._fd);
+        fs14.closeSync(this._fd);
       }
       /** @inheritDoc */
       read(buffer, bufferOffset, length) {
-        const bytes = fs13.readSync(this._fd, buffer, bufferOffset, length, this._position);
+        const bytes = fs14.readSync(this._fd, buffer, bufferOffset, length, this._position);
         this._position += bytes;
         return bytes;
       }
@@ -5332,7 +5332,7 @@ var require_stream = __commonJS({
         if (length === this._length) {
           return;
         }
-        fs13.ftruncateSync(this._fd, length);
+        fs14.ftruncateSync(this._fd, length);
         this._length = length;
         if (this._position > this._length) {
           this._position = this._length;
@@ -5347,7 +5347,7 @@ var require_stream = __commonJS({
           throw new Error("Invalid operation: this stream is a read-only stream");
         }
         const origLength = this._length;
-        const bytes = fs13.writeSync(this._fd, buffer, bufferOffset, length, this._position);
+        const bytes = fs14.writeSync(this._fd, buffer, bufferOffset, length, this._position);
         this._position += bytes;
         if (this._position > origLength) {
           this._length = this._position;
@@ -37765,6 +37765,29 @@ function deriveCredits(c, { albumId = null } = {}) {
   }
   return added;
 }
+function conductorConflicts(c, { albumId = null } = {}) {
+  const rows = c.db.prepare(
+    `SELECT DISTINCT k.target_id AS performance FROM credit k
+       JOIN relation pw ON pw.source_id=k.target_id AND pw.kind='performance_work' JOIN realization r ON r.performance_work_id=pw.id
+       JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+       WHERE k.role='conductor' AND k.source='manual' AND k.state='active'
+       ${albumId == null ? "" : "AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?"}`
+  ).all(...albumId == null ? [] : [String(albumId)]);
+  const tracksOf = c.db.prepare(
+    `SELECT DISTINCT t.evidence FROM relation pw JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id
+     JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active' WHERE pw.kind='performance_work' AND pw.source_id=?`
+  );
+  const conflicts = [];
+  for (const { performance: performance2 } of rows) {
+    const tagged = [...new Set(tracksOf.all(performance2).map((row) => text(JSON.parse(row.evidence).hints?.conductor)))];
+    if (tagged.length !== 1 || !tagged[0]) continue;
+    const credited = c.db.prepare("SELECT contributor_id AS id FROM credit WHERE target_id=? AND role='conductor' AND state='active' ORDER BY id").all(performance2).map((row) => row.id);
+    const names = credited.flatMap((id) => [resolvedName(c, id, "name"), ...c.db.prepare("SELECT text FROM alias WHERE entity_id=?").all(id).map((row) => row.text)]).map((name) => words(String(name ?? "")));
+    if (names.includes(words(tagged[0]))) continue;
+    conflicts.push({ performance: performance2, tagged: tagged[0], credited });
+  }
+  return conflicts;
+}
 
 // src/search/normalize.js
 var LETTERS = { \u00F8: "o", \u00E6: "ae", \u0153: "oe", \u00DF: "ss", \u0142: "l", \u0111: "d", \u00F0: "d", \u00FE: "th", \u0131: "i", \u0127: "h", \u014B: "n" };
@@ -38107,13 +38130,13 @@ function splitTitle(title) {
     return { head: clean2(comma[1]), tail: clean2(comma[2]) };
   return match2 ? { head: clean2(match2[1]), tail: clean2(match2[2]) } : { head: "", tail: text6 };
 }
-function standalonePiece(hints, workTitle, tag = hints.work) {
+function standalonePiece(hints, workTitle2, tag = hints.work) {
   const tagged = clean2(tag);
   const title = clean2(hints.title);
   if (!tagged || tagged.includes(":") || isCollectionLike(tagged) || title.includes(":")) return false;
-  const head = words3(workTitle);
+  const head = words3(workTitle2);
   const text6 = words3(title);
-  return text6 === head || text6.startsWith(`${head} `) && splitTitle(title).head === "" && !MOVEMENT_PREFIX.test(stripWorkPrefix(title, workTitle));
+  return text6 === head || text6.startsWith(`${head} `) && splitTitle(title).head === "" && !MOVEMENT_PREFIX.test(stripWorkPrefix(title, workTitle2));
 }
 var isCatalogueRange = (text6) => /\d+[a-z]?\s*[-–—]\s*\d+/i.test(text6) || [...String(text6).matchAll(/\b(\d+)\s*\/\s*(\d+)\b(?![a-z])/gi)].some(([, a, b]) => Number(b) > Number(a));
 var catalogued = (text6) => Boolean(catalogueNumber(text6)) && !isCatalogueRange(text6);
@@ -38450,10 +38473,10 @@ function numberedRun({ title }, heads) {
   const head = clean2(splitTitle(title).head || "");
   return head && heads.has(head) && !PART_OF.test(head) ? { title: head, evidence: "structured-title" } : null;
 }
-function numberedElsewhere(title, workTitle) {
+function numberedElsewhere(title, workTitle2) {
   const own = catalogueSubject(title);
   if (!own) return false;
-  const numbers = clean2(workTitle).split(/\s*[,·;]\s*|\s+\/\s+/).map(catalogueSubject).concat(catalogueSubject(workTitle)).filter(Boolean);
+  const numbers = clean2(workTitle2).split(/\s*[,·;]\s*|\s+\/\s+/).map(catalogueSubject).concat(catalogueSubject(workTitle2)).filter(Boolean);
   return !numbers.some((number) => own === number || own.startsWith(`${number}:`) || number.startsWith(`${own}:`));
 }
 var returnsAtEnd = (tracks) => {
@@ -38605,30 +38628,30 @@ function movementParts(title) {
   const piece = !part2 && /^no\s/.test(text6);
   return index ? { index, text: match2[2], ...piece && { piece: true } } : { index: null, text: text6 };
 }
-function movementTitle(track, workTitle) {
-  const fromTitle = stripWorkPrefix(clean2(track.title), workTitle);
+function movementTitle(track, workTitle2) {
+  const fromTitle = stripWorkPrefix(clean2(track.title), workTitle2);
   if (fromTitle !== clean2(track.title) || MOVEMENT_PREFIX.test(fromTitle)) return fromTitle;
   const work = clean2(track.work);
   if (work.includes(":")) {
     const tail = clean2(work.slice(work.indexOf(":") + 1));
-    if (tail) return stripWorkPrefix(tail, workTitle);
+    if (tail) return stripWorkPrefix(tail, workTitle2);
   }
   return fromTitle;
 }
 var SEPARATOR = /[:;]\s*|\s+[–—-]\s+/g;
 var NICKNAME = /^["“„«'‘][^"”»'’]+["”»'’]\s*(?:[:;]|\s[–—-])\s*(.+)$/;
-function stripWorkPrefix(title, workTitle, depth = 0) {
-  const stripped = stripWorkPrefixOnce(title, workTitle);
-  const again2 = stripWorkPrefixOnce(withoutRepeatedComposer(stripped, workTitle), workTitle);
-  return depth < 2 && again2 !== stripped && words3(stripped).includes(words3(workTitle)) ? stripWorkPrefix(again2, workTitle, depth + 1) : stripped;
+function stripWorkPrefix(title, workTitle2, depth = 0) {
+  const stripped = stripWorkPrefixOnce(title, workTitle2);
+  const again2 = stripWorkPrefixOnce(withoutRepeatedComposer(stripped, workTitle2), workTitle2);
+  return depth < 2 && again2 !== stripped && words3(stripped).includes(words3(workTitle2)) ? stripWorkPrefix(again2, workTitle2, depth + 1) : stripped;
 }
-var withoutRepeatedComposer = (text6, workTitle) => {
+var withoutRepeatedComposer = (text6, workTitle2) => {
   const match2 = clean2(text6).match(/^([^:]{2,60}):\s+(\S.*)$/);
-  return match2 && words3(match2[2]).startsWith(words3(workTitle)) && words3(match2[1]).split(" ").length <= 3 ? match2[2] : text6;
+  return match2 && words3(match2[2]).startsWith(words3(workTitle2)) && words3(match2[1]).split(" ").length <= 3 ? match2[2] : text6;
 };
 var insideNumber = (text6, match2) => match2[0] === ":" && /\b[IVXLCDM]+$/i.test(text6.slice(0, match2.index)) && /^\d/.test(text6.slice(match2.index + 1));
 var CATALOGUE_PART = /^(?!(?:no|nr)\b)[A-Z]{1,5}\.?\s*[A-Z]?\d+[a-z]?$/i;
-function stripWorkPrefixOnce(title, workTitle) {
+function stripWorkPrefixOnce(title, workTitle2) {
   const text6 = clean2(title);
   const separators = [...text6.matchAll(SEPARATOR)].filter((match2) => !insideNumber(text6, match2));
   const tailAt = (match2) => clean2(text6.slice(match2.index + match2[0].length));
@@ -38636,8 +38659,8 @@ function stripWorkPrefixOnce(title, workTitle) {
     const tail = tailAt(match2);
     if (tail && MOVEMENT_PREFIX.test(tail)) return tail;
   }
-  const workWords = words3(workTitle);
-  const workCatalogue = catalogueNumber(workTitle).toLowerCase();
+  const workWords = words3(workTitle2);
+  const workCatalogue = catalogueNumber(workTitle2).toLowerCase();
   const comma = splitTitle(text6);
   if (comma.head && text6.startsWith(`${comma.head},`) && (workWords && words3(comma.head) === workWords || workCatalogue && catalogueNumber(comma.head).toLowerCase() === workCatalogue))
     return comma.tail;
@@ -38649,7 +38672,7 @@ function stripWorkPrefixOnce(title, workTitle) {
     const tail = at >= 0 ? clean2(parts.slice(end).join(", ")) : "";
     if (tail && !catalogueNumber(tail) && !/^(?:no|nr|n°)\.?\s*\d+[a-z]?$/i.test(tail) && !/["“”„«»()[\]]/.test(tail)) return tail;
   }
-  const workName = words3(String(workTitle).split(",")[0]);
+  const workName = words3(String(workTitle2).split(",")[0]);
   for (const match2 of separators) {
     const head = text6.slice(0, match2.index);
     const tail = tailAt(match2);
@@ -38658,7 +38681,7 @@ function stripWorkPrefixOnce(title, workTitle) {
     if (!tail || !namesWork) continue;
     return clean2(tail.match(NICKNAME)?.[1] ?? tail);
   }
-  const set = clean2(workTitle);
+  const set = clean2(workTitle2);
   const rest = set && NUMBERED_SET.test(set) && normalized(text6).startsWith(normalized(set)) ? text6.slice(set.length).match(/^[,\s]+(no\.?\s*\d+\b.*)$/i) : null;
   if (rest) return rest[1].charAt(0).toUpperCase() + rest[1].slice(1);
   return text6;
@@ -39057,7 +39080,7 @@ function extendRealization(catalogue, group, actor, people) {
   const [realization] = found;
   const metadata = new Metadata(catalogue);
   return transaction(catalogue.db, () => {
-    const workTitle = resolvedName(catalogue, realization.work_id, "title") || group.work;
+    const workTitle2 = resolvedName(catalogue, realization.work_id, "title") || group.work;
     const performance2 = catalogue.db.prepare("SELECT source_id FROM relation WHERE id=?").get(realization.performance_work_id).source_id;
     const itemOf = catalogue.db.prepare(
       `SELECT i.movement_id,i.sequence FROM realization_item i JOIN segment s ON s.id=i.segment_id
@@ -39080,7 +39103,7 @@ function extendRealization(catalogue, group, actor, people) {
     if (pending2.length && (editedInEditor(catalogue, workIds) || hasManualEdits(catalogue, workIds))) {
       const reserved = new Set(held2);
       for (const track of pending2) {
-        const named = movementTitle({ title: track.parsedTitle, work: track.evidence.hints?.work }, workTitle);
+        const named = movementTitle({ title: track.parsedTitle, work: track.evidence.hints?.work }, workTitle2);
         for (const section of sectionTitles(named || "")) {
           const existing = existingMovement(section, reserved);
           if (!existing) return false;
@@ -39091,7 +39114,7 @@ function extendRealization(catalogue, group, actor, people) {
     for (const [index, track] of ordered.entries()) {
       if (!eligible.has(track.id)) continue;
       const before = ordered.slice(0, index).reverse().map((other) => itemOf.get(realization.id, other.id)).find(Boolean);
-      const named = movementTitle({ title: track.parsedTitle, work: track.evidence.hints?.work }, workTitle);
+      const named = movementTitle({ title: track.parsedTitle, work: track.evidence.hints?.work }, workTitle2);
       let after = before?.movement_id || null;
       const movements = sectionTitles(named || "").map((section) => {
         const existing = existingMovement(section, held2);
@@ -39501,10 +39524,10 @@ function excerptsOnly(catalogue, work) {
   );
 }
 var ACT_WORD = /^(?:act|atto|akt|acte|aufzug|scene|scena|szene|prologue|prolog|prologo)$/;
-function namesWithin(a, b, workTitle) {
+function namesWithin(a, b, workTitle2) {
   const strip = (text6) => {
     const list3 = words3(text6).split(" ").filter(Boolean).filter((word, i, all) => !ACT_WORD.test(word) && !(i > 0 && ACT_WORD.test(all[i - 1]) && romanValue(word)));
-    for (const word of words3(workTitle).split(" ")) if (list3.includes(word) && list3.length > 1) list3.splice(list3.indexOf(word), 1);
+    for (const word of words3(workTitle2).split(" ")) if (list3.includes(word) && list3.length > 1) list3.splice(list3.indexOf(word), 1);
     return list3;
   };
   const [x, y] = [strip(a), strip(b)];
@@ -39515,8 +39538,8 @@ function placeExcerpt(catalogue, metadata, work, existing, track, setSubject, us
   const byLeaf = movementWithLeaf(catalogue, work, track.providerLeaf);
   if (byLeaf) return used.has(byLeaf) ? null : byLeaf;
   const named = namedMovement(existing, track.movementTitle, used, setSubject);
-  const workTitle = resolvedName(catalogue, work, "title") || "";
-  const within = existing.filter((m) => !used.has(m.id) && namesWithin(m.title, track.movementTitle, workTitle));
+  const workTitle2 = resolvedName(catalogue, work, "title") || "";
+  const within = existing.filter((m) => !used.has(m.id) && namesWithin(m.title, track.movementTitle, workTitle2));
   const found = named || (within.length === 1 ? within[0] : null);
   if (found) {
     recordLeaf(catalogue, found.id, track.providerLeaf);
@@ -39545,10 +39568,10 @@ function expandIncompleteWork(catalogue, metadata, work, existing, ordered, setS
   });
   const loose = excerptsOnly(catalogue, work);
   if (loose) {
-    const workTitle = resolvedName(catalogue, work, "title") || "";
+    const workTitle2 = resolvedName(catalogue, work, "title") || "";
     for (const movement of existing) {
       if (used.has(movement.id)) continue;
-      const named = ordered.map((track, i) => i).filter((i) => !mapped[i] && namesWithin(movement.title, ordered[i].movementTitle, workTitle));
+      const named = ordered.map((track, i) => i).filter((i) => !mapped[i] && namesWithin(movement.title, ordered[i].movementTitle, workTitle2));
       if (named.length !== 1) continue;
       mapped[named[0]] = movement;
       used.add(movement.id);
@@ -39600,8 +39623,8 @@ function splitCombinedMovements(catalogue, work, actor = null) {
   const ids = [work, ...existing.map((m) => m.id)];
   const madeByMatching = db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(work);
   if (!madeByMatching || editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) return false;
-  const workTitle = resolvedName(catalogue, work, "title") || "";
-  const setSubject = catalogueSubject(workTitle);
+  const workTitle2 = resolvedName(catalogue, work, "title") || "";
+  const setSubject = catalogueSubject(workTitle2);
   const realizations = db.prepare("SELECT id,performance_work_id FROM realization WHERE work_id=? ORDER BY rowid").all(work);
   const placed = realizations.map((realization) => {
     const tracks = [];
@@ -39619,7 +39642,7 @@ function splitCombinedMovements(catalogue, work, actor = null) {
         segment: item.segment_id,
         recording,
         movement: item.movement_id,
-        movementTitle: movementTitle({ title: withoutComposer(hints.title || "", composersOf(hints)), work: hints.work }, workTitle)
+        movementTitle: movementTitle({ title: withoutComposer(hints.title || "", composersOf(hints)), work: hints.work }, workTitle2)
       });
     }
     return { realization, tracks };
@@ -39802,15 +39825,15 @@ function repairMergedIdentities(catalogue) {
     `SELECT json_extract(data,'$.into') AS into_id FROM audit_event
      WHERE action IN ('work.merge','person.merge') AND target_id=? ORDER BY id DESC LIMIT 1`
   );
-  const live = db.prepare("SELECT deleted_at FROM entity WHERE id=?");
+  const live2 = db.prepare("SELECT deleted_at FROM entity WHERE id=?");
   let repaired = 0;
   for (const { entity_id: drop } of db.prepare(
     `SELECT DISTINCT x.entity_id FROM external_identity x JOIN entity e ON e.id=x.entity_id
        WHERE e.deleted_at IS NOT NULL`
   ).all()) {
     let keep = drop;
-    for (let hops = 0; hops < 20 && keep && live.get(keep)?.deleted_at != null; hops++) keep = intoOf.get(keep)?.into_id;
-    if (!keep || keep === drop || !live.get(keep) || live.get(keep).deleted_at != null) continue;
+    for (let hops = 0; hops < 20 && keep && live2.get(keep)?.deleted_at != null; hops++) keep = intoOf.get(keep)?.into_id;
+    if (!keep || keep === drop || !live2.get(keep) || live2.get(keep).deleted_at != null) continue;
     transaction(db, () => transferIdentities(db, keep, drop));
     repaired++;
   }
@@ -40652,17 +40675,17 @@ function repairMovementTitles(catalogue, { albumId = null } = {}) {
   let repaired = 0;
   for (const row of rows) {
     if (!titles.has(row.work)) titles.set(row.work, resolvedName(catalogue, row.work, "title"));
-    const workTitle = titles.get(row.work);
+    const workTitle2 = titles.get(row.work);
     const current2 = JSON.parse(row.value);
-    if (typeof workTitle !== "string" || typeof current2 !== "string") continue;
+    if (typeof workTitle2 !== "string" || typeof current2 !== "string") continue;
     const cut2 = current2.match(/^(\d+):\s*(\S.*)$/);
-    if (cut2 && new RegExp(`\\b[IVXLCDM]+:${cut2[1]}\\b`, "i").test(workTitle) && MOVEMENT_PREFIX.test(cut2[2])) {
+    if (cut2 && new RegExp(`\\b[IVXLCDM]+:${cut2[1]}\\b`, "i").test(workTitle2) && MOVEMENT_PREFIX.test(cut2[2])) {
       metadata.derived(row.movement, "title", cut2[2]);
       repaired++;
       continue;
     }
-    if (!words3(current2).includes(words3(workTitle))) continue;
-    const stripped = stripWorkPrefix(current2, workTitle);
+    if (!words3(current2).includes(words3(workTitle2))) continue;
+    const stripped = stripWorkPrefix(current2, workTitle2);
     if (stripped && stripped !== current2) {
       metadata.derived(row.movement, "title", stripped);
       repaired++;
@@ -40679,11 +40702,11 @@ function repairMovementTitles(catalogue, { albumId = null } = {}) {
          -- A track holding several sections names none of them alone.
          AND NOT EXISTS(SELECT 1 FROM realization_item o WHERE o.segment_id=i.segment_id AND o.id!=i.id)`
     ).all(String(albumId))) {
-      const workTitle = resolvedName(catalogue, row.work, "title");
+      const workTitle2 = resolvedName(catalogue, row.work, "title");
       const current2 = JSON.parse(row.value);
-      if (typeof workTitle !== "string" || typeof current2 !== "string") continue;
+      if (typeof workTitle2 !== "string" || typeof current2 !== "string") continue;
       const hints = JSON.parse(row.evidence).hints || {};
-      const fromTitle = movementTitle({ title: withoutComposer(hints.title, hints.composer), work: hints.work }, workTitle);
+      const fromTitle = movementTitle({ title: withoutComposer(hints.title, hints.composer), work: hints.work }, workTitle2);
       const better = fullerTitle(fromTitle, current2);
       if (better !== current2) {
         metadata.derived(row.movement, "title", better);
@@ -40710,8 +40733,8 @@ function keyMovementTitles(catalogue, { albumId = null } = {}) {
     const current2 = JSON.parse(row.value);
     const form = typeof current2 === "string" && clean2(current2).match(FORM_ONLY);
     if (!form) continue;
-    const workTitle = String(resolvedName(catalogue, row.work, "title") || "");
-    const key = WITH_FUGUE.test(workTitle) && workTitle.match(KEY_NAME);
+    const workTitle2 = String(resolvedName(catalogue, row.work, "title") || "");
+    const key = WITH_FUGUE.test(workTitle2) && workTitle2.match(KEY_NAME);
     if (!key) continue;
     metadata.derived(row.movement, "title", `${form[1] || ""}${form[2]} in ${clean2(key[1])}`);
     keyed++;
@@ -40860,10 +40883,10 @@ function settleContributorReviews(catalogue, albumId, actor) {
   const index = contributorIndex(catalogue);
   for (const review of reviews) {
     const evidence = JSON.parse(review.evidence);
-    const live = db.prepare("SELECT kind FROM entity WHERE id=? AND deleted_at IS NULL").get(review.target_id);
-    const albums = live ? db.prepare(REVIEW_ALBUMS).all(review.target_id, review.target_id, review.target_id).map((row) => row.album) : [];
+    const live2 = db.prepare("SELECT kind FROM entity WHERE id=? AND deleted_at IS NULL").get(review.target_id);
+    const albums = live2 ? db.prepare(REVIEW_ALBUMS).all(review.target_id, review.target_id, review.target_id).map((row) => row.album) : [];
     if (albumId != null && albums.length && !albums.includes(String(albumId))) continue;
-    const named = evidence.reason === "ambiguous-name" && live ? index[evidence.kind || "person"]?.get(words3(evidence.name || "")) || [] : [];
+    const named = evidence.reason === "ambiguous-name" && live2 ? index[evidence.kind || "person"]?.get(words3(evidence.name || "")) || [] : [];
     if (named.length === 1) {
       const role = evidence.role || "performer";
       const instrument = evidence.instrument ?? null;
@@ -41001,7 +41024,7 @@ function performerOf(hints) {
   const performers = performerNames(hints || {}, composersOf(hints || {}), words4);
   return performers.length ? performers.join(", ") : artist;
 }
-function queueItem(metadata, row, workTitle = null, links = null, ofWork = "") {
+function queueItem(metadata, row, workTitle2 = null, links = null, ofWork = "") {
   const evidence = evidenceOf(row);
   const movementName = (id) => {
     const name = entityValue(metadata, id, "title", trackTitle(evidence));
@@ -41012,7 +41035,7 @@ function queueItem(metadata, row, workTitle = null, links = null, ofWork = "") {
     trackId: String(row.core_id),
     fileId: String(row.file_id),
     albumId: String(evidence.albumId ?? ""),
-    title: workTitle ? movementTitle({ title: withoutComposer(trackTitle(evidence), composersOf(evidence.hints || {})), work: evidence.hints?.work }, workTitle) : row.movement_ids?.length > 1 ? row.movement_ids.map((id) => entityValue(metadata, id, "title", "")).filter(Boolean).join(" / ") : row.movement_id ? movementName(row.movement_id) : (
+    title: workTitle2 ? movementTitle({ title: withoutComposer(trackTitle(evidence), composersOf(evidence.hints || {})), work: evidence.hints?.work }, workTitle2) : row.movement_ids?.length > 1 ? row.movement_ids.map((id) => entityValue(metadata, id, "title", "")).filter(Boolean).join(" / ") : row.movement_id ? movementName(row.movement_id) : (
       // On no movement of the work its title names: its own part of
       // the title ("II. Allemande"), not the work's name again.
       ofWork && movementTitle({ title: withoutComposer(trackTitle(evidence), composersOf(evidence.hints || {})), work: evidence.hints?.work }, ofWork) || trackTitle(evidence)
@@ -42635,6 +42658,15 @@ async function requestScanOf(ctx, albumId, files, { priority = PRIORITY.opened, 
   await fs5.writeFile(staged, JSON.stringify(request));
   await fs5.rename(staged, file);
 }
+var ALBUM_LIST = "album_list";
+async function requestAlbumListing(ctx, albumId, { priority = PRIORITY.action, match: match2 = null } = {}) {
+  const folder2 = requestsFolder(ctx);
+  await fs5.mkdir(folder2, { recursive: true });
+  const file = path7.join(folder2, `list-${requestName(String(albumId))}`);
+  const staged = `${file}.${randomUUID9()}.tmp`;
+  await fs5.writeFile(staged, JSON.stringify({ albumId: String(albumId), list: true, priority, ...match2 && { match: match2 }, at: Date.now() }));
+  await fs5.rename(staged, file);
+}
 var WORK_CHANGE = "work-";
 var pendingRequests = async (ctx) => (await fs5.readdir(requestsFolder(ctx)).catch(() => [])).some((name) => name.endsWith(".json"));
 async function ingestRequests(ctx, catalogue) {
@@ -42659,7 +42691,10 @@ async function ingestRequests(ctx, catalogue) {
     if (claim !== file && !await fs5.rename(file, claim).then(() => true, () => false)) continue;
     try {
       const request = JSON.parse(await fs5.readFile(claim, "utf8"));
-      if (request?.albumId && Array.isArray(request.files)) {
+      if (request?.albumId && request.list === true) {
+        const input = { albumId: String(request.albumId), priority: request.priority || 0, ...typeof request.match === "string" && request.match && { match: request.match } };
+        if (new ModelJobs(catalogue).enqueue(ALBUM_LIST, `${ALBUM_LIST}:${input.albumId}`, input, { maxAttempts: 3 })) queued2++;
+      } else if (request?.albumId && Array.isArray(request.files)) {
         if (enqueueAlbumScan(catalogue, request)) queued2++;
         if (typeof request.match === "string" && request.match)
           new ModelJobs(catalogue).enqueue(IDENTIFY, request.match, { albumId: String(request.albumId), priority: request.priority || 0 }, { maxAttempts: 5 });
@@ -43319,14 +43354,14 @@ async function resolveInput(ctx, text6) {
   return { work: value, workId: "", composer: [] };
 }
 var LISTING = ["coreId", "fileId", "path", "readPath", "durationMs", "albumId", "title", "artist", "recordingMbid", "album", "trackNumber", "discNumber"];
+function albumListing(c, albumId) {
+  return c.db.prepare("SELECT evidence FROM track_link WHERE state!='missing' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?").all(String(albumId)).map((row) => JSON.parse(row.evidence)).map((evidence) => Object.fromEntries(LISTING.filter((key) => evidence[key] !== void 0).map((key) => [key, evidence[key]]))).sort((a, b) => (a.discNumber || 1) - (b.discNumber || 1) || (a.trackNumber || 0) - (b.trackNumber || 0));
+}
 function albumsOf(c, tracks) {
   const ids = /* @__PURE__ */ new Set();
   const statement = c.db.prepare("SELECT json_extract(evidence,'$.albumId') AS album FROM track_link WHERE core_id=? AND state!='missing'");
   for (const track of tracks) for (const row of statement.all(String(track.id))) if (row.album != null) ids.add(String(row.album));
-  return [...ids].map((albumId) => ({
-    albumId,
-    files: c.db.prepare("SELECT evidence FROM track_link WHERE state!='missing' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?").all(albumId).map((row) => JSON.parse(row.evidence)).map((evidence) => Object.fromEntries(LISTING.filter((key) => evidence[key] !== void 0).map((key) => [key, evidence[key]]))).sort((a, b) => (a.discNumber || 1) - (b.discNumber || 1) || (a.trackNumber || 0) - (b.trackNumber || 0))
-  }));
+  return [...ids].map((albumId) => ({ albumId, files: albumListing(c, albumId) }));
 }
 async function setManualWork(ctx, { tracks, input }, { scan = async () => {
 } } = {}) {
@@ -43840,8 +43875,8 @@ async function creditInfo(ctx, release, recordingIds = []) {
   const ensemble = ensembles[0] || null;
   const performer = soloist || conductor || ensemble;
   if (!composer || !performer) return null;
-  const workTitle = String(release.title || "").replace(/^[^:]{2,40}:\s*/, "");
-  return { fields: null, composer, performer, conductor, ensemble, workTitle, movementTitle: "", fromCredit: true };
+  const workTitle2 = String(release.title || "").replace(/^[^:]{2,40}:\s*/, "");
+  return { fields: null, composer, performer, conductor, ensemble, workTitle: workTitle2, movementTitle: "", fromCredit: true };
 }
 function slskdFor(ctx, deadline = null) {
   const settings = slskdSettings(ctx.settings);
@@ -45526,6 +45561,41 @@ async function applyRequest(ctx, id, actor) {
 import fs10 from "node:fs/promises";
 import path12 from "node:path";
 import { randomUUID as randomUUID13 } from "node:crypto";
+
+// src/model/admin-changes.js
+var ALBUM_STATES = ["classical", "not_classical", "rules"];
+var actorOf = (user) => `admin:${user.id}`;
+function applyAdminMutation(c, change, user) {
+  if (user?.role !== "admin") throw new Error("Only an admin can do this");
+  return transaction(c.db, () => {
+    if (change.command === "album-state") {
+      const albumId = String(change.albumId || "");
+      if (!albumId || !ALBUM_STATES.includes(change.state))
+        throw new Error("Unknown album change");
+      const instance = c.db.prepare("SELECT id FROM core_instance LIMIT 1").get();
+      if (!instance) throw new Error("The catalogue hasn't read this album");
+      const target = c.albumTarget(instance.id, albumId);
+      if (change.state === "rules")
+        c.db.prepare("UPDATE classification SET pinned=0,updated_at=? WHERE target_id=?").run(Date.now(), target);
+      else
+        c.db.prepare(
+          `INSERT INTO classification VALUES (?,?,1,0,?,1,?) ON CONFLICT(target_id)
+             DO UPDATE SET state=excluded.state,pinned=1,evidence=excluded.evidence,updated_at=excluded.updated_at`
+        ).run(target, change.state, JSON.stringify({ admin: true }), Date.now());
+      c.audit(change.state === "rules" ? "classification.unpin" : "classification.pin", target, { albumId, state: change.state }, actorOf(user));
+      return { ok: true };
+    }
+    if (change.command === "conductor-tags") {
+      const performance2 = String(change.performanceId || "");
+      const removed = c.db.prepare("UPDATE credit SET state='removed' WHERE target_id=? AND role='conductor' AND source='manual' AND state='active'").run(performance2).changes;
+      if (removed) c.audit("credit.remove", performance2, { role: "conductor", removed }, actorOf(user));
+      return { ok: true };
+    }
+    throw new Error("Unknown admin change");
+  });
+}
+
+// src/model/work-pages.js
 var LIMITS = {
   sections: 12,
   items: 50,
@@ -45956,13 +46026,13 @@ function buildWorkPage(data, user, { actions = /* @__PURE__ */ new Set() } = {})
   const sections = [];
   if (work.description?.trim()) {
     const { text: text6, cut: cut2 } = excerpt(work.description);
-    const more = cut2 && aboutPageKey(work.id);
+    const more2 = cut2 && aboutPageKey(work.id);
     sections.push(
       compact({
         type: "text",
         id: "about",
         body: fit(text6, SIZE.body),
-        more: more ? { label: "More", destination: { type: "page", page: more } } : void 0
+        more: more2 ? { label: "More", destination: { type: "page", page: more2 } } : void 0
       })
     );
   }
@@ -46280,6 +46350,7 @@ var busy2 = (error) => /SQLITE_BUSY|database is locked/i.test(
 );
 var requestsFolder2 = (dataFolder) => path12.join(modelFolder({ dataFolder }), "requests");
 var PREFIX2 = WORK_CHANGE;
+var applyChange = (c, change) => change?.kind === "admin" ? applyAdminMutation(c, change, change.user) : applyWorkMutation(c, change, change.user);
 async function pending(dataFolder) {
   const names = await fs10.readdir(requestsFolder2(dataFolder)).catch(() => []);
   return names.some(
@@ -46315,7 +46386,7 @@ async function writeWorkMutation(dataFolder, change, { waitMs = WRITE_WAIT_MS, t
   try {
     for (; ; ) {
       try {
-        applyWorkMutation(c, change, change.user);
+        applyChange(c, change);
         return "saved";
       } catch (error) {
         if (!busy2(error)) throw error;
@@ -46345,7 +46416,7 @@ async function applyQueuedMutations(ctx, catalogue) {
       continue;
     try {
       const change = JSON.parse(await fs10.readFile(claim, "utf8"));
-      applyWorkMutation(catalogue, change, change.user);
+      applyChange(catalogue, change);
       applied++;
     } catch (error) {
       ctx.log?.(`Classical work change skipped: ${error.message}`);
@@ -46386,8 +46457,9 @@ async function workAction(input, command, value, { startWorker = () => {
   };
 }
 
-// src/page-actions.js
-var PAGE_ACTIONS = [];
+// src/model/admin-page.js
+import { randomUUID as randomUUID15 } from "node:crypto";
+import fs12 from "node:fs/promises";
 
 // src/model/crawl.js
 import fs11 from "node:fs/promises";
@@ -46448,7 +46520,7 @@ var textOr = (value, fallback = "") => typeof value === "string" ? value : fallb
 async function trackFile(ctx, track, known, deadline, progress) {
   const size = Number(track.size) || 0;
   const remembered = known.get(String(track.id));
-  if (remembered?.path && remembered.size === size) return remembered.path;
+  if (remembered?.path && remembered.size === size && await fs11.stat(remembered.path).then((stat) => stat.isFile(), () => false)) return remembered.path;
   const { paths } = await get(ctx, `/library/tracks/${encodeURIComponent(track.id)}/files`, deadline, progress);
   const files = (Array.isArray(paths) ? paths : []).filter((file) => typeof file === "string" && file);
   let first = null;
@@ -46460,7 +46532,7 @@ async function trackFile(ctx, track, known, deadline, progress) {
   }
   return first ?? files[0] ?? null;
 }
-async function crawlAlbum(ctx, catalogue, album, deadline, progress, refresh, renew) {
+async function crawlAlbum(ctx, catalogue, album, deadline, progress, refresh, renew, priority = PRIORITY.crawl) {
   const albumId = String(album.id);
   const row = catalogue.db.prepare("SELECT files FROM album_source WHERE album_id=?").get(albumId);
   const known = new Map((row ? JSON.parse(row.files) : []).map((file) => [String(file.coreId), file]));
@@ -46489,7 +46561,7 @@ async function crawlAlbum(ctx, catalogue, album, deadline, progress, refresh, re
       discNumber: Number(track.discNumber) || 1
     });
   }
-  if (enqueueAlbumScan(catalogue, { albumId, files, priority: PRIORITY.crawl, force: refresh })) progress.queued++;
+  if (enqueueAlbumScan(catalogue, { albumId, files, priority, force: refresh })) progress.queued++;
   else
     catalogue.db.prepare("UPDATE album_source SET files=? WHERE album_id=? AND signature=?").run(JSON.stringify(files.map(({ coreId, path: file, size }) => ({ coreId, path: file, size }))), albumId, albumSignature(files));
 }
@@ -46569,10 +46641,439 @@ async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 2e4 } =
     }
   }
 }
+async function runAlbumList(ctx, catalogue, jobs, job, deadline) {
+  const progress = { requests: 0, queued: 0, ...job.progress };
+  const { albumId, priority = PRIORITY.action, match: match2 } = job.input;
+  try {
+    let album = null;
+    try {
+      album = await get(ctx, `/library/albums/${encodeURIComponent(albumId)}`, deadline, progress);
+    } catch (error) {
+      if (!/ 404 /.test(error.message)) throw error;
+    }
+    if (album) {
+      const renew = () => jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+      await crawlAlbum(ctx, catalogue, { ...album, id: albumId }, deadline, progress, true, renew, priority);
+      if (match2) new ModelJobs(catalogue).enqueue(IDENTIFY, match2, { albumId: String(albumId), priority }, { maxAttempts: 5 });
+    }
+    jobs.checkpoint(job, { ...progress, found: Boolean(album) }, { done: true, leaseMs: 6e4 });
+  } catch (error) {
+    if (error.message === "Stale job lease") throw error;
+    jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+    if (error.outOfTime) jobs.yield(job);
+    else jobs.fail(job, error.message);
+  }
+}
+
+// src/model/admin-page.js
+var ADMIN_PAGE = "admin";
+var RECENT = 20;
+var fit2 = (value, max) => {
+  if (typeof value !== "string" || !value.trim()) return void 0;
+  const trimmed = value.trim();
+  return trimmed.length <= max ? trimmed : clip(trimmed, max).trim();
+};
+var compact2 = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== void 0));
+var plural2 = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
+var day = (ms) => Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString().slice(0, 10) : void 0;
+function albumNames(c, ids) {
+  const names = /* @__PURE__ */ new Map();
+  const list3 = [...new Set(ids.map(String))];
+  for (let at = 0; at < list3.length; at += 200) {
+    const part2 = list3.slice(at, at + 200);
+    const rows = c.db.prepare(
+      `SELECT CAST(json_extract(evidence,'$.albumId') AS TEXT) AS album,
+                min(json_extract(evidence,'$.album')) AS title,
+                min(coalesce(json_extract(evidence,'$.hints.albumArtist'),json_extract(evidence,'$.artist'))) AS artist
+         FROM track_link WHERE state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT) IN (${part2.map(() => "?").join(",")})
+         GROUP BY album`
+    ).all(...part2);
+    for (const row of rows) names.set(row.album, { title: row.title, artist: row.artist });
+  }
+  return names;
+}
+function albumStates(c, where) {
+  return c.db.prepare(
+    `SELECT json_extract(m.album_ref,'$[1]') AS albumId, k.state, k.evidence, k.updated_at AS at
+       FROM classification k JOIN metadata_target m ON m.id=k.target_id
+       WHERE m.album_ref IS NOT NULL AND ${where}
+         AND EXISTS (SELECT 1 FROM album_source a WHERE a.album_id=json_extract(m.album_ref,'$[1]'))`
+  ).all().map((row) => ({ ...row, albumId: String(row.albumId), trackStates: JSON.parse(row.evidence).trackStates || [] }));
+}
+var workTitle = (c, id) => resolvedName(c, id, "title") || resolvedName(c, id, "name");
+var live = (c, id) => Boolean(c.db.prepare("SELECT 1 FROM entity WHERE id=? AND deleted_at IS NULL").get(id));
+var workOfPerformance = (c, performance2) => c.db.prepare(
+  `SELECT r.work_id AS id FROM relation pw JOIN realization r ON r.performance_work_id=pw.id
+       WHERE pw.kind='performance_work' AND pw.source_id=? LIMIT 1`
+).get(performance2)?.id ?? null;
+function recentChange(c, row, albums) {
+  const data = JSON.parse(row.data || "{}");
+  const work = (id) => id && live(c, id) ? workPageKey(id) : null;
+  switch (row.action) {
+    case "work.merge": {
+      const keep = data.into;
+      const title = workTitle(c, keep);
+      const dropped = workTitle(c, row.target_id);
+      return {
+        title,
+        detail: dropped && dropped !== title ? `Took in "${dropped}", the same work under another title` : "Merged a copy of it the catalogue held twice",
+        page: work(keep)
+      };
+    }
+    case "person.merge":
+      return { title: resolvedName(c, data.into, "name"), detail: "Merged two records of the same person" };
+    case "person.artist_id_unpaired":
+      return { title: resolvedName(c, row.target_id, "name"), detail: "Dropped a MusicBrainz artist ID that its tags gave several names at once" };
+    case "identity.declined":
+      return {
+        title: workTitle(c, row.target_id),
+        detail: `Didn't take MusicBrainz ${data.recordKind || "record"} ${String(data.recordId || "").slice(0, 8)}: ${data.heldBy ? "another record holds it" : "not sure enough"}`,
+        page: work(row.target_id)
+      };
+    case "classification.pin":
+    case "classification.unpin": {
+      const album = albums.get(String(data.albumId));
+      const said = { classical: "Set to classical", not_classical: "Set to not classical", rules: "Left to the rules" };
+      return { title: album?.title, detail: `${said[data.state] || "Changed"} by an admin`, album: data.albumId };
+    }
+    case "credit.remove": {
+      const id = workOfPerformance(c, row.target_id);
+      return { title: id && workTitle(c, id), detail: "An admin let the tags name the conductor", page: work(id) };
+    }
+    default:
+      return null;
+  }
+}
+function readAdmin(c) {
+  const count = (sql) => c.db.prepare(sql).get().n;
+  const status = {
+    // Works and recordings the classical views show: on a classical track.
+    ...c.db.prepare(
+      `SELECT count(DISTINCT r.work_id) AS works, count(DISTINCT r.id) AS recordings
+         FROM realization r JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL
+         WHERE EXISTS (SELECT 1 FROM realization_item i JOIN segment s ON s.id=i.segment_id
+           JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+           JOIN classification k ON k.target_id=t.id AND k.state='classical' WHERE i.realization_id=r.id)`
+    ).get(),
+    people: count("SELECT count(*) AS n FROM entity WHERE kind IN ('person','ensemble') AND deleted_at IS NULL"),
+    albums: count("SELECT count(*) AS n FROM album_source"),
+    lastRead: c.db.prepare("SELECT max(scanned_at) AS at FROM album_source").get().at,
+    states: Object.fromEntries(
+      c.db.prepare(
+        `SELECT k.state, count(*) AS n FROM classification k JOIN metadata_target m ON m.id=k.target_id
+           WHERE m.album_ref IS NOT NULL AND EXISTS (SELECT 1 FROM album_source a WHERE a.album_id=json_extract(m.album_ref,'$[1]'))
+           GROUP BY k.state`
+      ).all().map((row) => [row.state, row.n])
+    ),
+    jobs: c.db.prepare("SELECT type, state, count(*) AS n FROM model_job WHERE state IN ('queued','running','retry','failed') GROUP BY type, state").all()
+  };
+  const undecided = albumStates(c, "k.pinned=0 AND k.state='unsure'").map((album) => ({
+    ...album,
+    unsure: album.trackStates.filter((state) => state === "unsure").length,
+    classical: album.trackStates.filter((state) => state === "classical").length
+  })).filter((album) => album.unsure > 0).sort((a, b) => (b.classical > 0) - (a.classical > 0) || b.unsure - a.unsure || Number(a.albumId) - Number(b.albumId));
+  const pinned = albumStates(c, "k.pinned=1").sort((a, b) => b.at - a.at);
+  const unplaced = c.db.prepare(
+    `SELECT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS albumId, count(*) AS n
+       FROM track_link t JOIN classification k ON k.target_id=t.id AND k.state='classical'
+       WHERE t.state='active' AND NOT EXISTS (SELECT 1 FROM segment s JOIN realization_item i ON i.segment_id=s.id WHERE s.track_link_id=t.id)
+       GROUP BY albumId ORDER BY n DESC, CAST(albumId AS INTEGER)`
+  ).all().filter((row) => row.albumId != null);
+  const conductors = conductorConflicts(c).map((conflict) => {
+    const work = workOfPerformance(c, conflict.performance);
+    return {
+      ...conflict,
+      work,
+      title: work && workTitle(c, work),
+      credited: conflict.credited.map((id) => resolvedName(c, id, "name")).filter(Boolean)
+    };
+  });
+  const audit = c.db.prepare(
+    `SELECT * FROM audit_event WHERE action IN ('work.merge','person.merge','person.artist_id_unpaired','identity.declined',
+        'classification.pin','classification.unpin','credit.remove') ORDER BY id DESC LIMIT ?`
+  ).all(RECENT * 2);
+  const albums = albumNames(c, [
+    ...undecided.map((a) => a.albumId),
+    ...pinned.map((a) => a.albumId),
+    ...unplaced.slice(0, LIMITS.items).map((a) => a.albumId),
+    ...audit.filter((row) => row.action.startsWith("classification.")).map((row) => String(JSON.parse(row.data).albumId))
+  ]);
+  const listed = (album) => albums.has(album.albumId);
+  const recent = audit.map((row) => ({ ...recentChange(c, row, albums), at: row.created_at, id: row.id })).filter((change) => change.title).slice(0, RECENT);
+  return { status, undecided: undecided.filter(listed), pinned: pinned.filter(listed), unplaced, conductors, recent, albums };
+}
+var JOBS = {
+  album_scan: "Albums to read",
+  album_identify: "Albums to look up on MusicBrainz",
+  album_identify_baseline: "First MusicBrainz lookups",
+  library_scan: "Library reads",
+  library_crawl: "Library listings",
+  work_english: "English work names",
+  performer_lookup: "Performer lookups"
+};
+var albumDestination = (id) => Number.isSafeInteger(Number(id)) && Number(id) > 0 ? { type: "album", albumId: Number(id) } : void 0;
+function albumItem(data, album, detail, actions) {
+  const name = data.albums.get(album.albumId);
+  return compact2({
+    id: `album-${album.albumId}`,
+    title: fit2(name?.title, 200) || `Album ${album.albumId}`,
+    label: fit2(name?.artist, 120),
+    detail: fit2(detail, 300),
+    destination: albumDestination(album.albumId),
+    actions: actions.length ? actions : void 0
+  });
+}
+var more = (total, shown, what) => total > shown ? `The first ${shown} of ${total} ${what}.` : void 0;
+function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
+  const can = (id) => actions.has(id);
+  const { status } = data;
+  const classical = status.states.classical || 0;
+  const mixed = status.states.unsure || 0;
+  const waiting = status.jobs.filter((job) => job.state !== "failed");
+  const failed = status.jobs.filter((job) => job.state === "failed");
+  const sum = (jobs, type) => jobs.filter((job) => job.type === type).reduce((n, job) => n + job.n, 0);
+  const types = [...new Set(status.jobs.map((job) => job.type))];
+  const facts = [
+    { label: "Albums read", value: String(status.albums) },
+    { label: "Classical albums", value: `${classical}${mixed ? `, and ${mixed} partly classical` : ""}` },
+    { label: "Works", value: String(status.works) },
+    { label: "Recordings", value: String(status.recordings) },
+    { label: "Performers", value: String(status.people) },
+    status.lastRead && { label: "Last album read", value: day(status.lastRead) },
+    ...types.filter((type) => sum(waiting, type)).map((type) => ({ label: JOBS[type] || type, value: `${sum(waiting, type)} waiting` })),
+    ...types.filter((type) => sum(failed, type)).map((type) => ({ label: JOBS[type] || type, value: `${sum(failed, type)} failed` }))
+  ].filter(Boolean);
+  const sections = [{ type: "text", id: "catalogue", title: "Catalogue", items: facts }];
+  if (data.undecided.length) {
+    const shown = data.undecided.slice(0, LIMITS.items);
+    sections.push(
+      compact2({
+        type: "links",
+        id: "undecided",
+        title: "Tracks the rules couldn't decide",
+        detail: fit2(
+          [
+            "They stay out of the classical views. Choose for the whole album, or leave them.",
+            more(data.undecided.length, shown.length, "albums")
+          ].filter(Boolean).join(" "),
+          300
+        ),
+        items: shown.map(
+          (album) => albumItem(
+            data,
+            album,
+            `${plural2(album.unsure, "track")} of ${album.trackStates.length} undecided${album.classical ? `, ${album.classical} classical` : ""}`,
+            can("classical-album-state") ? [
+              { id: "classical-album-state", label: "All classical", payload: { album: album.albumId, state: "classical" } },
+              { id: "classical-album-state", label: "Not classical", payload: { album: album.albumId, state: "not_classical" } }
+            ] : []
+          )
+        )
+      })
+    );
+  }
+  if (data.unplaced.length) {
+    const shown = data.unplaced.slice(0, LIMITS.items);
+    const tracks = data.unplaced.reduce((n, row) => n + row.n, 0);
+    sections.push(
+      compact2({
+        type: "links",
+        id: "unplaced",
+        title: "Classical tracks in no work",
+        detail: fit2(
+          [
+            `${plural2(tracks, "track")} on ${plural2(data.unplaced.length, "album")}. Rescan looks them up on MusicBrainz again; Set classical work\u2026 on a track names its work by hand.`,
+            more(data.unplaced.length, shown.length, "albums")
+          ].filter(Boolean).join(" "),
+          300
+        ),
+        items: shown.map(
+          (row) => albumItem(
+            data,
+            row,
+            `${plural2(row.n, "track")} in no work`,
+            can("classical-album-rescan") ? [{ id: "classical-album-rescan", label: "Rescan", payload: { album: row.albumId } }] : []
+          )
+        )
+      })
+    );
+  }
+  if (data.conductors.length) {
+    const shown = data.conductors.slice(0, LIMITS.items);
+    sections.push(
+      compact2({
+        type: "links",
+        id: "conductors",
+        title: "Conductor differs from the tags",
+        detail: fit2(
+          [
+            "A conductor set by hand, where every track's tags name someone else. Use the tags to credit theirs instead.",
+            more(data.conductors.length, shown.length, "recordings")
+          ].filter(Boolean).join(" "),
+          300
+        ),
+        items: shown.map(
+          (conflict) => compact2({
+            id: `performance-${conflict.performance}`,
+            title: fit2(conflict.title, 200) || "A recording",
+            detail: fit2(`Tags: ${conflict.tagged} \xB7 Credited: ${conflict.credited.join(", ") || "no one"}`, 300),
+            destination: conflict.work ? { type: "page", page: workPageKey(conflict.work) } : void 0,
+            actions: can("classical-conductor-tags") ? [{ id: "classical-conductor-tags", label: "Use the tags", payload: { performance: conflict.performance } }] : void 0
+          })
+        )
+      })
+    );
+  }
+  if (data.pinned.length) {
+    const shown = data.pinned.slice(0, LIMITS.items);
+    sections.push(
+      compact2({
+        type: "links",
+        id: "pinned",
+        title: "Albums an admin decided",
+        detail: more(data.pinned.length, shown.length, "albums"),
+        items: shown.map(
+          (album) => albumItem(
+            data,
+            album,
+            album.state === "classical" ? "Classical" : album.state === "not_classical" ? "Not classical" : "Partly classical",
+            can("classical-album-state") ? [{ id: "classical-album-state", label: "Let the rules decide", payload: { album: album.albumId, state: "rules" } }] : []
+          )
+        )
+      })
+    );
+  }
+  if (data.recent.length)
+    sections.push({
+      type: "links",
+      id: "recent",
+      title: "Decided lately",
+      detail: "Changes the rules made on their own, and an admin's choices here.",
+      items: data.recent.map(
+        (change) => compact2({
+          id: `change-${change.id}`,
+          title: fit2(change.title, 200),
+          detail: fit2(change.detail, 300),
+          meta: day(change.at),
+          destination: change.page ? { type: "page", page: change.page } : change.album != null ? albumDestination(change.album) : void 0
+        })
+      )
+    });
+  return {
+    header: compact2({
+      title: "Classical catalogue",
+      label: "Admin",
+      detail: fit2(`${plural2(status.works, "work")} \xB7 ${plural2(status.recordings, "recording")} \xB7 ${plural2(classical, "classical album")}`, 400)
+    }),
+    sections: sections.slice(0, LIMITS.sections)
+  };
+}
+async function adminPage(input, { declared = [] } = {}) {
+  if (input?.page !== ADMIN_PAGE) return null;
+  if (listener(input.user).role !== "admin") return null;
+  const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
+  if (!c) return null;
+  let data;
+  try {
+    data = readTransaction(c.db, () => readAdmin(c));
+  } finally {
+    c.close();
+  }
+  return buildAdminPage(data, { actions: pageActions(input, declared) });
+}
+async function scanAlbums(input, albumIds, { lookUp: lookUp2 = false } = {}) {
+  const ctx = { dataFolder: input.dataFolder, api: input.api };
+  const match2 = (albumId) => lookUp2 ? `${IDENTIFY}:${RULES}:manual:${albumId}:${randomUUID15()}` : null;
+  if (canCrawl(ctx)) {
+    for (const albumId of albumIds) await requestAlbumListing(ctx, albumId, { priority: PRIORITY.action, match: match2(albumId) });
+    return albumIds.length;
+  }
+  const listings = await readCatalogue(ctx, (c) => albumIds.map((albumId) => ({ albumId, files: albumListing(c, albumId) }))) || [];
+  let scanned = 0;
+  for (const { albumId, files } of listings) {
+    const there = await Promise.all(files.map((file) => fs12.stat(file.readPath || file.path).then((stat) => stat.isFile(), () => false)));
+    if (!files.length || !there.every(Boolean)) continue;
+    const id = match2(albumId);
+    await requestScanOf(ctx, albumId, files, { priority: PRIORITY.action, force: true, ...id && { match: id } });
+    scanned++;
+  }
+  return scanned;
+}
+var OPEN_IT = "Open the album in Aurral so the plugin reads it again, or turn on Aurral API access for the plugin.";
+var albumIdOf = (payload) => {
+  const id = String(payload?.album ?? "");
+  if (!/^\d+$/.test(id)) throw new Error("Choose an album on the admin page");
+  return id;
+};
+async function adminAction(input, command, { startWorker = () => {
+} } = {}) {
+  const user = listener(input?.user);
+  if (user.role !== "admin" || !user.id) throw new Error("Only an admin can do this");
+  const dataFolder = input.dataFolder;
+  const done = (message, state) => ({
+    message: (state === "queued" ? `${message} The catalogue is busy, so it shows in a moment.` : message).slice(0, 500),
+    ...hostHas(input, "actionResults") && { refresh: "page" }
+  });
+  if (command === "album-state") {
+    const albumId = albumIdOf(input.payload);
+    const state = String(input.payload?.state || "");
+    if (!ALBUM_STATES.includes(state)) throw new Error("Choose classical or not classical");
+    const saved = await writeWorkMutation(dataFolder, { kind: "admin", command, albumId, state, user });
+    const read = await scanAlbums(input, [albumId]);
+    startWorker();
+    const said = {
+      classical: "This album's tracks are all classical now.",
+      not_classical: "This album isn't classical now.",
+      rules: "The rules decide this album again."
+    };
+    return done(`${said[state]} ${read ? "It's read again in the background." : OPEN_IT}`, saved);
+  }
+  if (command === "album-rescan") {
+    const albumId = albumIdOf(input.payload);
+    const scanned = await scanAlbums(input, [albumId], { lookUp: true });
+    if (!scanned) return done(`Its files have moved since the plugin read them. ${OPEN_IT}`);
+    startWorker();
+    return done("Reading the album again and looking it up on MusicBrainz, in the background.");
+  }
+  if (command === "conductor-tags") {
+    const performanceId = String(input.payload?.performance ?? "");
+    if (!performanceId) throw new Error("Choose a recording on the admin page");
+    const albums = await readCatalogue(
+      { dataFolder },
+      (c) => c.db.prepare(
+        `SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album FROM relation pw
+             JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id
+             JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+             WHERE pw.kind='performance_work' AND pw.source_id=?`
+      ).all(performanceId).map((row) => row.album).filter(Boolean)
+    ) || [];
+    const saved = await writeWorkMutation(dataFolder, { kind: "admin", command, performanceId, user });
+    const read = await scanAlbums(input, albums);
+    startWorker();
+    return done(`The tags name this recording's conductor once its album is read again. ${read ? "That happens in the background." : OPEN_IT}`, saved);
+  }
+  throw new Error("Unknown admin action");
+}
+
+// src/page-actions.js
+var WORK_PAGE_ACTIONS = [
+  { id: "work-favourite", label: "Add to favourites", target: "page" },
+  { id: "work-unfavourite", label: "Remove from favourites", target: "page" },
+  { id: "work-pick", label: "Make this my recording", target: "page" },
+  { id: "work-unpick", label: "Clear my recording", target: "page" },
+  { id: "work-default", label: "Set as default", target: "page", admin: true },
+  { id: "work-undefault", label: "Clear the default", target: "page", admin: true }
+];
+var ADMIN_PAGE_ACTIONS = [
+  { id: "classical-album-state", label: "Decide this album", target: "page", admin: true },
+  { id: "classical-album-rescan", label: "Rescan", target: "page", admin: true },
+  { id: "classical-conductor-tags", label: "Use the tags", target: "page", admin: true }
+];
+var PAGE_ACTIONS = [...WORK_PAGE_ACTIONS, ...ADMIN_PAGE_ACTIONS].map((action) => action.id);
 
 // src/model/runtime.js
-import { randomUUID as randomUUID15 } from "node:crypto";
-import fs12 from "node:fs/promises";
+import { randomUUID as randomUUID16 } from "node:crypto";
+import fs13 from "node:fs/promises";
 import path14 from "node:path";
 
 // src/model/performer-lookup.js
@@ -46943,16 +47444,16 @@ var SLICE_MS = 15e3;
 var VERIFY_EVERY_MS = 24 * 60 * 6e4;
 async function verifyDaily(ctx, catalogue) {
   const marker = path14.join(modelFolder(ctx), "verified-at");
-  const stat = await fs12.stat(marker).catch(() => null);
+  const stat = await fs13.stat(marker).catch(() => null);
   if (stat && Date.now() - stat.mtimeMs < VERIFY_EVERY_MS) return;
   validateDatabase(catalogue.db);
-  await fs12.writeFile(marker, (/* @__PURE__ */ new Date()).toISOString());
+  await fs13.writeFile(marker, (/* @__PURE__ */ new Date()).toISOString());
 }
 async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = true, batchSize = 200, checkpointMs = 1e4, sliceMs = SLICE_MS } = {}) {
   useOwnCredit(ctx.settings);
   const catalogue = await openCatalogue(modelFolder(ctx));
   catalogue.db.exec("PRAGMA busy_timeout=60000");
-  const jobs = new ModelJobs(catalogue), owner = randomUUID15(), deadline = Date.now() + budgetMs;
+  const jobs = new ModelJobs(catalogue), owner = randomUUID16(), deadline = Date.now() + budgetMs;
   let roots = null;
   let english = crawl && minPriority == null;
   let performers = english;
@@ -46977,6 +47478,7 @@ async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = t
           await runAlbumScan(ctx, catalogue, jobs, job, deadline, roots ??= await scanRoots(ctx), { batchSize, checkpointMs, interrupt });
           if (roots.unknown) roots = null;
         } else if (job.type === CRAWL) await runCrawl(ctx, catalogue, jobs, job, deadline);
+        else if (job.type === ALBUM_LIST) await runAlbumList(ctx, catalogue, jobs, job, deadline);
         else if (job.type === IDENTIFY) await runIdentification(ctx, catalogue, jobs, job, deadline, interrupt);
         else if (job.type === ENGLISH) await runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt);
         else if (job.type === PERFORMERS) await runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt);
@@ -47065,7 +47567,7 @@ async function identifyTrack(ctx, hints) {
 }
 
 // src/index.js
-import { randomUUID as randomUUID16 } from "node:crypto";
+import { randomUUID as randomUUID17 } from "node:crypto";
 var BACKGROUND_BUDGET_MS = 4 * 6e4;
 var ACTION_BUDGET_MS = 25 * 6e4;
 var SET_WORK_BUDGET_MS = 6e4;
@@ -47182,7 +47684,7 @@ function searchOptions(input) {
   return { manual: input.manual === true || typed !== "", typed: typed || null, upgrade: input.upgrade ?? null };
 }
 var workWriter = (input) => ({ startWorker: () => modelInBackground(makeContext(input)) });
-var plural2 = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+var plural3 = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 function requireAdmin(input) {
   if (input.user?.role !== "admin") throw new Error("Only an admin can do this");
 }
@@ -47209,8 +47711,8 @@ var index_default = {
   },
   // An album's By work tab, from the classical catalogue.
   albumGroups: (input) => albumGroups(input, { startWorker: () => modelInBackground(makeContext(input)), log }),
-  // A work's page (`works/<workId>`), on an Aurral with plugin pages.
-  page: (input) => workPage2(input, { declared: PAGE_ACTIONS }),
+  // A work's page (`works/<workId>`), and the admin page (`admin`).
+  page: (input) => input?.page === ADMIN_PAGE ? adminPage(input, { declared: PAGE_ACTIONS }) : workPage2(input, { declared: PAGE_ACTIONS }),
   // Works to suggest while Set classical work… is typed in.
   suggest: {
     "classical-set-work": (input) => suggestWorks(makeContext(input), input)
@@ -47233,13 +47735,13 @@ var index_default = {
     async "classical-rescan"(input) {
       requireAdmin(input);
       const ctx = makeContext(input);
-      const key = `${IDENTIFY}:${RULES}:manual:${input.album.id}:${randomUUID16()}`;
+      const key = `${IDENTIFY}:${RULES}:manual:${input.album.id}:${randomUUID17()}`;
       await requestAlbumScan(ctx, input.album, { priority: PRIORITY.action, force: true, match: key });
       if (canCrawl(ctx)) await requestModelSync(ctx);
       await modelJobs(ctx, { budgetMs: ACTION_BUDGET_MS, minPriority: PRIORITY.action, crawl: false });
       modelInBackground(ctx);
       const result = await albumMatchResult(ctx, key);
-      const works = result?.state !== "done" ? "Still looking it up on MusicBrainz in the background: reload it in a few minutes." : result.matched > 0 ? `Matched ${plural2(result.matched, "more work")} from tags, titles and MusicBrainz. Reload the album to see it By work.` : "Reload the album to see it By work. Its tags, titles and MusicBrainz found no more works to group.";
+      const works = result?.state !== "done" ? "Still looking it up on MusicBrainz in the background: reload it in a few minutes." : result.matched > 0 ? `Matched ${plural3(result.matched, "more work")} from tags, titles and MusicBrainz. Reload the album to see it By work.` : "Reload the album to see it By work. Its tags, titles and MusicBrainz found no more works to group.";
       const library = canCrawl(ctx) ? "" : " Turn on Aurral API access for the plugin so the rest of the Library is read too.";
       return { message: `Rescanned "${input.album.title}". ${works}${library}`.slice(0, 500) };
     },
@@ -47258,15 +47760,25 @@ var index_default = {
     },
     // A dialog of links to the album's release and works on MusicBrainz.
     "classical-work-links": (input) => albumWorkLinks(input),
+    // Opens the admin page: what the catalogue holds and what its rules
+    // decided, with the admin's overrides.
+    async "classical-admin"(input) {
+      requireAdmin(input);
+      if (!hostHas(input, "pages")) return { message: "This Aurral has no plugin pages. Update Aurral to see the classical catalogue." };
+      return { destination: { type: "page", page: ADMIN_PAGE } };
+    },
     // A work page's buttons: the listener's favourite and recording, and
-    // the admin's default. Shown only once the manifest declares them
-    // (src/page-actions.js).
+    // the admin's default (src/page-actions.js).
     "work-favourite": (input) => workAction(input, "favourite", true, workWriter(input)),
     "work-unfavourite": (input) => workAction(input, "favourite", false, workWriter(input)),
     "work-pick": (input) => workAction(input, "pick", true, workWriter(input)),
     "work-unpick": (input) => workAction(input, "pick", false, workWriter(input)),
     "work-default": (input) => workAction(input, "admin-pick", true, workWriter(input)),
     "work-undefault": (input) => workAction(input, "admin-pick", false, workWriter(input)),
+    // The admin page's buttons.
+    "classical-album-state": (input) => adminAction(input, "album-state", workWriter(input)),
+    "classical-album-rescan": (input) => adminAction(input, "album-rescan", workWriter(input)),
+    "classical-conductor-tags": (input) => adminAction(input, "conductor-tags", workWriter(input)),
     async "tag-artist"(input) {
       const ctx = makeContext(input);
       if (ctx.settingsProblem) return { message: `${ctx.settingsProblem} Nothing was tagged.` };

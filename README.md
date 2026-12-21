@@ -7,7 +7,8 @@ and downloads classical albums from Soulseek through your slskd.
 - **Tagging**: artist tags like `Ludwig van Beethoven — Berlin Philharmonic — Herbert von Karajan`, plus composer and work, from MusicBrainz.
 - **Tag as classical / Remove classical tags**: menu items to tag an album or artist, and to undo it.
 - **By work**: a tab on classical albums that heads each work with its composer and lists its movements.
-- **Work pages**: a page for each work, with every recording of it in your Library (on Aurral newer than 3.4.x).
+- **Work pages**: a page for each work, with every recording of it in your Library, your favourites and your recording of each.
+- **Admin page**: what the classical catalogue holds, and what its rules decided or left out, with an admin's overrides.
 - **slskd download source**: finds the exact recording, never just the composer's name.
 
 ## Install
@@ -18,7 +19,8 @@ fill in the settings, press **Test**, and turn it on. Allow **Aurral API access*
 Aurral re-reads files after they're tagged, and so **By work** covers the whole
 Library and its read-only folders.
 
-Tested on Aurral 3.2.0.
+Needs the Aurral release after 3.4.x, whose plugin pages take buttons: 3.4.x
+refuses to load a plugin that declares any. On 3.4.x, stay on Aurral Classical 3.0.1.
 
 ## Settings
 
@@ -82,7 +84,9 @@ takes a while, because musicbrainz.org limits how fast the plugin can look files
   they're tagged as classical again. It can also recover the MusicBrainz track
   credit for files whose tags match the plugin's output when the original is missing.
 
-Both write at once, without a preview. Reload Aurral's web page after turning the
+- **Classical catalogue** (album menu, admins): opens the [admin page](#admin-page).
+
+Both tag items write at once, without a preview. Reload Aurral's web page after turning the
 plugin on to see the menu items. [By work](#by-work) adds four more.
 
 ## By work
@@ -143,12 +147,11 @@ or a credited composer. A soundtrack, pop or jazz genre counts against it, unles
 track is also tagged Classical and names a classical piece by a credited composer
 (Kapustin's preludes, Shostakovich's jazz suites). Most of an album being classical
 makes the rest of it classical too. A track left unsure stays out, with no question
-waiting on anyone.
+waiting on anyone; the [admin page](#admin-page) lists its album, to send it to Classical.
 
 ## Work pages
 
-On an Aurral with plugin pages (newer than 3.4.x; lklynet/aurral#3011), each work
-the catalogue knows has a page. The **By work** tab's headings link to it.
+Each work the catalogue knows has a page (lklynet/aurral#3011). The **By work** tab's headings link to it.
 
 - **The work**: its composer, title, catalogue number, date and number of
   movements, and **Play** for your recording of it. Under that, the start of its
@@ -288,15 +291,39 @@ keeps the music where you can play it.
 The plugin asks nothing anywhere else either. A composer guessed only from the artist
 field, or a name several composers share, makes no work: MusicBrainz's identification,
 which names the composer by ID, places those tracks. A work an admin deleted isn't made
-again. A conductor an admin credited stays credited whatever the tags say later, and a
-MusicBrainz match the plugin isn't sure of changes nothing.
+again. A conductor an admin credited stays credited whatever the tags say later (the
+[admin page](#admin-page) lists any the tags contradict), and a MusicBrainz match the
+plugin isn't sure of changes nothing.
 
-Older versions of Aurral ignore pages and keep everything the plugin does now:
-tagging, **By work**, the menu items and the download source.
+**Favourites and picks**: a work's page has **Add to favourites**, and each
+recording **Make this my recording**; admins also get **Set as default**, the
+household pick everyone sees until they choose their own. A change made while the
+catalogue is busy scanning is saved by the background worker a moment later.
 
-**Favourites and picks** are written, but turned off for now. Aurral 3.4.x
-refuses to load a plugin that declares page buttons at all, so they'll be turned
-on once the plugin no longer supports 3.4.x.
+## Admin page
+
+Admins open it from any album's menu, **Classical catalogue**. Nothing on it waits
+for an answer: the rules decide everything on their own, and each list is there to
+look at, and override, only if you want to.
+
+- **Catalogue**: albums read, classical albums (and those only partly classical),
+  works, recordings, performers, when an album was last read, and what the
+  background worker still has to do or failed to.
+- **Tracks the rules couldn't decide**: albums with tracks left out of the classical
+  views, with **All classical** and **Not classical** for the whole album.
+- **Classical tracks in no work**, by album, most first: **Rescan** reads the album
+  again and looks it up on MusicBrainz; **Set classical work…** on a track names its
+  work by hand.
+- **Conductor differs from the tags**: a conductor set by hand where every track's
+  tags name someone else, with **Use the tags**.
+- **Albums an admin decided**, with **Let the rules decide**.
+- **Decided lately**: the last 20 things the rules settled on their own (works merged
+  as one, records of one person joined, a MusicBrainz ID not taken) and the admins'
+  choices here, each opening its work or album.
+
+Each list shows up to 50 and says how many more there are. The buttons change the
+catalogue at once, or through the background worker when it's busy, and the album
+is read again in the background.
 
 ## Undoing tags after uninstalling and reinstalling
 

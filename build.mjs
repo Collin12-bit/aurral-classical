@@ -23,11 +23,7 @@ await build({
   logLevel: "warning",
 });
 if (dev) {
-  // The dev copy declares the work pages' buttons, which the released
-  // manifest leaves out for Aurral 3.4.x (src/page-actions.js).
-  const { WORK_PAGE_ACTIONS } = await import("./src/page-actions.js");
-  const actions = [...manifest.actions, ...WORK_PAGE_ACTIONS.filter((action) => !manifest.actions.some((declared) => declared.id === action.id))];
-  const devManifest = { ...manifest, id: "classical-dev", name: "Aurral Classical (dev)", version: `${manifest.version}-dev`, actions };
+  const devManifest = { ...manifest, id: "classical-dev", name: "Aurral Classical (dev)", version: `${manifest.version}-dev` };
   await fs.writeFile(`${outDir}/manifest.json`, `${JSON.stringify(devManifest, null, 2)}\n`);
 }
 console.log(`Built ${outDir}/index.js`);

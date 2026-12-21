@@ -10,7 +10,8 @@ import { openCatalogue } from "../src/model/catalogue.js";
 import { renderAlbumPresentation } from "../src/model/presentation.js";
 import { runModelJobs } from "../src/model/runtime.js";
 import { albumGroups } from "../src/model/album-groups.js";
-import { CRAWL, requestModelSync } from "../src/model/crawl.js";
+import { ALBUM_LIST, CRAWL, requestModelSync } from "../src/model/crawl.js";
+import { requestAlbumListing } from "../src/model/album-scan.js";
 
 const API = "http://aurral.test/api";
 
@@ -68,6 +69,12 @@ function fakeAurral(library) {
           size: track.size,
         })),
       );
+    }
+    const one = route.match(/^\/library\/albums\/([^/]+)$/);
+    if (one) {
+      const artist = library.artists.find((entry) => entry.albums.some((album) => album.id === decodeURIComponent(one[1])));
+      const album = artist?.albums.find((entry) => entry.id === decodeURIComponent(one[1]));
+      return album ? json({ id: album.id, title: album.title, artistId: artist.id, artistName: artist.name }) : json({ error: "Album not found" }, 404);
     }
     const files = route.match(/^\/library\/tracks\/([^/]+)\/files$/);
     if (files) {
@@ -224,4 +231,31 @@ test("without an API key there is no crawl", async (t) => {
   await runModelJobs({ ...ctx, api: null }, { budgetMs: 60_000 });
   assert.deepEqual(aurral.routes, []);
   await read((c) => assert.equal(c.db.prepare("SELECT count(*) AS n FROM model_job WHERE key=?").get(CRAWL).n, 0));
+});
+
+test("an admin's button lists the album again from Aurral, so files moved since are read where they are now", async (t) => {
+  const { folders, library, run, read, fifthAlbum } = await setup(t);
+  await run();
+  // The album's folder is renamed; Aurral lists its files there.
+  const moved = path.join(folders.libraryFolder, "fifth (2011)");
+  await fs.rename(path.join(folders.libraryFolder, "fifth"), moved);
+  for (const track of fifthAlbum.tracks) track.path = path.join(moved, path.basename(track.path));
+  library.artists[0].albums[0] = fifthAlbum;
+  await requestAlbumListing({ dataFolder: folders.dataFolder }, "11", { match: "album_identify:r3:manual:11:test" });
+  await requestAlbumListing({ dataFolder: folders.dataFolder }, "99");
+  await run();
+  await read((c) => {
+    const jobs = Object.fromEntries(
+      c.db.prepare("SELECT key,state,progress FROM model_job WHERE type=?").all(ALBUM_LIST).map((row) => [row.key, [row.state, JSON.parse(row.progress).found]]),
+    );
+    assert.deepEqual(jobs, { "album_list:11": ["done", true], "album_list:99": ["done", false] }, "an album Aurral doesn't have is left alone");
+    const paths = c.db
+      .prepare("SELECT json_extract(evidence,'$.path') AS path FROM track_link WHERE state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)='11'")
+      .all()
+      .map((row) => row.path)
+      .sort();
+    assert.deepEqual(paths, fifthAlbum.tracks.map((track) => track.path).sort());
+    assert.deepEqual(renderAlbumPresentation(c, "11").groups.map((group) => group.title), ["Symphony No. 5 in C minor, Op. 67"]);
+    assert.ok(c.db.prepare("SELECT 1 FROM model_job WHERE key='album_identify:r3:manual:11:test'").get(), "looked up after its scan");
+  });
 });

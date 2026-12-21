@@ -99,6 +99,62 @@
       "id": "classical-work-links",
       "label": "Works on MusicBrainz",
       "target": "album"
+    },
+    {
+      "id": "classical-admin",
+      "label": "Classical catalogue",
+      "target": "album",
+      "admin": true
+    },
+    {
+      "id": "work-favourite",
+      "label": "Add to favourites",
+      "target": "page"
+    },
+    {
+      "id": "work-unfavourite",
+      "label": "Remove from favourites",
+      "target": "page"
+    },
+    {
+      "id": "work-pick",
+      "label": "Make this my recording",
+      "target": "page"
+    },
+    {
+      "id": "work-unpick",
+      "label": "Clear my recording",
+      "target": "page"
+    },
+    {
+      "id": "work-default",
+      "label": "Set as default",
+      "target": "page",
+      "admin": true
+    },
+    {
+      "id": "work-undefault",
+      "label": "Clear the default",
+      "target": "page",
+      "admin": true
+    },
+    {
+      "id": "classical-album-state",
+      "label": "Decide this album",
+      "target": "page",
+      "admin": true
+    },
+    {
+      "id": "classical-album-rescan",
+      "label": "Rescan",
+      "target": "page",
+      "admin": true
+    },
+    {
+      "id": "classical-conductor-tags",
+      "label": "Use the tags",
+      "target": "page",
+      "admin": true
     }
   ],
   "events": [

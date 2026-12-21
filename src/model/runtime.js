@@ -11,7 +11,7 @@ import { originalVersion, topWork } from "../works.js";
 import { ClassicalResolver } from "../resolver.js";
 import { applyQueuedMutations } from "./work-pages.js";
 import { ALBUM_SCAN, PRIORITY, ingestRequests, modelFolder, pendingRequests, runAlbumScan, scanRoots } from "./album-scan.js";
-import { CRAWL, queueCrawlIfDue, runCrawl } from "./crawl.js";
+import { ALBUM_LIST, CRAWL, queueCrawlIfDue, runAlbumList, runCrawl } from "./crawl.js";
 import { IDENTIFY, RULES } from "./identify-queue.js";
 import { PERFORMERS, enqueuePerformersIfIdle, runPerformerLookup } from "./performer-lookup.js";
 
@@ -438,6 +438,7 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
           if (roots.unknown) roots = null;
         }
         else if (job.type === CRAWL) await runCrawl(ctx, catalogue, jobs, job, deadline);
+        else if (job.type === ALBUM_LIST) await runAlbumList(ctx, catalogue, jobs, job, deadline);
         else if (job.type === IDENTIFY) await runIdentification(ctx, catalogue, jobs, job, deadline, interrupt);
         else if (job.type === ENGLISH) await runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt);
         else if (job.type === PERFORMERS) await runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt);

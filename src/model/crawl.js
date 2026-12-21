@@ -11,7 +11,8 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { transaction } from "./database.js";
 import { ModelJobs } from "./jobs.js";
-import { PRIORITY, albumSignature, enqueueAlbumScan, modelFolder } from "./album-scan.js";
+import { ALBUM_LIST, PRIORITY, albumSignature, enqueueAlbumScan, modelFolder } from "./album-scan.js";
+import { IDENTIFY } from "./identify-queue.js";
 
 export const CRAWL = "library_crawl";
 // A crawl every 6 hours, or sooner when a download asks for one.
@@ -84,11 +85,13 @@ const textOr = (value, fallback = "") => (typeof value === "string" ? value : fa
 // A track's file for this album. Aurral lists a track's files without
 // saying which album each belongs to; the one with the size Aurral gives for
 // this album's track is it, else the first that exists. A file the last
-// scan of this album had, with the same size, is not asked about again.
+// scan of this album had, with the same size, is not asked about again
+// while it is still there.
 async function trackFile(ctx, track, known, deadline, progress) {
   const size = Number(track.size) || 0;
   const remembered = known.get(String(track.id));
-  if (remembered?.path && remembered.size === size) return remembered.path;
+  // Unless it moved: a renamed folder keeps its tracks' sizes.
+  if (remembered?.path && remembered.size === size && (await fs.stat(remembered.path).then((stat) => stat.isFile(), () => false))) return remembered.path;
   const { paths } = await get(ctx, `/library/tracks/${encodeURIComponent(track.id)}/files`, deadline, progress);
   const files = (Array.isArray(paths) ? paths : []).filter((file) => typeof file === "string" && file);
   let first = null;
@@ -104,7 +107,7 @@ async function trackFile(ctx, track, known, deadline, progress) {
 // One album, listed again: its tracks with files, in the shape an album
 // page gives them, queued for a scan when that listing changed (or, with
 // `refresh`, in any case).
-async function crawlAlbum(ctx, catalogue, album, deadline, progress, refresh, renew) {
+async function crawlAlbum(ctx, catalogue, album, deadline, progress, refresh, renew, priority = PRIORITY.crawl) {
   const albumId = String(album.id);
   const row = catalogue.db.prepare("SELECT files FROM album_source WHERE album_id=?").get(albumId);
   const known = new Map((row ? JSON.parse(row.files) : []).map((file) => [String(file.coreId), file]));
@@ -135,7 +138,7 @@ async function crawlAlbum(ctx, catalogue, album, deadline, progress, refresh, re
       discNumber: Number(track.discNumber) || 1,
     });
   }
-  if (enqueueAlbumScan(catalogue, { albumId, files, priority: PRIORITY.crawl, force: refresh })) progress.queued++;
+  if (enqueueAlbumScan(catalogue, { albumId, files, priority, force: refresh })) progress.queued++;
   // Unchanged since an album page asked for its scan: keep the sizes just
   // learned, so the next crawl needn't ask for these files again.
   else
@@ -235,3 +238,32 @@ export async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 
     }
   }
 }
+
+// One album listed again and scanned, whatever changed (the admin page's
+// buttons), then looked up on MusicBrainz when the request asked. An album
+// Aurral no longer has is left to the next crawl, which removes it.
+export async function runAlbumList(ctx, catalogue, jobs, job, deadline) {
+  const progress = { requests: 0, queued: 0, ...job.progress };
+  const { albumId, priority = PRIORITY.action, match } = job.input;
+  try {
+    let album = null;
+    try {
+      album = await get(ctx, `/library/albums/${encodeURIComponent(albumId)}`, deadline, progress);
+    } catch (error) {
+      if (!/ 404 /.test(error.message)) throw error;
+    }
+    if (album) {
+      const renew = () => jobs.checkpoint(job, progress, { leaseMs: 60_000 });
+      await crawlAlbum(ctx, catalogue, { ...album, id: albumId }, deadline, progress, true, renew, priority);
+      // After the scan, at the same priority.
+      if (match) new ModelJobs(catalogue).enqueue(IDENTIFY, match, { albumId: String(albumId), priority }, { maxAttempts: 5 });
+    }
+    jobs.checkpoint(job, { ...progress, found: Boolean(album) }, { done: true, leaseMs: 60_000 });
+  } catch (error) {
+    if (error.message === "Stale job lease") throw error;
+    jobs.checkpoint(job, progress, { leaseMs: 60_000 });
+    if (error.outOfTime) jobs.yield(job);
+    else jobs.fail(job, error.message);
+  }
+}
+export { ALBUM_LIST };

@@ -1915,7 +1915,7 @@ function createGroup(catalogue, group, actor, index) {
       // identification, which names the composer by ID, places the tracks.
       if (ambiguous.length) return false;
       // An admin deleted this work: matching never makes it again on its
-      // own, until the admin allows it on the admin page.
+      // own.
       const suppressed = suppressionKeys(group.work, group.composers, group.providerWorkId).find((key) =>
         catalogue.db.prepare("SELECT 1 FROM match_suppression WHERE key=?").get(key),
       );

@@ -98,6 +98,18 @@ export async function requestScanOf(ctx, albumId, files, { priority = PRIORITY.o
   await fs.writeFile(staged, JSON.stringify(request));
   await fs.rename(staged, file);
 }
+// An album to list again from Aurral's API, then scan (the admin page's
+// buttons): the catalogue's own listing can name files moved since. The
+// model worker runs it as an ALBUM_LIST job (crawl.js).
+export const ALBUM_LIST = "album_list";
+export async function requestAlbumListing(ctx, albumId, { priority = PRIORITY.action, match = null } = {}) {
+  const folder = requestsFolder(ctx);
+  await fs.mkdir(folder, { recursive: true });
+  const file = path.join(folder, `list-${requestName(String(albumId))}`);
+  const staged = `${file}.${randomUUID()}.tmp`;
+  await fs.writeFile(staged, JSON.stringify({ albumId: String(albumId), list: true, priority, ...(match && { match }), at: Date.now() }));
+  await fs.rename(staged, file);
+}
 // Requests named so are changes from work pages (work-pages.js), not scans.
 export const WORK_CHANGE = "work-";
 export const pendingRequests = async (ctx) =>
@@ -129,7 +141,10 @@ export async function ingestRequests(ctx, catalogue) {
     if (claim !== file && !(await fs.rename(file, claim).then(() => true, () => false))) continue;
     try {
       const request = JSON.parse(await fs.readFile(claim, "utf8"));
-      if (request?.albumId && Array.isArray(request.files)) {
+      if (request?.albumId && request.list === true) {
+        const input = { albumId: String(request.albumId), priority: request.priority || 0, ...(typeof request.match === "string" && request.match && { match: request.match }) };
+        if (new ModelJobs(catalogue).enqueue(ALBUM_LIST, `${ALBUM_LIST}:${input.albumId}`, input, { maxAttempts: 3 })) queued++;
+      } else if (request?.albumId && Array.isArray(request.files)) {
         if (enqueueAlbumScan(catalogue, request)) queued++;
         // Claimed after the scan: a scan goes before a lookup at the same priority.
         if (typeof request.match === "string" && request.match)

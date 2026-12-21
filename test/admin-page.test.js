@@ -1,0 +1,212 @@
+// The admin page (`admin`): what the catalogue holds, what its rules left
+// undecided or out of any work, and the admin's overrides.
+import assert from "node:assert/strict";
+import test from "node:test";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { tempFolders, MB } from "./helpers.js";
+import { tagAlbum, fifth } from "./library-album.js";
+import plugin, { waitForModel } from "../src/index.js";
+import { PAGE_ACTIONS } from "../src/page-actions.js";
+import { LIMITS, workPageKey } from "../src/model/work-pages.js";
+import { buildAdminPage } from "../src/model/admin-page.js";
+
+const FEATURES = ["pages", "actionResults", "sections", "homePages"];
+const ADMIN = { id: 1, username: "admin", role: "admin" };
+const LISTENER = { id: 2, username: "listener", role: "user" };
+
+async function setup(t) {
+  const folders = await tempFolders();
+  t.after(async () => {
+    await waitForModel();
+    await fs.rm(folders.root, { recursive: true, force: true });
+  });
+  const whole = await tagAlbum(path.join(folders.libraryFolder, "whole"), { id: 801, ...fifth() });
+  const base = { settings: { mbMirror: MB }, libraryFolder: folders.libraryFolder, dataFolder: folders.dataFolder };
+  await plugin.albumGroups({ ...base, user: ADMIN, album: whole });
+  await waitForModel();
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = () => new DatabaseSync(path.join(folders.dataFolder, "model", "classical.sqlite"));
+  const page = (user = ADMIN, extra = {}) => ({ ...base, hostFeatures: FEATURES, user, page: "admin", ...extra });
+  return { folders, base, whole, db, page };
+}
+
+const sectionOf = (page, id) => page.sections.find((section) => section.id === id);
+
+test("only an admin sees the admin page, and only with the catalogue made", async (t) => {
+  const { page, folders } = await setup(t);
+  assert.equal(await plugin.page(page(LISTENER)), null);
+  assert.equal(await plugin.page(page({ id: 3 })), null, "no role, no page");
+  const answer = await plugin.page(page());
+  assert.equal(answer.header.title, "Classical catalogue");
+  assert.equal(answer.header.detail, "1 work · 1 recording · 1 classical album");
+  const facts = Object.fromEntries(sectionOf(answer, "catalogue").items.map((item) => [item.label, item.value]));
+  assert.equal(facts["Albums read"], "1");
+  assert.equal(facts["Classical albums"], "1");
+  assert.equal(facts.Works, "1");
+  assert.equal(facts.Recordings, "1");
+  assert.match(facts["Last album read"], /^\d{4}-\d{2}-\d{2}$/);
+  // Nothing undecided, out of a work or overridden: no lists.
+  assert.deepEqual(answer.sections.map((section) => section.id), ["catalogue"]);
+  // No catalogue yet: not found.
+  const empty = await tempFolders();
+  t.after(() => fs.rm(empty.root, { recursive: true, force: true }));
+  assert.equal(await plugin.page({ ...page(), dataFolder: empty.dataFolder }), null);
+  assert.ok(folders);
+});
+
+test("the album menu opens the admin page, for admins on an Aurral with pages", async (t) => {
+  const { page, whole } = await setup(t);
+  const action = plugin.actions["classical-admin"];
+  assert.deepEqual(await action({ ...page(), album: whole }), { destination: { type: "page", page: "admin" } });
+  await assert.rejects(action({ ...page(LISTENER), album: whole }), /Only an admin/);
+  assert.match((await action({ ...page(), hostFeatures: [], album: whole })).message, /no plugin pages/);
+});
+
+test("undecided tracks: an admin sends the album to Classical or not, and lets the rules decide again", async (t) => {
+  const { page, db, whole } = await setup(t);
+  // As if the rules couldn't call two of its tracks.
+  const write = db();
+  write
+    .prepare(
+      `UPDATE classification SET state='unsure', evidence=json('{"trackStates":["classical","classical","unsure","unsure"]}')
+       WHERE target_id=(SELECT id FROM metadata_target WHERE json_extract(album_ref,'$[1]')='801')`,
+    )
+    .run();
+  write.close();
+  const answer = await plugin.page(page());
+  const undecided = sectionOf(answer, "undecided");
+  assert.equal(undecided.title, "Tracks the rules couldn't decide");
+  assert.deepEqual(undecided.items, [
+    {
+      id: "album-801",
+      title: whole.title,
+      label: "Berliner Philharmoniker",
+      detail: "2 tracks of 4 undecided, 2 classical",
+      destination: { type: "album", albumId: 801 },
+      actions: [
+        { id: "classical-album-state", label: "All classical", payload: { album: "801", state: "classical" } },
+        { id: "classical-album-state", label: "Not classical", payload: { album: "801", state: "not_classical" } },
+      ],
+    },
+  ]);
+  for (const item of undecided.items) assert.ok(item.actions.every((action) => PAGE_ACTIONS.includes(action.id)));
+
+  // Not classical: the album is read again, and its work has no recording.
+  const not = await plugin.actions["classical-album-state"]({ ...page(), payload: { album: "801", state: "not_classical" } });
+  assert.match(not.message, /isn't classical now/);
+  assert.equal(not.refresh, "page");
+  await waitForModel();
+  let after = await plugin.page(page());
+  assert.equal(sectionOf(after, "undecided"), undefined);
+  assert.deepEqual(sectionOf(after, "pinned").items.map((item) => [item.id, item.detail, item.actions[0].payload]), [
+    ["album-801", "Not classical", { album: "801", state: "rules" }],
+  ]);
+  assert.equal(after.header.detail, "0 works · 0 recordings · 0 classical albums");
+  const recent = sectionOf(after, "recent").items;
+  assert.equal(recent[0].detail, "Set to not classical by an admin");
+  assert.deepEqual(recent[0].destination, { type: "album", albumId: 801 });
+
+  // The rules again: classical, as its tags say.
+  await plugin.actions["classical-album-state"]({ ...page(), payload: { album: "801", state: "rules" } });
+  await waitForModel();
+  after = await plugin.page(page());
+  assert.equal(sectionOf(after, "pinned"), undefined);
+  assert.equal(after.header.detail, "1 work · 1 recording · 1 classical album");
+  assert.equal(sectionOf(after, "recent").items[0].detail, "Left to the rules by an admin");
+
+  // Only an admin, and only what the page offers.
+  await assert.rejects(
+    plugin.actions["classical-album-state"]({ ...page(LISTENER), payload: { album: "801", state: "classical" } }),
+    /Only an admin/,
+  );
+  await assert.rejects(plugin.actions["classical-album-state"]({ ...page(), payload: { album: "801", state: "maybe" } }), /Choose/);
+  await assert.rejects(plugin.actions["classical-album-state"]({ ...page(), payload: { album: "../x", state: "classical" } }), /Choose an album/);
+});
+
+test("classical tracks in no work are listed by album, with Rescan", async (t) => {
+  const { page, db, folders } = await setup(t);
+  const write = db();
+  write.exec("DELETE FROM realization_item");
+  write.close();
+  const answer = await plugin.page(page());
+  const unplaced = sectionOf(answer, "unplaced");
+  assert.match(unplaced.detail, /^4 tracks on 1 album\./);
+  assert.deepEqual(
+    unplaced.items.map((item) => [item.id, item.detail, item.actions.map((action) => [action.id, action.payload])]),
+    [["album-801", "4 tracks in no work", [["classical-album-rescan", { album: "801" }]]]],
+  );
+  const started = [];
+  const result = await plugin.actions["classical-album-rescan"]({ ...page(), payload: { album: "801" } });
+  assert.match(result.message, /Reading the album again/);
+  started.push(result);
+  // A forced scan and a MusicBrainz lookup wait for the worker.
+  const requests = await fs.readdir(path.join(folders.dataFolder, "model", "requests"));
+  const request = JSON.parse(await fs.readFile(path.join(folders.dataFolder, "model", "requests", requests.find((name) => name.endsWith(".json"))), "utf8"));
+  assert.equal(request.albumId, "801");
+  assert.equal(request.force, true);
+  assert.match(request.match, /^album_identify:/);
+  assert.equal(request.files.length, 4);
+  await waitForModel();
+});
+
+test("a conductor set by hand that every track's tags contradict, with Use the tags", async (t) => {
+  const { page, db } = await setup(t);
+  const write = db();
+  // Karajan's recording, credited by hand to someone else.
+  const performance = write.prepare("SELECT source_id AS id FROM relation WHERE kind='performance_work'").get().id;
+  write.prepare("UPDATE track_link SET evidence=json_set(evidence,'$.hints.conductor','Herbert von Karajan')").run();
+  const person = write.prepare("SELECT id FROM entity WHERE kind IN ('person','ensemble') LIMIT 1").get().id;
+  write.prepare("DELETE FROM credit WHERE target_id=? AND role='conductor'").run(performance);
+  write
+    .prepare("INSERT INTO credit(id,target_id,contributor_id,role,instrument,position,source,state) VALUES ('hand-credit',?,?,'conductor',NULL,1,'manual','active')")
+    .run(performance, person);
+  const work = write.prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").get().id;
+  write.close();
+  const answer = await plugin.page(page());
+  const conductors = sectionOf(answer, "conductors");
+  assert.equal(conductors.items.length, 1);
+  const [row] = conductors.items;
+  assert.match(row.detail, /^Tags: Herbert von Karajan · Credited: /);
+  assert.deepEqual(row.destination, { type: "page", page: workPageKey(work) });
+  assert.deepEqual(row.actions, [{ id: "classical-conductor-tags", label: "Use the tags", payload: { performance } }]);
+  await plugin.actions["classical-conductor-tags"]({ ...page(), payload: { performance } });
+  await waitForModel();
+  const read = db();
+  assert.equal(read.prepare("SELECT state FROM credit WHERE id='hand-credit'").get().state, "removed");
+  read.close();
+  const after = await plugin.page(page());
+  assert.equal(sectionOf(after, "conductors"), undefined);
+  assert.equal(sectionOf(after, "recent").items[0].detail, "An admin let the tags name the conductor");
+});
+
+test("the admin page fits upstream's limits however much there is", () => {
+  const many = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+  const data = {
+    status: { works: 9, recordings: 9, people: 9, albums: 120, lastRead: Date.now(), states: { classical: 60, unsure: 60 }, jobs: [{ type: "album_scan", state: "queued", n: 3 }, { type: "album_identify", state: "failed", n: 1 }] },
+    undecided: many(80, (i) => ({ albumId: String(i + 1), unsure: 1, trackStates: ["unsure"] })),
+    unplaced: many(70, (i) => ({ albumId: String(i + 1), n: 2 })),
+    pinned: many(60, (i) => ({ albumId: String(i + 1), state: "classical" })),
+    conductors: many(55, (i) => ({ performance: `p${i}`, work: null, title: "x".repeat(400), tagged: "y".repeat(400), credited: ["z"] })),
+    recent: many(20, (i) => ({ id: i, title: "Work", detail: "Merged", at: Date.now() })),
+    albums: new Map(many(80, (i) => [String(i + 1), { title: "t".repeat(300), artist: "a".repeat(200) }])),
+  };
+  const page = buildAdminPage(data, { actions: new Set(PAGE_ACTIONS) });
+  assert.ok(page.sections.length <= LIMITS.sections);
+  for (const section of page.sections) {
+    if (section.items && section.type !== "text") assert.ok(section.items.length <= LIMITS.items, section.id);
+    assert.ok(!section.detail || section.detail.length <= 300, section.id);
+    for (const item of section.items || []) {
+      if (section.type === "text") continue;
+      assert.ok(item.title.length <= 200 && (!item.label || item.label.length <= 120) && (!item.detail || item.detail.length <= 300), section.id);
+      assert.ok(!item.actions || item.actions.length <= LIMITS.rowActions);
+    }
+  }
+  assert.match(sectionOf(page, "undecided").detail, /The first 50 of 80 albums\./);
+  const facts = Object.fromEntries(sectionOf(page, "catalogue").items.map((item) => [item.label, item.value]));
+  assert.equal(facts["Albums to read"], "3 waiting");
+  assert.equal(facts["Albums to look up on MusicBrainz"], "1 failed");
+  assert.equal(facts["Classical albums"], "60, and 60 partly classical");
+  // Without the host's buttons, no buttons.
+  assert.ok(buildAdminPage(data).sections.every((section) => (section.items || []).every((item) => !item.actions)));
+});

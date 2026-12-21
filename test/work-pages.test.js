@@ -7,7 +7,11 @@ import path from "node:path";
 import { tempFolders, MB } from "./helpers.js";
 import { tagAlbum, fifth } from "./library-album.js";
 import plugin, { waitForModel } from "../src/index.js";
-import { PAGE_ACTIONS, WORK_PAGE_ACTIONS } from "../src/page-actions.js";
+import {
+  ADMIN_PAGE_ACTIONS,
+  PAGE_ACTIONS,
+  WORK_PAGE_ACTIONS,
+} from "../src/page-actions.js";
 import {
   LIMITS,
   applyQueuedMutations,
@@ -158,27 +162,32 @@ async function setup(t) {
 const recordingsOf = (page) =>
   page.sections.find((section) => section.type === "recordings").items;
 
-test("the manifest stays on plugin API 1 and declares no page actions, which Aurral 3.4.x rejects", () => {
+test("the manifest stays on plugin API 1 and declares the pages' buttons, for the Aurral after 3.4.x", () => {
   assert.equal(manifest.api, 1);
   assert.equal(manifest.pages, true);
   assert.equal(typeof plugin.page, "function");
-  const declared = manifest.actions
-    .filter((action) => action.target === "page")
-    .map((action) => action.id);
+  const declared = manifest.actions.filter(
+    (action) => action.target === "page",
+  );
   assert.deepEqual(
     declared,
-    PAGE_ACTIONS,
+    [...WORK_PAGE_ACTIONS, ...ADMIN_PAGE_ACTIONS],
     "src/page-actions.js lists what the manifest declares",
   );
-  assert.ok(declared.every((id) => ALL.includes(id)));
-  // Every button has its handler, declared or not.
-  for (const action of WORK_PAGE_ACTIONS)
+  assert.deepEqual(
+    declared.map((action) => action.id),
+    PAGE_ACTIONS,
+  );
+  // Every button has its handler.
+  for (const action of declared)
     assert.equal(typeof plugin.actions[action.id], "function", action.id);
   assert.deepEqual(
-    WORK_PAGE_ACTIONS.filter((action) => action.admin).map(
-      (action) => action.id,
-    ),
-    ["work-default", "work-undefault"],
+    declared.filter((action) => action.admin).map((action) => action.id),
+    [
+      "work-default",
+      "work-undefault",
+      ...ADMIN_PAGE_ACTIONS.map((action) => action.id),
+    ],
   );
 });
 
@@ -245,10 +254,10 @@ test("a work's page: its pick, a few of your recordings each opening its own pag
     answer.header.trackIds,
     whole.tracks.map((track) => track.id),
   );
-  assert.equal(
-    answer.header.actions,
-    undefined,
-    "no buttons while the manifest declares none",
+  assert.deepEqual(
+    answer.header.actions.map((action) => action.id),
+    ["work-favourite"],
+    "a listener's button: no pick to make from the header",
   );
   assert.equal(sectionOf(answer, "pick"), undefined);
   const rows = sectionOf(answer, "recordings").items;

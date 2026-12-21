@@ -4,10 +4,9 @@
 // (backend/services/plugins/pluginContract.ts): a call has 5 seconds, so it
 // only reads the catalogue, and never creates or upgrades it.
 //
-// Favourites and picks are page actions. Aurral 3.4.x rejects a manifest that
-// declares an action with `target: "page"`, so they show only where the
-// manifest declares them (`PAGE_ACTIONS` in src/page-actions.js) and the host
-// says it has pages and action results.
+// Favourites and picks are page actions, shown where the manifest declares
+// them (`PAGE_ACTIONS` in src/page-actions.js) and the host says it has pages
+// and action results.
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -21,6 +20,7 @@ import {
   workData,
 } from "./presentation.js";
 import { fold } from "../search/normalize.js";
+import { applyAdminMutation } from "./admin-changes.js";
 import {
   aboutPageKey,
   hostHas,
@@ -1014,7 +1014,7 @@ export function pageActions(input, declared) {
     : new Set();
 }
 
-const listener = (user) => ({
+export const listener = (user) => ({
   id: Number.isSafeInteger(user?.id) && user.id > 0 ? user.id : 0,
   role: user?.role === "admin" ? "admin" : "user",
 });
@@ -1067,6 +1067,11 @@ const busy = (error) =>
 const requestsFolder = (dataFolder) =>
   path.join(modelFolder({ dataFolder }), "requests");
 const PREFIX = WORK_CHANGE;
+// A work page's change, or one from the admin page (admin-changes.js).
+const applyChange = (c, change) =>
+  change?.kind === "admin"
+    ? applyAdminMutation(c, change, change.user)
+    : applyWorkMutation(c, change, change.user);
 
 async function pending(dataFolder) {
   const names = await fs.readdir(requestsFolder(dataFolder)).catch(() => []);
@@ -1116,7 +1121,7 @@ export async function writeWorkMutation(
   try {
     for (;;) {
       try {
-        applyWorkMutation(c, change, change.user);
+        applyChange(c, change);
         return "saved";
       } catch (error) {
         if (!busy(error)) throw error;
@@ -1159,7 +1164,7 @@ export async function applyQueuedMutations(ctx, catalogue) {
       continue;
     try {
       const change = JSON.parse(await fs.readFile(claim, "utf8"));
-      applyWorkMutation(catalogue, change, change.user);
+      applyChange(catalogue, change);
       applied++;
     } catch (error) {
       ctx.log?.(`Classical work change skipped: ${error.message}`);

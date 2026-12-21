@@ -17,9 +17,8 @@ import { backupDatabase, transaction } from "./model/database.js";
 import { autoMatchTaggedWorks, mergeDuplicateAutoWorks } from "./model/auto-match.js";
 import { reconcileAlbum, classify } from "./model/reconcile.js";
 import { retireVersion } from "./model/runtime.js";
-import { workPage, workPageKey } from "./model/work-pages.js";
+import { workPageKey } from "./model/work-pages.js";
 import { openForPage } from "./model/album-groups.js";
-import { WORK_PAGE_ACTIONS } from "./page-actions.js";
 
 const samples = (ctx) => path.join(ctx.dataFolder, "samples");
 
@@ -60,10 +59,9 @@ async function devHome(input) {
 
 export default {
   ...plugin,
-  // The dev manifest declares the work pages' buttons (build.mjs --dev), and
-  // a home page listing works, so work pages can be reached before anything
-  // else links to them.
-  page: (input) => (input.page === "home" ? devHome(input) : workPage(input, { declared: WORK_PAGE_ACTIONS.map((action) => action.id) })),
+  // A home page listing works, so work pages can be reached before anything
+  // else links to them; every other page as released.
+  page: (input) => (input.page === "home" ? devHome(input) : plugin.page(input)),
   dev: {
     // Replaces this dev copy's catalogue with a snapshot of the released
     // plugin's (SQLite's online backup; the source is opened read-only), to

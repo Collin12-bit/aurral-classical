@@ -19,7 +19,8 @@ rules a change must keep.
 | `src/slskd.js`, `src/mb.js`, `src/aurral.js` | Clients for slskd, MusicBrainz and Aurral's API |
 | `src/model/album-groups.js` | The **By work** tab: reads the catalogue (never writes it) and answers Aurral's `albumGroups` call |
 | `src/model/work-pages.js`, `src/model/page-keys.js` | Work pages (`page`: a work, all its recordings, one recording, its About), their favourite and pick buttons, and the page keys |
-| `src/page-actions.js` | The work pages' buttons, which the released manifest doesn't declare yet: Aurral 3.4.x rejects page actions |
+| `src/model/admin-page.js`, `src/model/admin-changes.js` | The admin page (`page: "admin"`, admins only) and the changes its buttons make |
+| `src/page-actions.js` | The pages' buttons, as the manifest declares them |
 | `src/model/album-scan.js` | Album scans: an album page's request, reading its files' tags, and reconciling, classifying and matching that one album |
 | `src/model/crawl.js` | The background crawl of Aurral's Library API (never MusicBrainz), queueing scans of albums that changed |
 | `src/model/runtime.js` | The model worker's job loop, MusicBrainz identification and English work names |
@@ -49,7 +50,7 @@ CI runs the tests on Node 22 and 24 and fails if `index.js` doesn't match `src/`
 - **Files are safe.** Write only the tags in `TAG_FIELDS` and the identifying tags on downloads; never re-encode; edit a copy and rename it into place. Never write to read-only folders. Keep each file's original values before the first change, so Remove can restore them.
 - **Respect the services.** musicbrainz.org allows 1 request a second (`src/mb.js` throttles and caches; keep its User-Agent). Keep Soulseek searches few: cache them and cap them per track.
 - **Stay inside Aurral's limits.** A search call has 1 minute, an album groups call and a page 5 seconds, an action 2 (30 in the background), a scheduled run 10, and Aurral stops the plugin's process 5 idle minutes after its last call. `albumGroups` and `page` only read the catalogue and never create or migrate it; scans, the crawl and MusicBrainz lookups run on the model worker thread. A call that runs over gets the whole process stopped, so search, status and discard calls give their MusicBrainz and slskd clients a deadline (`mb.deadline`, `new Slskd(..., { deadline })`) that every request, retry and wait keeps to.
-- **Keep `"api": 1` working on Aurral 3.4.x.** New capabilities go behind `hostFeatures` (an absent list is empty), and the manifest declares nothing 3.4.x rejects, such as an action with `target: "page"`.
+- **Keep `"api": 1`.** The plugin needs the Aurral after 3.4.x (3.4.x rejects the page buttons it declares). Optional capabilities still go behind `hostFeatures` (an absent list is empty), each on its own.
 - **Keep the plugin's own data in its data folder** (`ctx.dataFolder`). Never write to Aurral's database.
 - **Tests come with changes.** Add or update a test for each behavior change; the fakes in `test/helpers.js` stand in for every network call.
 - **Run the corpus checks before committing** a change to matching, grouping, classification or presentation: `npm test`, not `test:quick`. They compare real releases with Apple Music Classical and with non-classical music, and must pass; `test:quick` skips them.

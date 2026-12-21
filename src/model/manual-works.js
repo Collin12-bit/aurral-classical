@@ -63,7 +63,7 @@ function trackComposers(c, tracks) {
   return names;
 }
 
-async function readCatalogue(ctx, read) {
+export async function readCatalogue(ctx, read) {
   const c = await openForPage(modelFolder(ctx));
   if (!c) return null;
   try {
@@ -112,19 +112,20 @@ async function resolveInput(ctx, text) {
 // The albums the tracks are on, each with its listing rebuilt from the
 // catalogue's track records, so it can be scanned again as Aurral lists it.
 const LISTING = ["coreId", "fileId", "path", "readPath", "durationMs", "albumId", "title", "artist", "recordingMbid", "album", "trackNumber", "discNumber"];
+// One album's listing, rebuilt from the catalogue's track records.
+export function albumListing(c, albumId) {
+  return c.db
+    .prepare("SELECT evidence FROM track_link WHERE state!='missing' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?")
+    .all(String(albumId))
+    .map((row) => JSON.parse(row.evidence))
+    .map((evidence) => Object.fromEntries(LISTING.filter((key) => evidence[key] !== undefined).map((key) => [key, evidence[key]])))
+    .sort((a, b) => (a.discNumber || 1) - (b.discNumber || 1) || (a.trackNumber || 0) - (b.trackNumber || 0));
+}
 function albumsOf(c, tracks) {
   const ids = new Set();
   const statement = c.db.prepare("SELECT json_extract(evidence,'$.albumId') AS album FROM track_link WHERE core_id=? AND state!='missing'");
   for (const track of tracks) for (const row of statement.all(String(track.id))) if (row.album != null) ids.add(String(row.album));
-  return [...ids].map((albumId) => ({
-    albumId,
-    files: c.db
-      .prepare("SELECT evidence FROM track_link WHERE state!='missing' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?")
-      .all(albumId)
-      .map((row) => JSON.parse(row.evidence))
-      .map((evidence) => Object.fromEntries(LISTING.filter((key) => evidence[key] !== undefined).map((key) => [key, evidence[key]])))
-      .sort((a, b) => (a.discNumber || 1) - (b.discNumber || 1) || (a.trackNumber || 0) - (b.trackNumber || 0)),
-  }));
+  return [...ids].map((albumId) => ({ albumId, files: albumListing(c, albumId) }));
 }
 
 // The action. Returns the message for Aurral's toast; `scan` runs the scans

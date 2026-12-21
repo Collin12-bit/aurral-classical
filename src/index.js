@@ -12,6 +12,8 @@ import { describeStats, enqueue, libraryIndex, runQueue, runScheduled } from "./
 import { pruneCache } from "./store.js";
 import { albumGroups } from "./model/album-groups.js";
 import { workAction, workPage } from "./model/work-pages.js";
+import { ADMIN_PAGE, adminAction, adminPage } from "./model/admin-page.js";
+import { hostHas } from "./model/page-keys.js";
 import { PAGE_ACTIONS } from "./page-actions.js";
 import { PRIORITY, requestAlbumScan } from "./model/album-scan.js";
 import { canCrawl, requestModelSync } from "./model/crawl.js";
@@ -212,8 +214,8 @@ export default {
   // An album's By work tab, from the classical catalogue.
   albumGroups: (input) => albumGroups(input, { startWorker: () => modelInBackground(makeContext(input)), log }),
 
-  // A work's page (`works/<workId>`), on an Aurral with plugin pages.
-  page: (input) => workPage(input, { declared: PAGE_ACTIONS }),
+  // A work's page (`works/<workId>`), and the admin page (`admin`).
+  page: (input) => (input?.page === ADMIN_PAGE ? adminPage(input, { declared: PAGE_ACTIONS }) : workPage(input, { declared: PAGE_ACTIONS })),
 
   // Works to suggest while Set classical work… is typed in.
   suggest: {
@@ -273,15 +275,27 @@ export default {
     // A dialog of links to the album's release and works on MusicBrainz.
     "classical-work-links": (input) => albumWorkLinks(input),
 
+    // Opens the admin page: what the catalogue holds and what its rules
+    // decided, with the admin's overrides.
+    async "classical-admin"(input) {
+      requireAdmin(input);
+      if (!hostHas(input, "pages")) return { message: "This Aurral has no plugin pages. Update Aurral to see the classical catalogue." };
+      return { destination: { type: "page", page: ADMIN_PAGE } };
+    },
+
     // A work page's buttons: the listener's favourite and recording, and
-    // the admin's default. Shown only once the manifest declares them
-    // (src/page-actions.js).
+    // the admin's default (src/page-actions.js).
     "work-favourite": (input) => workAction(input, "favourite", true, workWriter(input)),
     "work-unfavourite": (input) => workAction(input, "favourite", false, workWriter(input)),
     "work-pick": (input) => workAction(input, "pick", true, workWriter(input)),
     "work-unpick": (input) => workAction(input, "pick", false, workWriter(input)),
     "work-default": (input) => workAction(input, "admin-pick", true, workWriter(input)),
     "work-undefault": (input) => workAction(input, "admin-pick", false, workWriter(input)),
+
+    // The admin page's buttons.
+    "classical-album-state": (input) => adminAction(input, "album-state", workWriter(input)),
+    "classical-album-rescan": (input) => adminAction(input, "album-rescan", workWriter(input)),
+    "classical-conductor-tags": (input) => adminAction(input, "conductor-tags", workWriter(input)),
 
     async "tag-artist"(input) {
       const ctx = makeContext(input);

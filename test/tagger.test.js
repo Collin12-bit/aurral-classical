@@ -784,7 +784,9 @@ test("Tag as classical writes at once and Remove classical tags undoes it", asyn
       { id: 2, path: two, title: "Beethoven: Symphony No. 5 in C minor, Op. 67 - I. Allegro con brio (Live)" },
     ],
   };
-  assert.deepEqual(Object.keys(plugin.actions).sort(), ["classical-rescan", "classical-set-work", "classical-work-links", "tag-album", "tag-artist", "untag-album", "work-default", "work-favourite", "work-pick", "work-undefault", "work-unfavourite", "work-unpick"]);
+  // A handler for each action the manifest declares, and nothing more.
+  const manifest = JSON.parse(await fs.readFile(new URL("../manifest.json", import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(plugin.actions).sort(), manifest.actions.map((action) => action.id).sort());
 
   const tagged = await plugin.actions["tag-album"](input({ user: admin, album }));
   assert.match(tagged.message, /^"Request": 2 tagged/);
