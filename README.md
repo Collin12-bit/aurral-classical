@@ -130,7 +130,9 @@ Once nothing else is waiting, the plugin also gives works it grouped from tags i
 another language their English names on MusicBrainz (Prelude for Präludium), and
 files works under their book (The Well-Tempered Clavier, Book I). Each work is
 looked up once, at one request a second, in the background; works MusicBrainz
-matched get their English names with the album's own lookup.
+matched get their English names with the album's own lookup. A single piece titled
+as its whole set (an alternative version, "Bunte Reihe, S484", whose MusicBrainz entry
+is No. 19bis) takes the piece's own name.
 
 Admins also get **Rescan classical works** in the album menu: it reads the album's files
 again now and looks its unplaced classical tracks up on MusicBrainz.
@@ -182,7 +184,11 @@ comes from the tags at first. Once nothing else waits, the background worker ask
 MusicBrainz once per recording for its conductor, orchestra, soloists and their
 instruments, and keeps the answer: a recording is never asked about again, and one
 whose performers an admin edited keeps the admin's. When MusicBrainz doesn't answer,
-the tags stay and it tries again an hour later. It has the buttons to make
+the tags stay and it tries again an hour later. A file's MusicBrainz artist ID is
+taken for a performer only when the artist tag names one artist: with several, the
+IDs' order needn't match the names' (the plugin's own **Name order** reorders the
+names), so the names are matched by name until MusicBrainz's credits arrive. A name
+two people share, with nothing to tell them apart, is credited to neither. It has the buttons to make
 it your recording or (for admins) the household pick. **Play** at the top of a work plays your recording, else the
 household pick, else the first complete one. A list holds up to 50 recordings and
 1,000 tracks, and says how many it left out.
@@ -219,6 +225,15 @@ Danse des coupes" is "No. 8 Goblet Dance") or the same name before its tempo
 ("Introduction"), else stays in the work on no movement under its own title. A title
 with no number ("Prelude"), a work MusicBrainz tells apart, or one someone edited or
 made by hand stays a work of its own. None of this waits on a question.
+
+The same holds when an album's titles fit two works. Copies of one work under a
+title and the same title with a subtitle in brackets ("Catfish Row" and "Catfish Row
+(Suite from Porgy and Bess)") merge when every movement lines up; brackets naming a
+version, arrangement or year ("Petrushka (1947 version)") name another piece. Else
+the album joins the work titled as it titles it, over one that only lists that title
+as another name ("Après une lecture du Dante, S158c", the early version, over the
+Années book), then the one with its catalogue number, then the one with most
+recordings.
 
 A work numbered in one composer's catalogue is that composer's when the track credits
 them: Liszt's Searle-numbered transcriptions ("Sechs Melodien von Franz Schubert,

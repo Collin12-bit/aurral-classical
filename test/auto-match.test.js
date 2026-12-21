@@ -234,7 +234,7 @@ test("MusicBrainz IDs override an alias and conflicting IDs stay separate", asyn
 
 // Review L12 (#23): once two people share a composer's name, matching makes
 // no third, and asks about it once.
-test("L12: a movement composer whose name two people share is never made again; it is asked about once", async (t) => {
+test("L12: a movement composer whose name two people share is never made again, nor credited, and nothing is asked", async (t) => {
   generation = 0;
   const c = await setup(t);
   const m = new Metadata(c);
@@ -256,15 +256,12 @@ test("L12: a movement composer whose name two people share is never made again; 
     .map((row) => row.id)
     .sort();
   assert.deepEqual(named, [...twins].sort(), "no third Süßmayr");
-  // The work is made, with Mozart; the Lacrimosa's extra composer waits for an admin.
+  // The work is made, with Mozart; the Lacrimosa's extra composer is neither Süßmayr.
   assert.equal(count(c, "work"), 1);
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM credit WHERE role='composer' AND contributor_id IN (?,?)").get(...twins).n, 0);
-  const reviews = c.db.prepare("SELECT target_id,evidence FROM review_item WHERE kind='contributor_identity' AND status='open'").all().map((row) => JSON.parse(row.evidence));
-  assert.ok(reviews.length >= 1 && reviews.every((evidence) => evidence.reason === "ambiguous-name" && evidence.name === "Franz Xaver Süßmayr" && evidence.role === "composer"), JSON.stringify(reviews));
-  // Matching again asks nothing more and makes no one.
-  const open = reviews.length;
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
+  // Matching again makes no one.
   autoMatchTaggedWorks(c, { actor: "test" });
-  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE kind='contributor_identity' AND status='open'").get().n, open);
   assert.equal(count(c, "person"), 3, "Mozart and the two Süßmayrs");
 });
 
@@ -468,4 +465,64 @@ test("a question asked about two works MusicBrainz tells apart is answered: they
   mergeDuplicateAutoWorks(c);
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
   assert.equal(count(c, "work"), 2);
+});
+
+// From the 3.0 catalogue: two Gershwin albums waited on "which Catfish
+// Row?" between "Catfish Row" and "Catfish Row (Suite from Porgy and
+// Bess)", the same suite, and a Liszt track between the early Dante
+// Sonata (S158c) and the Années book that holds the later one.
+test("ambiguous works: copies of one work merge, else the one titled as the album titles it is chosen, and nothing is asked", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  const metadata = new Metadata(c);
+  const titleOf = (id) => c.db.prepare("SELECT a.value FROM metadata_target m JOIN field_resolution f ON f.target_id=m.id AND f.field='title' JOIN assertion a ON a.id=f.assertion_id WHERE m.entity_id=?").get(id)?.value;
+  const suite = ["I. Introduction", "II. Porgy Sings", "III. Fugue", "IV. Hurricane", "V. Good Mornin', Brother"];
+  const scenes = ["I. Introduction - Act 1, Scene 1", "II. Porgy Sings", "III. Fugue", "IV. Hurricane - Act 2, Scene 3", "V. Good Mornin', Brother - Act 3, Scene 3"];
+  scan(c, [
+    ...album("a", 0, "Catfish Row", { titles: suite, composer: "George Gershwin" }),
+    ...album("b", 0, "Catfish Row", { titles: scenes, composer: "George Gershwin" }),
+    ...album("c", 0, "Catfish Row", { titles: suite, composer: "George Gershwin" }),
+  ]);
+  autoMatchTaggedWorks(c, { albumId: "a", actor: "test" });
+  const first = c.db.prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").get().id;
+  // Two copies under one name, as two albums once made them.
+  metadata.derived(first, "title", "Catfish Row (Suite)");
+  autoMatchTaggedWorks(c, { albumId: "b", actor: "test" });
+  metadata.derived(first, "title", "Catfish Row");
+  assert.equal(count(c, "work"), 2);
+  autoMatchTaggedWorks(c, { albumId: "c", actor: "test" });
+  assert.equal(count(c, "work"), 1, "the copies merged");
+  const work = c.db.prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").get().id;
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization WHERE work_id=?").get(work).n, 3);
+
+  // A copy titled with a subtitle in brackets, its movements named with
+  // their scenes, is the same suite; "(1947 version)" names another piece.
+  scan(c, [
+    ...album("g", 0, "Catfish Row (Suite from Porgy and Bess)", { titles: scenes, composer: "George Gershwin" }),
+    ...album("h", 0, "Petrushka (1947 version)", { titles: ["I. The Shrovetide Fair", "II. Petrushka's Room"], composer: "Igor Stravinsky" }),
+    ...album("i", 0, "Petrushka", { titles: ["I. The Shrovetide Fair", "II. Petrushka's Room"], composer: "Igor Stravinsky" }),
+  ]);
+  for (const albumId of ["g", "h", "i"]) autoMatchTaggedWorks(c, { albumId, actor: "test" });
+  const titles = () => c.db.prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").all().map((row) => JSON.parse(titleOf(row.id))).sort();
+  assert.deepEqual(titles(), ["Catfish Row", "Petrushka", "Petrushka (1947 version)"]);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization WHERE work_id=?").get(work).n, 4);
+
+  // A single early version, and the book whose alias names it too.
+  scan(c, [
+    ...album("d", 0, "Années de pèlerinage, deuxième année", { titles: ["I. Sposalizio", "II. Il pensero"], composer: "Franz Liszt" }),
+    ...album("e", 0, "", { titles: ["Après une lecture du Dante, Fantasia quasi Sonata, S158c"], composer: "Franz Liszt" }).map((track) => ({ ...track, hints: { ...track.hints, work: "" } })),
+    ...album("f", 0, "", { titles: ["Après une lecture du Dante, Fantasia quasi Sonata, S158c"], composer: "Franz Liszt" }).map((track) => ({ ...track, hints: { ...track.hints, work: "" } })),
+  ]);
+  for (const albumId of ["d", "e"]) autoMatchTaggedWorks(c, { albumId, actor: "test", allowStructuredTitles: true });
+  const book = c.db.prepare("SELECT e.id FROM entity e WHERE e.kind='work' AND e.deleted_at IS NULL AND e.id IN (SELECT source_id FROM relation WHERE kind='movement')").all().map((row) => row.id).find((id) => JSON.parse(titleOf(id)).startsWith("Années"));
+  const dante = c.db.prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").all().map((row) => row.id).find((id) => JSON.parse(titleOf(id)).startsWith("Après"));
+  assert.ok(book && dante, "both works made");
+  metadata.derived(book, "aliases", ["Après une lecture du Dante, Fantasia quasi Sonata, S158c"]);
+  autoMatchTaggedWorks(c, { albumId: "f", actor: "test", allowStructuredTitles: true });
+  const onto = c.db
+    .prepare("SELECT DISTINCT r.work_id AS work FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE t.core_id='f-0'")
+    .all()
+    .map((row) => row.work);
+  assert.deepEqual(onto, [dante]);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
 });

@@ -218,8 +218,11 @@ test("identity: composer and performer of one name are one person; an artist ID 
     { id: "jw3", artist: "Johnny Williams", titles: fifth, hints: { artistMbids: ["jw-composer"] } },
     // Two names, one ID: whose it is is a guess, so none is used.
     { id: "pair", artist: "Martha Argerich; Nelson Freire", titles: fifth, hints: { artistMbids: ["only-one"] } },
+    // Three names, three IDs, but the plugin's Name order put the names in
+    // another order than the IDs: none is used either.
+    { id: "trio", artist: "Ludwig van Beethoven — Gidon Kremer — Mischa Maisky", titles: fifth, hints: { artistMbids: ["beethoven", "maisky", "kremer"] } },
   ]);
-  for (const album of ["plays", "own", "jw1", "jw2", "jw3", "pair"]) match(c, album);
+  for (const album of ["plays", "own", "jw1", "jw2", "jw3", "pair", "trio"]) match(c, album);
   const people = (name) => contributorIndex(c).person.get(name) || [];
   // One Rachmaninoff, credited as the pianist and as the composer.
   assert.equal(people("sergei rachmaninoff").length, 1);
@@ -227,8 +230,8 @@ test("identity: composer and performer of one name are one person; an artist ID 
     c.db.prepare("SELECT DISTINCT role FROM credit WHERE contributor_id=? AND state='active' ORDER BY role").all(people("sergei rachmaninoff")[0]).map((row) => row.role),
     ["composer", "performer"],
   );
-  // Two John Williamses: the first gained its ID, the second is a new record
-  // an admin is asked about; "Johnny Williams" carries the second's ID.
+  // Two John Williamses: the first gained its ID, the second is a new record,
+  // asked about no more; "Johnny Williams" carries the second's ID.
   const williams = people("john williams");
   assert.equal(williams.length, 2);
   const idOf = (id) => c.db.prepare("SELECT record_id FROM external_identity WHERE entity_id=? AND record_kind='artist'").get(id)?.record_id;
@@ -236,10 +239,46 @@ test("identity: composer and performer of one name are one person; an artist ID 
   assert.equal(credits(c, "jw3")[0].name, "John Williams");
   assert.deepEqual(
     c.db.prepare("SELECT target_id,json_extract(evidence,'$.reason') AS reason FROM review_item WHERE kind='contributor_identity' AND status='open'").all().map((row) => [row.target_id, row.reason]),
-    [[williams[1], "same-name-different-id"]],
+    [],
   );
   assert.deepEqual(people("martha argerich").map(idOf), [undefined]);
   assert.deepEqual(people("nelson freire").map(idOf), [undefined]);
+  assert.deepEqual(people("gidon kremer").map(idOf), [undefined]);
+  assert.deepEqual(people("mischa maisky").map(idOf), [undefined]);
+});
+
+// From the 3.0 catalogue: Martha Argerich was given Renaud Capuçon's ID by
+// position on "Beethoven — Argerich — Capuçon", which made a second Martha
+// Argerich, and 13 of her performances waited on "which one?" uncredited.
+test("identity: an artist ID paired by position is taken back, the record it made joins its namesake, and the questions are answered", async (t) => {
+  const c = await catalogueWith(t, [
+    { id: "solo", artist: "Martha Argerich", titles: fifth, hints: { artistMbids: ["argerich"] } },
+    { id: "duo", artist: "Ludwig van Beethoven — Martha Argerich — Renaud Capuçon", titles: fifth, hints: { artistMbids: ["beethoven", "capucon", "argerich"] } },
+  ]);
+  match(c, "solo");
+  const metadata = new Metadata(c);
+  const real = contributorIndex(c).person.get("martha argerich")[0];
+  // What an earlier version made of "duo": a second Argerich holding Capuçon's ID.
+  const wrong = c.createEntity("person", { unreviewed: true });
+  metadata.derived(wrong, "name", "Martha Argerich");
+  c.externalIdentity(wrong, "musicbrainz", "artist", "capucon", { evidence: { source: "tags" } });
+  match(c, "duo");
+  const performance = c.db.prepare("SELECT target_id FROM credit WHERE contributor_id=? LIMIT 1").get(wrong)?.target_id;
+  const asked = c.db
+    .prepare("SELECT pw.source_id AS performance FROM relation pw JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE t.core_id LIKE 'solo-%' LIMIT 1")
+    .get().performance;
+  c.db.prepare("DELETE FROM credit WHERE target_id=? AND contributor_id=?").run(asked, real);
+  c.review("contributor_identity", asked, { reason: "ambiguous-name", name: "Martha Argerich", kind: "person", role: "performer", instrument: null, candidates: [real, wrong], key: "ambiguous|martha argerich|performer" });
+  // Settled when its own album is matched again.
+  match(c, "duo");
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 1);
+  match(c, "solo");
+  assert.ok(c.db.prepare("SELECT deleted_at FROM entity WHERE id=?").get(wrong).deleted_at, "the second Argerich is gone");
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM external_identity WHERE record_id='capucon' AND state='active'").get().n, 0);
+  assert.deepEqual(contributorIndex(c).person.get("martha argerich"), [real]);
+  assert.ok(c.db.prepare("SELECT 1 FROM credit WHERE target_id=? AND contributor_id=? AND state='active'").get(asked, real), "credited where she was asked about");
+  if (performance) assert.ok(c.db.prepare("SELECT 1 FROM credit WHERE target_id=? AND contributor_id=?").get(performance, real));
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
 });
 
 test("a name mapped to a known contributor: later albums with that spelling land on them", async (t) => {

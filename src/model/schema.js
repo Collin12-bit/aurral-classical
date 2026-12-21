@@ -254,8 +254,10 @@ CREATE TABLE crawl_artist (
     // id, and set aside every file it had read before. Their albums are
     // scanned again at the next crawl, which now knows the files again. So
     // are albums with tracks left unsure, for the rules that now decide
-    // them, and albums whose movements didn't map onto their work's;
-    // questions about those are closed, since no page answers them.
+    // them, albums whose movements didn't map onto their work's, and
+    // albums of performers asked about; questions about those are closed,
+    // since no page answers them. Identified works with no movements have
+    // their English names looked up again, for a piece titled as its set.
     version: 7,
     sql: `
 CREATE TEMP TABLE rescan AS SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album_id
@@ -263,9 +265,17 @@ CREATE TEMP TABLE rescan AS SELECT DISTINCT CAST(json_extract(t.evidence,'$.albu
  WHERE v.status='open' AND (v.kind='track_link' OR (v.kind='classification' AND t.state='active'));
 INSERT INTO rescan SELECT DISTINCT CAST(json_extract(evidence,'$.albumId') AS TEXT) FROM review_item
  WHERE kind='auto_match' AND status='open' AND json_extract(evidence,'$.reason')='movement-mismatch';
+INSERT INTO rescan SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) FROM review_item v
+ JOIN relation pw ON pw.kind='performance_work' AND (pw.source_id=v.target_id OR pw.source_id IN (SELECT target_id FROM credit WHERE contributor_id=v.target_id))
+ JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id
+ JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+ WHERE v.kind='contributor_identity' AND v.status='open';
 UPDATE review_item SET status='resolved' WHERE kind='classification' AND status='open';
 UPDATE review_item SET status='resolved' WHERE kind='auto_match' AND status='open' AND json_extract(evidence,'$.reason')='movement-mismatch';
 UPDATE album_source SET signature=NULL,scanned_at=NULL WHERE album_id IN (SELECT album_id FROM rescan);
+UPDATE entity SET data=json_remove(data,'$.englishChecked') WHERE kind='work' AND deleted_at IS NULL
+ AND EXISTS(SELECT 1 FROM external_identity x WHERE x.entity_id=entity.id AND x.provider='musicbrainz' AND x.record_kind='work' AND x.state='active')
+ AND NOT EXISTS(SELECT 1 FROM relation r WHERE r.kind='movement' AND r.source_id=entity.id);
 UPDATE crawl_artist SET listed_at=0
  WHERE EXISTS(SELECT 1 FROM json_each(crawl_artist.albums) j WHERE j.value IN (SELECT album_id FROM rescan));
 DROP TABLE rescan;

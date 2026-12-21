@@ -202,6 +202,22 @@ async function englishEntryFor(ctx, catalogue, work) {
   }
   return { entry: null, verified: false };
 }
+// A work's MusicBrainz entry that is one piece of a set ("Bunte Reihe, S.
+// 484: No. 19bis. Ungarisch"), while the work is titled as the whole set
+// ("Bunte Reihe, S484"): the piece's own name, in English where MusicBrainz
+// has one. Null when the title already names a piece, or the entry is a
+// set itself.
+export function pieceTitle(entry, title) {
+  if (!entry?.title || /:|\bno\.?\s*\d/i.test(title)) return null;
+  if ((entry.relations || []).some((rel) => rel.type === "parts" && rel.direction === "forward")) return null;
+  const colon = entry.title.indexOf(": ");
+  if (colon < 0) return null;
+  const set = catalogueSubject(entry.title.slice(0, colon));
+  if (!set || set !== catalogueSubject(title)) return null;
+  return ClassicalResolver.bestEnglishAlias(entry.aliases)?.name || entry.title;
+}
+const hasMovements = (catalogue, work) =>
+  Boolean(catalogue.db.prepare("SELECT 1 FROM relation r JOIN entity e ON e.id=r.target_id AND e.deleted_at IS NULL WHERE r.kind='movement' AND r.source_id=?").get(work));
 // A work identified as a translation (`entry`) is the original piece: that
 // identity goes, and the original's comes in its place unless another work
 // already holds it, which this one then joins.
@@ -246,7 +262,11 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
             retireVersion(catalogue, work, entry.id, version.id, version.kind);
             progress.retired = (progress.retired || 0) + 1;
           }
-          const english = !version && ((entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name) || (entry && headingFor(catalogue, work, null, title)));
+          // One piece of a set, titled as the set ("Bunte Reihe, S484" for
+          // its No. 19bis): MusicBrainz's name for the piece.
+          const piece = verified && !version && !hasMovements(catalogue, work) ? pieceTitle(entry, title) : null;
+          const english =
+            piece || (!version && ((entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name) || (entry && headingFor(catalogue, work, null, title))));
           const same = verified || (catalogueSubject(title) && [entry?.title, english].some((name) => catalogueSubject(name || "") === catalogueSubject(title)));
           if (english && same && english !== title) {
             metadata.derived(work, "title", english);

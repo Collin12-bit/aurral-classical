@@ -103,3 +103,20 @@ test("English names wait while the Library is still being read", async (t) => {
   assert.equal(mb.calls.filter((call) => call.includes(PARENT)).length, 0);
   assert.deepEqual(await titles(), [GERMAN]);
 });
+
+// From the Liszt box: an alternative version of one piece of a set, titled
+// as the whole set, showed "Bunte Reihe, S484" twice on Liszt's page.
+test("a work titled as its set, identified as one piece of it, takes the piece's name", async () => {
+  const { pieceTitle } = await import("../src/model/runtime.js");
+  const piece = {
+    title: "Bunte Reihe, S. 484: No. 19bis. Ungarisch (fantasy on the theme of no. 19)",
+    aliases: [],
+    relations: [{ type: "revision of", direction: "backward", work: { title: "Bunte Reihe, S. 484: No. 19. Ungarisch in A major" } }],
+  };
+  assert.equal(pieceTitle(piece, "Bunte Reihe, S484"), piece.title);
+  // A title naming a piece already, a set entry, or another set: unchanged.
+  assert.equal(pieceTitle(piece, "Bunte Reihe, S484: 19bis. Ungarisch"), null);
+  assert.equal(pieceTitle({ title: "Bunte Reihe, S. 484", relations: [{ type: "parts", direction: "forward", work: {} }] }, "Bunte Reihe, S484"), null);
+  assert.equal(pieceTitle(piece, "Tanzmomente von Johann Herbeck, S492"), null);
+  assert.equal(pieceTitle({ title: "Symphony no. 2 in E minor, op. 27", relations: [] }, "Symphony no. 2 in E minor, op. 27"), null);
+});

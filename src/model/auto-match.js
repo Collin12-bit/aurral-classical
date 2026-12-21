@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
 import { Metadata } from "./metadata.js";
-import { raiseReview } from "./contributors.js";
 import { transaction } from "./database.js";
 import { catalogueNumber, catalogueOwner, cataloguePiece, foldedCatalogue } from "../works.js";
 import { artistCredits, composersOf } from "./credits.js";
-import { conductorConflicts, deriveCredits } from "./contributors.js";
+import { artistIds, conductorConflicts, contributorIndex, deriveCredits } from "./contributors.js";
 import { linkReissues } from "./reissues.js";
 import { skeleton } from "../search/normalize.js";
 
@@ -1557,19 +1556,9 @@ function creditMovementComposers(catalogue, metadata, index, recording, track, g
     .filter((name) => !work.has(normalized(name)))
     .forEach((name, i) => {
       const person = composerEntity(catalogue, metadata, index, name, group.composerIds?.[name]);
-      if (!person) {
-        // Several people have this name: an admin says which wrote it, once.
-        raiseReview(catalogue, "contributor_identity", recording, {
-          reason: "ambiguous-name",
-          name,
-          kind: "person",
-          role: "composer",
-          instrument: null,
-          candidates: index.people.get(words(name)) || [],
-          key: `ambiguous|${words(name)}|composer`,
-        });
-        return;
-      }
+      // Several people have this name and nothing tells which wrote it:
+      // no one is credited.
+      if (!person) return;
       if (!catalogue.db.prepare("SELECT 1 FROM credit WHERE target_id=? AND contributor_id=? AND role='composer' AND state='active'").get(recording, person))
         catalogue.credit(recording, person, "composer", { position: i + 1 });
     });
@@ -1834,7 +1823,7 @@ function createGroup(catalogue, group, actor, index) {
           group.work,
           ...(group.providerWorkId ? [group.localTitle, ...(group.providerAliases || [])] : []),
         ].filter(Boolean);
-    const known = providerWork
+    let known = providerWork
       ? [providerWork]
       : [
           ...new Set(
@@ -1853,17 +1842,9 @@ function createGroup(catalogue, group, actor, index) {
                 .prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND provider='musicbrainz' AND record_kind='work' AND state='active' AND record_id!=?")
                 .get(id, group.providerWorkId)),
         );
-    // Several works fit: an admin picks one. Creating another would only add
-    // a third copy for the next album to land on.
-    if (known.length > 1) {
-      catalogue.review("auto_match", ordered[0].id, {
-        reason: "ambiguous-work",
-        candidates: known,
-        albumId: group.albumId,
-        tracks: ordered.map((t) => t.id),
-      });
-      return false;
-    }
+    // Several works fit. Creating another would only add a copy for the
+    // next album to land on: one is chosen.
+    if (known.length > 1) known = [chooseWork(catalogue, known, group, actor, index)];
     let work = known.length === 1 ? known[0] : null;
     let movements = null;
     // An admin took this album out of this work; a rescan must not put it back.
@@ -2866,7 +2847,12 @@ function mergeMapping(catalogue, keep, drop, addMissing, loose = false) {
       keepMovements.find((k) => !used.has(k.id) && k.text && k.text === d.text && (k.index == null || d.index == null || k.index === d.index)) ||
       keepMovements.find((k) => !used.has(k.id) && k.index != null && k.index === d.index && (!k.text || !d.text)) ||
       (numbered.length === 1 ? numbered[0] : null) ||
-      (loose ? namedWithTempo(keepMovements.filter((k) => !used.has(k.id)), d.title) : null);
+      (loose ? namedWithTempo(keepMovements.filter((k) => !used.has(k.id)), d.title) : null) ||
+      // The same number, one name the other with more after it ("I.
+      // Introduction" and "I. Introduction - Act 1, Scene 1").
+      (loose && d.index != null && d.text
+        ? keepMovements.find((k) => !used.has(k.id) && k.index === d.index && k.text && (k.text.startsWith(`${d.text} `) || d.text.startsWith(`${k.text} `)))
+        : null);
     if (!found) return null;
     used.add(found.id);
     return found.id;
@@ -3019,6 +3005,52 @@ function settleDistinctWorkReviews(catalogue, actor) {
   }
 }
 
+// One work under its title and under that title with a subtitle in
+// brackets ("Catfish Row" and "Catfish Row (Suite from "Porgy and Bess")"),
+// two albums' copies: merged when matching made both, nobody edited either,
+// and every movement of the one lines up with the other's. Brackets naming
+// a version, arrangement, edition or year name another piece, and stay.
+const OTHER_PIECE = /\d|version|fassung|rev|arr|transcr|orch|edition|ed\.|for\s|pour\s|f[üu]r\s/i;
+function mergeSubtitledWorks(catalogue, actor) {
+  const db = catalogue.db;
+  const groups = new Map();
+  for (const { id } of db
+    .prepare("SELECT DISTINCT e.id FROM entity e JOIN external_identity x ON x.entity_id=e.id AND x.record_kind='album-work' WHERE e.kind='work' AND e.deleted_at IS NULL")
+    .all()) {
+    const title = resolvedName(catalogue, id, "title");
+    const composers = composerNames(catalogue, id);
+    if (typeof title !== "string" || !composers.length || /\d/.test(title)) continue;
+    const bracket = title.match(/^(.*\S)\s*\(([^()]*)\)\s*$/);
+    if (bracket && OTHER_PIECE.test(bracket[2])) continue;
+    const key = workKey(bracket ? bracket[1] : title, composers);
+    groups.set(key, [...(groups.get(key) || []), { id, subtitled: Boolean(bracket) }]);
+  }
+  const movementCount = (id) => workMovements(catalogue, id).length;
+  const recordings = (id) => db.prepare("SELECT count(*) AS n FROM realization WHERE work_id=?").get(id).n;
+  const auto = (id) => {
+    const ids = [id, ...workMovements(catalogue, id).map((m) => m.id)];
+    return !editedInEditor(catalogue, ids) && !hasManualEdits(catalogue, ids);
+  };
+  let merged = 0;
+  for (const entries of groups.values()) {
+    if (entries.length < 2 || !entries.some((entry) => entry.subtitled) || !entries.some((entry) => !entry.subtitled)) continue;
+    const ids = entries.map((entry) => entry.id).sort((a, b) => movementCount(b) - movementCount(a) || recordings(b) - recordings(a));
+    const keep = ids[0];
+    if (!movementCount(keep) || !auto(keep)) continue;
+    for (const id of ids.slice(1))
+      if (
+        movementCount(id) &&
+        auto(id) &&
+        !keptDistinct(catalogue, keep, id) &&
+        compatibleAutoWorks(catalogue, keep, id) &&
+        mergeMapping(catalogue, keep, id, false, true)?.mapped.every(Boolean) &&
+        mergeWork(catalogue, keep, id, actor, { loose: true })
+      )
+        merged++;
+  }
+  return merged;
+}
+
 // Repairs catalogues built by the per-album grouping rule: same-named composers
 // and same works that were created once per album. Only auto-created entities
 // without manual edits are merged; anything else is kept apart.
@@ -3064,6 +3096,7 @@ export function mergeDuplicateAutoWorks(catalogue, { actor = null } = {}) {
         // of the work on no movement, under their own titles.
         else if (mergeWork(catalogue, keep, id, actor, { loose: true })) works++;
     }
+    works += mergeSubtitledWorks(catalogue, actor);
     return { people, works };
   });
 }
@@ -3947,6 +3980,134 @@ export function repairDuplicateRealizations(catalogue, { actor = null } = {}) {
   });
 }
 
+// MusicBrainz artist IDs earlier versions paired with names by position on
+// tracks naming several artists ("Beethoven — Argerich — Capuçon", the IDs
+// in another order). An ID no track supports alone is taken off the record
+// that holds it; a record that held only that, beside another of the same
+// name, was made for the ID and joins it, unless someone edited it.
+function repairTagArtistIds(catalogue, { albumId = null, actor = null } = {}) {
+  const db = catalogue.db;
+  const ids = new Set();
+  for (const { evidence } of db
+    .prepare(
+      `SELECT evidence FROM track_link WHERE state='active' AND json_array_length(coalesce(json_extract(evidence,'$.hints.artistMbids'),'[]'))>1
+       ${albumId == null ? "" : "AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?"}`,
+    )
+    .all(...(albumId == null ? [] : [String(albumId)])))
+    for (const id of JSON.parse(evidence).hints?.artistMbids || []) ids.add(id);
+  let index = null;
+  for (const mbid of ids) {
+    const holder = db
+      .prepare(
+        `SELECT x.entity_id AS id,x.evidence,e.kind FROM external_identity x JOIN entity e ON e.id=x.entity_id
+         WHERE x.provider='musicbrainz' AND x.record_kind='artist' AND x.record_id=? AND x.state='active' AND e.deleted_at IS NULL AND e.kind IN ('person','ensemble')`,
+      )
+      .get(mbid);
+    if (!holder || JSON.parse(holder.evidence).source !== "tags") continue;
+    const names = new Set(
+      [resolvedName(catalogue, holder.id, "name"), ...db.prepare("SELECT text FROM alias WHERE entity_id=?").all(holder.id).map((row) => row.text)]
+        .filter((name) => typeof name === "string")
+        .map(words),
+    );
+    const supported = db
+      .prepare("SELECT evidence FROM track_link WHERE state='active' AND instr(evidence,?)>0")
+      .all(mbid)
+      .some(({ evidence }) => [...artistIds(JSON.parse(evidence).hints || {})].some(([name, id]) => id === mbid && names.has(name)));
+    if (supported) continue;
+    db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='musicbrainz' AND record_kind='artist' AND record_id=?").run(holder.id, mbid);
+    catalogue.audit("person.artist_id_unpaired", holder.id, { mbid }, actor);
+    index ??= contributorIndex(catalogue);
+    const name = words(resolvedName(catalogue, holder.id, "name") || "");
+    const twins = (index[holder.kind].get(name) || []).filter((id) => id !== holder.id && db.prepare("SELECT 1 FROM entity WHERE id=? AND deleted_at IS NULL").get(id));
+    const identified = db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND state='active'").get(holder.id);
+    if (twins.length !== 1 || identified) continue;
+    // The record credited most keeps the name: the one the tags made first,
+    // not the copy the misplaced ID made.
+    const credits = (id) => db.prepare("SELECT count(*) AS n FROM credit WHERE contributor_id=? AND state='active'").get(id).n;
+    const [keep, drop] = credits(twins[0]) >= credits(holder.id) ? [twins[0], holder.id] : [holder.id, twins[0]];
+    const dropIdentified = db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND state='active'").get(drop);
+    if (dropIdentified || hasManualEdits(catalogue, [drop])) continue;
+    mergeContributor(catalogue, keep, drop, actor);
+    index = null;
+  }
+}
+
+// The work an album lands on when several fit its titles. Copies of one
+// work two albums made under different titles ("Catfish Row" and "Catfish
+// Row (Suite from Porgy and Bess)", the same five movements) merge first,
+// when matching made both, nobody edited either and every movement lines
+// up, by name or by number and the start of its name. Of what is left:
+// the one titled as the album titles it, over one found by an alias ("Après une lecture du Dante, S158c", the early version,
+// over the Années book that holds the later one); then the one with the
+// album's catalogue number; then the one with most recordings.
+function chooseWork(catalogue, known, group, actor, index) {
+  const db = catalogue.db;
+  const movementCount = (id) => workMovements(catalogue, id).length;
+  const recordings = (id) => db.prepare("SELECT count(*) AS n FROM realization WHERE work_id=?").get(id).n;
+  const auto = (id) =>
+    Boolean(db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(id)) &&
+    !editedInEditor(catalogue, [id, ...workMovements(catalogue, id).map((m) => m.id)]) &&
+    !hasManualEdits(catalogue, [id, ...workMovements(catalogue, id).map((m) => m.id)]);
+  let left = [...known].sort((a, b) => movementCount(b) - movementCount(a) || recordings(b) - recordings(a));
+  const keep = left[0];
+  for (const other of left.slice(1))
+    if (
+      movementCount(other) &&
+      auto(keep) &&
+      auto(other) &&
+      !keptDistinct(catalogue, keep, other) &&
+      compatibleAutoWorks(catalogue, keep, other) &&
+      mergeMapping(catalogue, keep, other, false, true)?.mapped.every(Boolean) &&
+      mergeWork(catalogue, keep, other, actor, { loose: true })
+    ) {
+      left = left.filter((id) => id !== other);
+      for (const [key, ids] of index.works) if (ids.includes(other)) index.works.set(key, ids.filter((id) => id !== other));
+    }
+  if (left.length === 1) return left[0];
+  const titled = new Set(index.works.get(workKey(group.work || group.localTitle || "", group.composers)) || []);
+  const subject = group.ownSubject || catalogueSubject(group.work || group.localTitle || "");
+  const numbered = (id) => Boolean(subject) && catalogueSubject(String(resolvedName(catalogue, id, "title") || "")) === subject;
+  const rank = (id) => [titled.has(id) ? 1 : 0, numbered(id) ? 1 : 0, recordings(id)];
+  return left
+    .map((id, order) => ({ id, order, rank: rank(id) }))
+    .sort((a, b) => b.rank[0] - a.rank[0] || b.rank[1] - a.rank[1] || b.rank[2] - a.rank[2] || a.order - b.order)[0].id;
+}
+
+// Questions earlier versions asked about who a name is: no page answers
+// them. Each is settled when its album is matched, after the repair above:
+// a name that now fits one record is credited where it was asked about;
+// the rest wait on MusicBrainz's credits for the recording.
+const REVIEW_ALBUMS = `SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album FROM relation pw
+  JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id
+  JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+  WHERE pw.kind='performance_work' AND (pw.source_id=? OR pw.source_id IN (SELECT target_id FROM credit WHERE contributor_id=?)
+   OR r.id IN (SELECT realization_id FROM realization_item i2 JOIN segment s2 ON s2.id=i2.segment_id JOIN segment_content sc ON sc.segment_id=s2.id
+   JOIN recording_content rc ON rc.id=sc.content_id WHERE rc.recording_id=?))`;
+function settleContributorReviews(catalogue, albumId, actor) {
+  const db = catalogue.db;
+  const reviews = db.prepare("SELECT id,target_id,evidence FROM review_item WHERE kind='contributor_identity' AND status='open'").all();
+  if (!reviews.length) return;
+  const index = contributorIndex(catalogue);
+  for (const review of reviews) {
+    const evidence = JSON.parse(review.evidence);
+    const live = db.prepare("SELECT kind FROM entity WHERE id=? AND deleted_at IS NULL").get(review.target_id);
+    const albums = live ? db.prepare(REVIEW_ALBUMS).all(review.target_id, review.target_id, review.target_id).map((row) => row.album) : [];
+    if (albumId != null && albums.length && !albums.includes(String(albumId))) continue;
+    const named = evidence.reason === "ambiguous-name" && live ? index[evidence.kind || "person"]?.get(words(evidence.name || "")) || [] : [];
+    if (named.length === 1) {
+      const role = evidence.role || "performer";
+      const instrument = evidence.instrument ?? null;
+      const credited = db.prepare("SELECT 1 FROM credit WHERE target_id=? AND contributor_id=? AND role=? AND instrument IS ?").get(review.target_id, named[0], role, instrument);
+      if (!credited) {
+        const position = db.prepare("SELECT coalesce(max(position),0)+1 AS n FROM credit WHERE target_id=?").get(review.target_id).n;
+        catalogue.credit(review.target_id, named[0], role, { instrument, position, source: "derived" });
+      }
+    }
+    db.prepare("UPDATE review_item SET status='resolved' WHERE id=?").run(review.id);
+    catalogue.audit("review.auto_resolve", review.target_id, { review: review.id, reason: "decided-by-rule" }, actor);
+  }
+}
+
 export function autoMatchTaggedWorks(
   catalogue,
   {
@@ -4012,7 +4173,9 @@ export function autoMatchTaggedWorks(
   keyMovementTitles(catalogue, { albumId });
   // Who plays each newly matched performance, from its tags; and where the
   // tags now disagree with a conductor an admin set.
+  repairTagArtistIds(catalogue, { albumId, actor });
   deriveCredits(catalogue, { albumId });
+  settleContributorReviews(catalogue, albumId, actor);
   conductorConflicts(catalogue, { albumId });
   // One performance on several releases, stored once its performers are known.
   linkReissues(catalogue, { albumId });

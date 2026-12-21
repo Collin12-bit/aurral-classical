@@ -48,13 +48,16 @@ function ensembleRole(name) {
   return "ensemble";
 }
 
-// MusicBrainz artist IDs belong to names only when the artist tag lists as
-// many names as there are IDs, in the same order (as MusicBrainz taggers
-// write them). Otherwise which ID is whose is a guess, and none is used.
-function artistIds(hints) {
+// A MusicBrainz artist ID belongs to a name only when the artist tag names
+// one artist and the file holds one ID. With several, which ID is whose is
+// a guess: this plugin's Name order rewrites the artist tag ("Beethoven —
+// Argerich — Capuçon") and leaves the IDs in MusicBrainz's order, which
+// once gave Martha Argerich Renaud Capuçon's ID. MusicBrainz's own credits,
+// looked up per recording, name the others.
+export function artistIds(hints) {
   const ids = list(hints.artistMbids);
   const names = creditParts(text(hints.artist) || text(hints.albumArtist), GENERIC_PARTS).flatMap(splitList);
-  return ids.length && ids.length === names.length ? new Map(names.map((name, i) => [words(name), ids[i]])) : new Map();
+  return ids.length === 1 && names.length === 1 ? new Map([[words(names[0]), ids[0]]]) : new Map();
 }
 
 // The credits one track's tags name: { name, kind, role, instrument, mbid }.
@@ -114,7 +117,7 @@ const artistIdOf = (c, id) =>
 //   - the holder of the MusicBrainz artist ID, whatever its name;
 //   - with an ID, the one same-named record holding no ID gains it; a
 //     same-named record holding another ID is someone else, so a new record
-//     is made and a contributor_identity review asks an admin;
+//     is made;
 //   - without an ID, the one record of that kind with this name or alias;
 //   - a name two records share, with nothing to tell them apart, is
 //     ambiguous: null, so nothing is credited to either;
@@ -141,8 +144,6 @@ export function contributorFor(c, index, name, { mbid = null, kind = "person", m
   const id = c.createEntity(kind, { unreviewed: true });
   metadata.derived(id, "name", name);
   if (mbid) c.externalIdentity(id, "musicbrainz", "artist", mbid, { evidence: { source: "tags" } });
-  if (existing.length)
-    raiseReview(c, "contributor_identity", id, { reason: "same-name-different-id", name, mbid, others: existing, key: `${words(name)}|${mbid}` });
   index[kind].set(key, [...existing, id]);
   return id;
 }
@@ -191,21 +192,9 @@ export function deriveCredits(c, { albumId = null } = {}) {
     let position = c.db.prepare("SELECT coalesce(max(position),0) AS n FROM credit WHERE target_id=?").get(performance).n;
     for (const credit of shared) {
       const contributor = contributorFor(c, index, credit.name, { kind: credit.kind, mbid: credit.mbid, metadata });
-      if (!contributor) {
-        // The name fits two records: an admin says which one plays.
-        const candidates = index[credit.kind].get(words(credit.name)) || [];
-        if (candidates.length > 1)
-          raiseReview(c, "contributor_identity", performance, {
-            reason: "ambiguous-name",
-            name: credit.name,
-            kind: credit.kind,
-            role: credit.role,
-            instrument: credit.instrument,
-            candidates,
-            key: `ambiguous|${words(credit.name)}|${credit.role}`,
-          });
-        continue;
-      }
+      // The name fits two records and nothing tells which plays: neither is
+      // credited, and MusicBrainz's credits for the recording decide later.
+      if (!contributor) continue;
       c.credit(performance, contributor, credit.role, { instrument: credit.instrument, position: ++position, source: "derived" });
       added++;
     }
