@@ -331,6 +331,11 @@ function candidates(
         row.evidence.albumId != null &&
         (albumId == null || String(row.evidence.albumId) === String(albumId)),
     );
+  // A WORK tag its title and both neighbours contradict gives way to theirs.
+  const strays = new Map();
+  for (const album of Map.groupBy(rows, (row) => String(row.evidence.albumId)).values())
+    for (const [id, stray] of strayWorkTags(album)) strays.set(id, stray);
+  for (const row of rows) if (strays.has(row.id)) row.evidence = { ...row.evidence, hints: strays.get(row.id).hints };
   const groups = new Map();
   const composerIndex = { people: composerPeople(catalogue) };
   // Composers the library already credits corroborate a name read from an
@@ -371,7 +376,10 @@ function candidates(
     // MusicBrainz naming a work whose number is provably another piece than
     // the one the track's own title names (an old merge's identity, or a
     // recording linked to a sibling version) is not taken.
-    const offered = providerMatches.get(row.id);
+    // A stray's own match is as wrong as its tag: its neighbour's work, less
+    // the movement.
+    const beside = strays.has(row.id) && providerMatches.get(strays.get(row.id).like);
+    const offered = strays.has(row.id) ? beside && { ...beside, movement: null, leafWorkId: null } : providerMatches.get(row.id);
     const own = offered ? trackSubject(tagged) : "";
     // Nor a collection of works ("The Well-Tempered Clavier, BWV 846–893")
     // for a track whose own heading names one of them ("…, BWV 855: I.
@@ -1517,6 +1525,45 @@ function mapEach(rawMovements, rawTracks, setSubject) {
   return mapBySections(rawMovements, rawTracks);
 }
 
+// A variation set whose titles don't all map ("Variation 20" of a work whose
+// list leaves it out): each variation on the movement of its number, the
+// theme on the theme, and only the rest on no movement (null). A numeral
+// that steps back ("XII." after "XXI.") is a typo for the next one. Null
+// when most tracks aren't variations the work has.
+function mapVariations(movements, tracks) {
+  if (movements.length < 6 || movements.some(combined)) return null;
+  const nameOf = (title) => movementParts(title).text.split(" ")[0];
+  const free = new Map(),
+    named = new Map();
+  let last = 0;
+  for (const m of movements) {
+    const { title, number } = asVariation(m.title || "");
+    let n = number || movementParts(title).index;
+    if (!n) {
+      if (!named.has(nameOf(title))) named.set(nameOf(title), m.id);
+      continue;
+    }
+    if (n <= last) n = last + 1;
+    last = n;
+    free.set(n, m.id);
+  }
+  let placed = 0,
+    variations = 0;
+  const mapped = tracks.map((track) => {
+    const parts = sectionTitles(track.movementTitle || "").map(asVariation);
+    if (parts.some((part) => part.variation)) variations++;
+    const ids = parts.flatMap((part) => {
+      const [from, key] = part.variation ? [free, part.number] : [named, nameOf(part.title)];
+      const id = from.get(key);
+      from.delete(key);
+      return id ? [id] : [];
+    });
+    if (ids.length) placed++;
+    return ids.length > 1 ? ids : (ids[0] ?? null);
+  });
+  return variations >= 3 && variations * 2 >= tracks.length && placed * 3 >= tracks.length * 2 ? mapped : null;
+}
+
 // As many tracks as movements lines them up in order only when no track says
 // otherwise: its number is not its movement's, or its name is another
 // movement's. Excerpts on two albums (Prélude, Sarabande, Gigue and then
@@ -1594,8 +1641,12 @@ function extendRealization(catalogue, group, actor, people) {
     if (!pending.length) return false;
     const eligible = new Set(pending.map((track) => track.id));
     const existingMovement = (section, used) => {
+      const { variation, number } = asVariation(section);
       const parts = movementParts(section);
-      const sameName = workMovements(catalogue, realization.work_id).filter((m) => !used.has(m.id) && parts.text && m.text === parts.text);
+      const free = workMovements(catalogue, realization.work_id).filter((m) => !used.has(m.id));
+      // A variation is its number, whatever tempo follows.
+      if (variation) return free.find((m) => (asVariation(m.title || "").number ?? m.index) === number);
+      const sameName = free.filter((m) => parts.text && m.text === parts.text);
       return sameName.length === 1 ? sameName[0] : sameName.find((m) => parts.index && (m.index ?? m.position) === parts.index);
     };
     const workIds = [realization.work_id, ...workMovements(catalogue, realization.work_id).map((m) => m.id)];
@@ -1893,7 +1944,7 @@ function createGroup(catalogue, group, actor, index) {
         movements =
           existing.length === ordered.length && ordered.every((track, i) => sharesWord(track.movementTitle || track.parsedTitle, existing[i].title))
             ? existing.map((movement) => movement.id)
-            : ordered.map(() => null);
+            : mapVariations(existing, ordered) || ordered.map(() => null);
       }
       ordered.forEach((track, i) => typeof movements?.[i] === "string" && recordLeaf(catalogue, movements[i], track.providerLeaf));
       // Record the identity on the work the tags made, so tag and MusicBrainz
@@ -2187,10 +2238,10 @@ function recordLeaf(catalogue, movement, leaf, source = "recording") {
 // recordings matched later find that movement. Only a track on one movement,
 // a tag that isn't the work's own MusicBrainz work, and an ID no other
 // movement holds; a movement keeps the first it gets. No lookups.
-export function recordTaggedLeaves(catalogue, { albumId = null } = {}) {
+export function recordTaggedLeaves(catalogue, { albumId = null, strays = new Map() } = {}) {
   const rows = catalogue.db
     .prepare(
-      `SELECT i.movement_id AS movement,r.work_id AS work,json_extract(t.evidence,'$.hints.workId') AS leaf
+      `SELECT i.movement_id AS movement,r.work_id AS work,t.id AS track,json_extract(t.evidence,'$.hints.workId') AS leaf
        FROM realization_item i JOIN realization r ON r.id=i.realization_id JOIN segment s ON s.id=i.segment_id
        JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
        WHERE i.movement_id IS NOT NULL AND coalesce(json_extract(t.evidence,'$.hints.workId'),'')!=''
@@ -2201,7 +2252,7 @@ export function recordTaggedLeaves(catalogue, { albumId = null } = {}) {
     )
     .all(...(albumId == null ? [] : [String(albumId)]));
   let recorded = 0;
-  for (const { movement, leaf } of rows) if (recordLeaf(catalogue, movement, String(leaf), "work-id-tag")) recorded++;
+  for (const { movement, leaf, track } of rows) if (!strays.has(track) && recordLeaf(catalogue, movement, String(leaf), "work-id-tag")) recorded++;
   return recorded;
 }
 
@@ -3105,6 +3156,130 @@ export function provablyDifferent(a, b) {
   return x.every((p) => y.every((q) => differ(p, q)));
 }
 
+// Tracks whose WORK tag names another piece than their title does: a file
+// MusicBrainz links to the wrong recording, "Variations on a Theme of Chopin,
+// 22: Variation 3" tagged as the Paganini Rhapsody's. The tracks on both
+// sides, titled with the same work, share a WORK tag that agrees with that
+// title: it is this track's too. Track id -> { hints, like }, `like` being the
+// track before it.
+function strayWorkTags(rows) {
+  const headOf = (value) => clean(String(value || "").split(/\s*:\s*/, 1)[0]);
+  const nameOf = (head) => words(head.split(",")[0]);
+  const tracks = rows
+    .map(({ id, evidence }) => {
+      const hints = evidence.hints || {};
+      return { id, hints, discNumber: Number(hints.discNumber) || 1, trackNumber: Number(hints.trackNumber), title: splitTitle(withoutComposer(hints.title, hints.composer)), work: headOf(hints.work) };
+    })
+    .filter((track) => Number.isSafeInteger(track.trackNumber))
+    .sort(albumOrder);
+  const strays = new Map();
+  for (let i = 1; i < tracks.length - 1; i++) {
+    const [before, track, after] = tracks.slice(i - 1, i + 2);
+    const { head, tail } = track.title;
+    if (
+      head && track.work && before.work &&
+      followsOn(before, track) && followsOn(track, after) &&
+      words(before.work) === words(after.work) &&
+      [before, after].every((other) => words(other.title.head) === words(head)) &&
+      nameOf(before.work) === nameOf(head) && nameOf(track.work) !== nameOf(head) &&
+      provablyDifferent(catalogueSubject(track.work), catalogueSubject(before.work))
+    )
+      strays.set(track.id, { hints: { ...track.hints, work: `${before.work}: ${tail}`, workId: "" }, like: before.id });
+  }
+  return strays;
+}
+const albumTracks = (catalogue, albumId) =>
+  catalogue.db
+    .prepare("SELECT id,evidence FROM track_link WHERE state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?")
+    .all(String(albumId))
+    .map((row) => ({ ...row, evidence: JSON.parse(row.evidence) }));
+
+// A stray (above) matched by its WORK tag before titles were weighed against
+// it: taken out of that work, and put between its neighbours where they are
+// one recording on no movement yet, for placeVariations to place. Otherwise
+// this match adds it to their work.
+function repairStrayTracks(catalogue, albumId, actor, strays) {
+  const db = catalogue.db;
+  const itemsOf = db.prepare(
+    `SELECT i.id,i.movement_id,i.sequence,i.realization_id AS realization,r.work_id AS work,r.performance_work_id AS pw FROM realization_item i
+     JOIN segment s ON s.id=i.segment_id JOIN realization r ON r.id=i.realization_id WHERE s.track_link_id=? ORDER BY i.sequence`,
+  );
+  const placed = db.prepare("SELECT 1 FROM realization_item WHERE realization_id=? AND movement_id IS NOT NULL LIMIT 1");
+  for (const [track, { hints, like }] of strays) {
+    const items = itemsOf.all(track);
+    const beside = itemsOf.all(like).at(-1);
+    if (!items.length || !beside || items.some((item) => item.work === beside.work)) continue;
+    const works = [...new Set([beside.work, ...items.map((item) => item.work)])];
+    const ids = works.flatMap((work) => [work, ...workMovements(catalogue, work).map((m) => m.id)]);
+    if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    transaction(db, () => {
+      for (const item of items) catalogue.detachItem(item.id, { dropRecording: true });
+      if (!placed.get(beside.realization)) {
+        const { evidence } = db.prepare("SELECT evidence FROM track_link WHERE id=?").get(track);
+        const recording = catalogue.createEntity("recording", { durationMs: JSON.parse(evidence).durationMs });
+        new Metadata(catalogue).derived(recording, "title", clean(hints.title));
+        catalogue.relate("recording_performance", recording, db.prepare("SELECT source_id FROM relation WHERE id=?").get(beside.pw).source_id);
+        placeTrack(catalogue, beside.realization, beside.pw, recording, catalogue.segment(track, { kind: "whole" }), null);
+        // Added last: back between its neighbours.
+        const [own] = itemsOf.all(track);
+        shiftUp(catalogue, "realization_item", "sequence", "realization_id=?", [beside.realization], beside.sequence + 1);
+        db.prepare("UPDATE realization_item SET sequence=? WHERE id=?").run(beside.sequence + 1, own.id);
+      }
+      catalogue.audit("work.repair_stray_tag", beside.work, { albumId, track, from: items[0].work }, actor);
+    });
+  }
+}
+
+// Recordings of a variation set an earlier version filed on no movement,
+// all or nothing: their variations take the movements the work has.
+function placeVariations(catalogue, albumId, actor, strays) {
+  const db = catalogue.db;
+  const recordings = db
+    .prepare(
+      `SELECT r.id,r.work_id AS work,r.performance_work_id AS pw FROM realization r WHERE r.id IN (
+         SELECT i.realization_id FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+         WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?)
+       AND NOT EXISTS(SELECT 1 FROM realization_item i WHERE i.realization_id=r.id AND i.movement_id IS NOT NULL)
+       AND (SELECT count(*) FROM realization_item i WHERE i.realization_id=r.id)>2`,
+    )
+    .all(String(albumId));
+  for (const { id, work, pw } of recordings) {
+    const movements = workMovements(catalogue, work);
+    const ids = [work, ...movements.map((m) => m.id)];
+    if (!movements.length || editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    const title = String(resolvedName(catalogue, work, "title") || "");
+    const items = db
+      .prepare(
+        `SELECT i.id,i.segment_id AS segment,t.id AS track,t.evidence FROM realization_item i JOIN segment s ON s.id=i.segment_id
+         JOIN track_link t ON t.id=s.track_link_id WHERE i.realization_id=? ORDER BY i.sequence`,
+      )
+      .all(id)
+      .map((item) => {
+        const hints = strays.get(item.track)?.hints || JSON.parse(item.evidence).hints || {};
+        return { ...item, movementTitle: movementTitle({ ...hints, title: withoutComposer(hints.title, hints.composer) }, title) };
+      });
+    const part = mapVariations(movements, items);
+    if (!part) continue;
+    const mapped = mapToMovements(movements, items, { setSubject: catalogueSubject(title), sections: true }) || part;
+    transaction(db, () => {
+      const content = db.prepare("SELECT c.id,c.recording_id AS recording FROM segment_content s JOIN recording_content c ON c.id=s.content_id WHERE s.segment_id=?");
+      // Each track again, on its movements, in the same order.
+      db.prepare("UPDATE realization_item SET sequence=sequence+1000000 WHERE realization_id=?").run(id);
+      const recorded = items.map((item) => content.all(item.segment)[0]?.recording);
+      items.forEach((item, i) => {
+        const contents = content.all(item.segment);
+        db.prepare("DELETE FROM realization_item WHERE id=?").run(item.id);
+        db.prepare("DELETE FROM segment_content WHERE segment_id=?").run(item.segment);
+        for (const { id: old } of contents) db.prepare("DELETE FROM recording_content WHERE id=?").run(old);
+        placeTrack(catalogue, id, pw, recorded[i], item.segment, mapped[i]);
+      });
+      db.prepare("UPDATE realization_item SET sequence=sequence-(SELECT min(sequence) FROM realization_item WHERE realization_id=?)+1+2000000 WHERE realization_id=?").run(id, id);
+      db.prepare("UPDATE realization_item SET sequence=sequence-2000000 WHERE realization_id=?").run(id);
+      catalogue.audit("work.place_variations", work, { albumId, tracks: items.length, placed: mapped.filter(Boolean).length }, actor);
+    });
+  }
+}
+
 // The catalogue identity a track's own tags give: the work its tags or title
 // propose, or, for a title that is a whole piece with nothing before it
 // ("Tyrolean Melody from the opera … by Auber, S385a", which the excerpt
@@ -3145,13 +3320,14 @@ function repairSiblingJoins(catalogue, albumId, actor) {
     if (hasManualEdits(catalogue, ids) || editedInEditor(catalogue, ids)) continue;
     const items = db
       .prepare(
-        `SELECT i.id,i.movement_id,t.evidence FROM realization_item i JOIN realization r ON r.id=i.realization_id
+        `SELECT i.id,i.movement_id,t.id AS track,t.evidence FROM realization_item i JOIN realization r ON r.id=i.realization_id
          JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=?`,
       )
       .all(work)
       .map((item) => ({ ...item, evidence: JSON.parse(item.evidence) }))
       .map((item) => ({ ...item, own: trackSubject(item.evidence.hints || {}) }))
       .filter((item) => item.own && provablyDifferent(item.own, subject))
+      .filter((item) => !strayWorkTags(albumTracks(catalogue, item.evidence.albumId)).has(item.track))
       .filter(
         (item) =>
           !db
@@ -4097,6 +4273,8 @@ export function autoMatchTaggedWorks(
   repairCompletionSplits(catalogue, albumId, actor);
   // Only a pass that reads structured titles can make the run again.
   if (allowStructuredTitles) repairUntitledRuns(catalogue, albumId, actor);
+  const strays = albumId == null ? new Map() : strayWorkTags(albumTracks(catalogue, albumId));
+  repairStrayTracks(catalogue, albumId, actor, strays);
   repairSiblingJoins(catalogue, albumId, actor);
   joinSplitRecordings(catalogue, albumId, actor);
   joinSiblingRuns(catalogue, albumId, actor);
@@ -4137,7 +4315,8 @@ export function autoMatchTaggedWorks(
       .all())
       deriveWorkFields(catalogue, id, metadata);
   }
-  recordTaggedLeaves(catalogue, { albumId });
+  if (albumId != null) placeVariations(catalogue, albumId, actor, strays);
+  recordTaggedLeaves(catalogue, { albumId, strays });
   const index = catalogueIndex(catalogue);
   let created = 0;
   for (const group of groups)

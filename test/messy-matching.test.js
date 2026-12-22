@@ -1305,6 +1305,70 @@ function combineMovements(c, work, items, titleOf) {
   }
 }
 
+test("matching: a variation set with numbers the work lacks keeps the rest on their movements, and a stray WORK tag gives way", async (t) => {
+  const PAGANINI = "Rhapsody on a Theme of Paganini, op. 43";
+  const CHOPIN = "Variations on a Theme of Chopin, op. 22";
+  const rach = (title, work = "") => ({ title, work, composer: ["Sergei Rachmaninoff"], genres: ["Classical"] });
+  const roman = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
+  const paganini = ["Introduction", ...roman.map((n) => `Variation ${n}`)];
+  // The edition the work is made from lacks VI, and numbers VIII "III".
+  const edition = ["Theme: Largo", "I. Moderato", "II. L'istesso tempo", "III. L'istesso tempo", "IV. Largo", "V. Meno mosso", "VII. Presto", "III. Maestoso"];
+  const played = ["Tema. Largo", "Variation 1. Moderato", "Variation 2. Allegro", "Variation 3. L'istesso tempo", "Variation 4. Largo / Variation 5. Meno mosso", "Variation 6. Lento", "Variation 8. Maestoso", "Tema"];
+  const trifonov = [
+    ...paganini.map((m, i) => rach(`${PAGANINI}: ${i ? `Variation ${i}. Vivo` : m}`, `${PAGANINI}: ${m}`)),
+    ...played.map((m) => rach(`Variations on a Theme of Chopin, 22: ${m}`, m.startsWith("Variation 3") ? `${PAGANINI}: Variation III` : `${CHOPIN}: ${m}`)),
+  ];
+  const c = await catalogueWith(t, [
+    { id: "rhapsody", album: "Rhapsody", albumArtist: "Pianist", artist: "Pianist", titles: paganini.map((m) => rach(`${PAGANINI}: ${m}`)) },
+    { id: "edition", album: "Variations", albumArtist: "Pianist", artist: "Pianist", titles: edition.map((m) => rach(`${CHOPIN}: ${m}`)) },
+    { id: "trifonov", album: "Variations", albumArtist: "Trifonov", artist: "Trifonov", titles: trifonov },
+  ]);
+  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const placed = () => {
+    const order = new Map();
+    for (const { workId } of renderAlbumPresentation(c, "trifonov").groups) workMovementTitles(c, workId, true).forEach((id, i) => order.set(id, i + 1));
+    const rows = c.db
+      .prepare(
+        `SELECT t.core_id AS track,r.id,i.movement_id FROM realization_item i JOIN realization r ON r.id=i.realization_id JOIN segment s ON s.id=i.segment_id
+         JOIN track_link t ON t.id=s.track_link_id WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)='trifonov' ORDER BY i.sequence`,
+      )
+      .all();
+    return [...Map.groupBy(rows, (row) => row.id).values()]
+      .map((items) => items.map((item) => [Number(item.track.split("-")[1]), order.get(item.movement_id) ?? null]))
+      .sort((a, b) => a[0][0] - b[0][0]);
+  };
+  const expected = [
+    paganini.map((_, i) => [i, i + 1]),
+    [[9, 1], [10, 2], [11, 3], [12, 4], [13, 5], [13, 6], [14, null], [15, 8], [16, null]],
+  ];
+  ["rhapsody", "edition", "trifonov"].forEach(match);
+  assert.deepEqual(placed(), expected);
+
+  // As earlier versions left it: the stray in the Rhapsody, nothing placed.
+  const items = c.db
+    .prepare(
+      `SELECT i.id,i.segment_id,i.realization_id AS r,t.core_id AS track FROM realization_item i JOIN segment s ON s.id=i.segment_id
+       JOIN track_link t ON t.id=s.track_link_id WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)='trifonov' ORDER BY i.sequence`,
+    )
+    .all();
+  const rhapsody = c.db.prepare("SELECT id,work_id,performance_work_id AS pw FROM realization WHERE id=?").get(items.find((item) => item.track === "trifonov-0").r);
+  const doubled = items.filter((item, i) => items.findIndex((other) => other.segment_id === item.segment_id) !== i);
+  for (const { id } of doubled) c.db.prepare("DELETE FROM realization_item WHERE id=?").run(id);
+  c.db.exec("UPDATE recording_content SET movement_id=NULL WHERE id IN (SELECT content_id FROM segment_content WHERE segment_id IN (SELECT segment_id FROM realization_item WHERE realization_id IN (SELECT id FROM realization WHERE label='Variations')))");
+  for (const { id, track } of items) {
+    c.db.prepare("UPDATE realization_item SET movement_id=NULL WHERE id=?").run(id);
+    if (track === "trifonov-12") c.db.prepare("UPDATE realization_item SET realization_id=?,sequence=99 WHERE id=?").run(rhapsody.id, id);
+  }
+  match("trifonov");
+  assert.deepEqual(placed(), expected);
+  // Matching again changes nothing.
+  const audits = () => c.db.prepare("SELECT count(*) AS n FROM audit_event").get().n;
+  const before = audits();
+  match("trifonov");
+  assert.deepEqual(placed(), expected);
+  assert.equal(audits(), before);
+});
+
 test("matching: a work made with several variations a movement gets a movement per variation", async (t) => {
   const rach = (title) => ({ title, composer: ["Sergei Rachmaninoff"], genres: ["Classical"] });
   const rhapsody = (m) => `Rhapsody on a Theme of Paganini, op. 43: ${m}`;
