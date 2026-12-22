@@ -41,8 +41,8 @@ export async function modelStatus(ctx) {
           )
           .all(CRAWL)
           .map((row) => {
-            // The artists still to read, as a count.
-            const { artists, ...progress } = JSON.parse(row.progress || "{}");
+            // The artists still to read, as a count, and no file list.
+            const { artists, listing, ...progress } = JSON.parse(row.progress || "{}");
             return { ...row, progress: { ...progress, ...(artists != null && { artists: Array.isArray(artists) ? artists.length : artists }) } };
           })[0] || null,
       identification: identificationStatus(catalogue),

@@ -59,6 +59,16 @@ export async function queueCrawlIfDue(ctx, catalogue, { now = Date.now(), force 
   return id;
 }
 
+// Aurral limits how many requests a plugin makes: a 429 says when to ask
+// again. Without a time, five minutes; never more than an hour.
+const BUSY_MS = 5 * 60_000;
+const BUSY_MAX_MS = 60 * 60_000;
+function busy(response, route) {
+  const after = response.headers.get("retry-after");
+  const ms = /^\d+$/.test(after || "") ? Number(after) * 1000 : Date.parse(after || "") - Date.now();
+  return Object.assign(new Error(`Aurral answered 429 for ${route}`), { waitMs: Math.min(BUSY_MAX_MS, Math.max(1000, Number.isFinite(ms) ? ms : BUSY_MS)) });
+}
+
 const outOfTime = () => Object.assign(new Error("Out of time"), { outOfTime: true });
 async function get(ctx, route, deadline, progress) {
   const ms = Math.min(REQUEST_MS, deadline - Date.now());
@@ -75,6 +85,7 @@ async function get(ctx, route, deadline, progress) {
     if (Date.now() >= deadline) throw outOfTime();
     throw error;
   }
+  if (response.status === 429) throw busy(response, route.split("?")[0]);
   if (!response.ok) throw new Error(`Aurral answered ${response.status} for ${route.split("?")[0]}`);
   return response.json();
 }
@@ -111,6 +122,11 @@ async function crawlAlbum(ctx, catalogue, album, deadline, progress, refresh, re
   const albumId = String(album.id);
   const row = catalogue.db.prepare("SELECT files FROM album_source WHERE album_id=?").get(albumId);
   const known = new Map((row ? JSON.parse(row.files) : []).map((file) => [String(file.coreId), file]));
+  // The files a stopped run of this job had found, so a big box goes on
+  // from there. Kept in the job's progress until the album is listed.
+  if (progress.listing?.albumId !== albumId) progress.listing = { albumId, files: {} };
+  const found = progress.listing.files;
+  for (const [id, [file, size]] of Object.entries(found)) known.set(id, { path: file, size });
   const tracks = await get(ctx, `/library/tracks?albumId=${encodeURIComponent(albumId)}`, deadline, progress);
   const files = [];
   const seen = new Set();
@@ -122,6 +138,7 @@ async function crawlAlbum(ctx, catalogue, album, deadline, progress, refresh, re
     if (seen.size % 50 === 0) renew();
     const file = await trackFile(ctx, track, known, deadline, progress);
     if (!file) continue;
+    found[track.id] = [file, Number(track.size) || 0];
     files.push({
       coreId: String(track.id),
       fileId: `${albumId}:${file}`,
@@ -145,6 +162,7 @@ async function crawlAlbum(ctx, catalogue, album, deadline, progress, refresh, re
     catalogue.db
       .prepare("UPDATE album_source SET files=? WHERE album_id=? AND signature=?")
       .run(JSON.stringify(files.map(({ coreId, path: file, size }) => ({ coreId, path: file, size }))), albumId, albumSignature(files));
+  delete progress.listing;
 }
 
 // Works the crawl job: the artist list first, then each changed artist's
@@ -232,6 +250,7 @@ export async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 
     if (error.message === "Stale job lease") throw error;
     jobs.checkpoint(job, progress, { leaseMs: 60_000 });
     if (error.outOfTime) jobs.yield(job);
+    else if (error.waitMs) jobs.postpone(job, error.waitMs);
     else {
       jobs.fail(job, error.message);
       ctx.log?.(`Classical library crawl stopped: ${error.message}`);
@@ -263,6 +282,7 @@ export async function runAlbumList(ctx, catalogue, jobs, job, deadline) {
     if (error.message === "Stale job lease") throw error;
     jobs.checkpoint(job, progress, { leaseMs: 60_000 });
     if (error.outOfTime) jobs.yield(job);
+    else if (error.waitMs) jobs.postpone(job, error.waitMs);
     else jobs.fail(job, error.message);
   }
 }

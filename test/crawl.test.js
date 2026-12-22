@@ -259,3 +259,36 @@ test("an admin's button lists the album again from Aurral, so files moved since 
     assert.ok(c.db.prepare("SELECT 1 FROM model_job WHERE key='album_identify:r3:manual:11:test'").get(), "looked up after its scan");
   });
 });
+
+test("Aurral too busy to answer (429): the listing waits as long as it says, then goes on from the file it stopped at", async (t) => {
+  const { folders, ctx, aurral, run, read, fifthAlbum } = await setup(t);
+  await run();
+  // Read afresh: no file is known.
+  await read((c) => c.db.prepare("UPDATE album_source SET files='[]' WHERE album_id='11'").run());
+  await requestAlbumListing({ dataFolder: folders.dataFolder }, "11");
+  const { fetch } = ctx;
+  const state = () => read((c) => c.db.prepare("SELECT id,state,attempt,next_run_at AS at FROM model_job WHERE key='album_list:11'").get());
+  const asked = () => aurral.routes.filter((route) => route.endsWith("/files") && !route.includes("read-only"));
+  // Two files found, then refused more often than a job has attempts.
+  aurral.routes.length = 0;
+  for (let refusals = 0; refusals < 5; refusals++) {
+    let left = refusals === 0 ? 2 : 0;
+    ctx.fetch = async (url, init) => {
+      if (String(url).endsWith("/files") && left-- <= 0) return new Response("Too many requests", { status: 429, headers: { "retry-after": "600" } });
+      return fetch(url, init);
+    };
+    await run();
+    const job = await state();
+    assert.equal(job.state, "queued");
+    assert.equal(job.attempt, 0, "waiting uses up no attempt");
+    assert.ok(job.at > Date.now() + 500_000 && job.at <= Date.now() + 600_000);
+    await read((c) => c.db.prepare("UPDATE model_job SET next_run_at=0 WHERE id=?").run(job.id));
+  }
+  assert.equal(asked().length, 2);
+  ctx.fetch = fetch;
+  await run();
+  assert.equal((await state()).state, "done");
+  assert.equal(asked().length, fifthAlbum.tracks.length);
+  assert.equal(new Set(asked()).size, fifthAlbum.tracks.length, "each file asked for once");
+  await read((c) => assert.equal(JSON.parse(c.db.prepare("SELECT progress FROM model_job WHERE key='album_list:11'").get().progress).listing, undefined));
+});

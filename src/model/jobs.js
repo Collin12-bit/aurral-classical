@@ -162,6 +162,11 @@ export class ModelJobs {
       return true;
     });
   }
+  // Tried again after `ms`, without using up one of its attempts.
+  postpone(job, ms, { now = Date.now() } = {}) {
+    this.db.prepare("UPDATE model_job SET next_run_at=? WHERE id=? AND owner=? AND generation=? AND state='running'").run(now + ms, job.id, job.owner, job.generation);
+    this.yield(job);
+  }
   yield(job) {
     this.db
       .prepare(

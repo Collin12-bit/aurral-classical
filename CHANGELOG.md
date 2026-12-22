@@ -23,6 +23,7 @@
 - **Works on a composer's artist page**: up to 10 of their works, and **See all** for their page, matched by MusicBrainz ID, else by name when one composer alone has it. It is a section of its own, which an admin or a listener can turn off.
 - When a composer lived comes from MusicBrainz, asked once for each composer in the background and kept.
 - An album whose folder was renamed is read where its files are now. The background crawl remembered each file's old place while its size was unchanged, so a renamed album's tracks were taken for gone.
+- When Aurral is too busy to answer (it limits how many requests a plugin makes), reading an album's files waits as long as Aurral says and goes on from the track it stopped at. It used to start over from the first track and give up after three refusals seconds apart, so a very large box could never finish a rescan.
 - **Admin page**, from **Classical catalogue** in an album's menu (admins): what the catalogue holds and what the background worker has left to do; albums with tracks the rules couldn't decide, with **All classical** and **Not classical**; classical tracks in no work, by album, with **Rescan**; a conductor set by hand that the tags contradict, with **Use the tags**; albums an admin decided, with **Let the rules decide**; and the last 20 things the rules settled on their own (works merged, a person's two records joined, a MusicBrainz ID not taken), each opening its work or album. Nothing on it waits for an answer.
 
 ## 3.0.1 (2026-12-13)

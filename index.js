@@ -41853,6 +41853,11 @@ var ModelJobs = class _ModelJobs {
       return true;
     });
   }
+  // Tried again after `ms`, without using up one of its attempts.
+  postpone(job, ms, { now = Date.now() } = {}) {
+    this.db.prepare("UPDATE model_job SET next_run_at=? WHERE id=? AND owner=? AND generation=? AND state='running'").run(now + ms, job.id, job.owner, job.generation);
+    this.yield(job);
+  }
   yield(job) {
     this.db.prepare(
       `UPDATE model_job SET state='queued',owner=NULL,lease_until=0,attempt=attempt-1
@@ -44073,17 +44078,17 @@ var recordFile = (ctx, id) => path9.join(downloadsDir(ctx), `${id}.json`);
 var cancelling = (record) => Boolean(record?.cancelling || record?.discarded);
 var RECORD_LOCK_STALE_MS = 3 * 6e4;
 var RECORD_LOCK_WAIT_MS = 45e3;
-async function withRecordLock(ctx, key, run, { waitMs = RECORD_LOCK_WAIT_MS, busy: busy3 } = {}) {
+async function withRecordLock(ctx, key, run, { waitMs = RECORD_LOCK_WAIT_MS, busy: busy4 } = {}) {
   const hash = createHash6("sha1").update(key).digest("hex");
   const dir = path9.join(downloadsDir(ctx), `${hash}.lock`);
   await fs7.mkdir(downloadsDir(ctx), { recursive: true });
-  if (busy3 === void 0) return withLock(dir, RECORD_LOCK_STALE_MS, run, { waitMs });
+  if (busy4 === void 0) return withLock(dir, RECORD_LOCK_STALE_MS, run, { waitMs });
   let ran = false;
   try {
     return await withLock(dir, RECORD_LOCK_STALE_MS, () => (ran = true, run()), { waitMs });
   } catch (error) {
     if (ran || !/^Timed out waiting/.test(error.message)) throw error;
-    return busy3;
+    return busy4;
   }
 }
 var STATUS_LOCK_WAIT_MS = 15e3;
@@ -46972,6 +46977,13 @@ async function queueCrawlIfDue(ctx, catalogue, { now = Date.now(), force = false
   await clearSyncFlag(ctx, requested);
   return id;
 }
+var BUSY_MS = 5 * 6e4;
+var BUSY_MAX_MS = 60 * 6e4;
+function busy3(response, route) {
+  const after = response.headers.get("retry-after");
+  const ms = /^\d+$/.test(after || "") ? Number(after) * 1e3 : Date.parse(after || "") - Date.now();
+  return Object.assign(new Error(`Aurral answered 429 for ${route}`), { waitMs: Math.min(BUSY_MAX_MS, Math.max(1e3, Number.isFinite(ms) ? ms : BUSY_MS)) });
+}
 var outOfTime = () => Object.assign(new Error("Out of time"), { outOfTime: true });
 async function get(ctx, route, deadline, progress) {
   const ms = Math.min(REQUEST_MS, deadline - Date.now());
@@ -46988,6 +47000,7 @@ async function get(ctx, route, deadline, progress) {
     if (Date.now() >= deadline) throw outOfTime();
     throw error;
   }
+  if (response.status === 429) throw busy3(response, route.split("?")[0]);
   if (!response.ok) throw new Error(`Aurral answered ${response.status} for ${route.split("?")[0]}`);
   return response.json();
 }
@@ -47012,6 +47025,9 @@ async function crawlAlbum(ctx, catalogue, album, deadline, progress, refresh, re
   const albumId = String(album.id);
   const row2 = catalogue.db.prepare("SELECT files FROM album_source WHERE album_id=?").get(albumId);
   const known = new Map((row2 ? JSON.parse(row2.files) : []).map((file) => [String(file.coreId), file]));
+  if (progress.listing?.albumId !== albumId) progress.listing = { albumId, files: {} };
+  const found = progress.listing.files;
+  for (const [id, [file, size]] of Object.entries(found)) known.set(id, { path: file, size });
   const tracks = await get(ctx, `/library/tracks?albumId=${encodeURIComponent(albumId)}`, deadline, progress);
   const files = [];
   const seen = /* @__PURE__ */ new Set();
@@ -47021,6 +47037,7 @@ async function crawlAlbum(ctx, catalogue, album, deadline, progress, refresh, re
     if (seen.size % 50 === 0) renew();
     const file = await trackFile(ctx, track, known, deadline, progress);
     if (!file) continue;
+    found[track.id] = [file, Number(track.size) || 0];
     files.push({
       coreId: String(track.id),
       fileId: `${albumId}:${file}`,
@@ -47040,6 +47057,7 @@ async function crawlAlbum(ctx, catalogue, album, deadline, progress, refresh, re
   if (enqueueAlbumScan(catalogue, { albumId, files, priority, force: refresh })) progress.queued++;
   else
     catalogue.db.prepare("UPDATE album_source SET files=? WHERE album_id=? AND signature=?").run(JSON.stringify(files.map(({ coreId, path: file, size }) => ({ coreId, path: file, size }))), albumId, albumSignature(files));
+  delete progress.listing;
 }
 async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 2e4 } = {}) {
   const db = catalogue.db;
@@ -47111,6 +47129,7 @@ async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 2e4 } =
     if (error.message === "Stale job lease") throw error;
     jobs.checkpoint(job, progress, { leaseMs: 6e4 });
     if (error.outOfTime) jobs.yield(job);
+    else if (error.waitMs) jobs.postpone(job, error.waitMs);
     else {
       jobs.fail(job, error.message);
       ctx.log?.(`Classical library crawl stopped: ${error.message}`);
@@ -47137,6 +47156,7 @@ async function runAlbumList(ctx, catalogue, jobs, job, deadline) {
     if (error.message === "Stale job lease") throw error;
     jobs.checkpoint(job, progress, { leaseMs: 6e4 });
     if (error.outOfTime) jobs.yield(job);
+    else if (error.waitMs) jobs.postpone(job, error.waitMs);
     else jobs.fail(job, error.message);
   }
 }
