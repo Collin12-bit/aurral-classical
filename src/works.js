@@ -18,11 +18,11 @@ const CATALOGUES = [
   // "S. 161", and Hyperion's "S161", "S166r" or "S534ii/bis". Searle's own
   // sub-numbers after a slash name a piece too ("S. 534/2b", "S. 385/3",
   // "S163d/ii").
-  [new RegExp(`\\bS(?:\\.\\s*|(?=\\d))(\\d+${SUFFIX}(?:\\/(?:bis|[ivx]{1,4}(?![a-z])|\\d+${SUFFIX}))?)`), "S"],
+  [new RegExp(`\\bS(?:\\.\\s*|(?=\\d)|(?<=[,(]\\s*S)\\s+(?=\\d))(\\d+${SUFFIX}(?:\\/(?:bis|[ivx]{1,4}(?![a-z])|\\d+${SUFFIX}))?)`), "S"],
   [new RegExp(`\\bSz\\.?\\s*(\\d+${SUFFIX})`, "i"), "Sz"],
   [new RegExp(`\\bBB\\s*(\\d+${SUFFIX})`), "BB"],
   [new RegExp(`\\bTrV\\s*(\\d+${SUFFIX})`, "i"), "TrV"],
-  [new RegExp(`\\bL\\.\\s*(\\d+${SUFFIX})`), "L"],
+  [new RegExp(`\\bL(?:\\.\\s*|(?<=[,(]\\s*L)\\s*(?=\\d))(\\d+${SUFFIX})`), "L"],
   [new RegExp(`\\bFP\\s*(\\d+${SUFFIX})`), "FP"],
   // Ravel's (Marnat): "Boléro, M 81", "Pavane…, M.19". Capital M only.
   // "M. 63/2" is the second of M. 63's pieces.
@@ -53,6 +53,13 @@ const OWNERS = {
 // The surnames whose catalogue numbers this title, or [].
 export function catalogueOwner(title) {
   return OWNERS[catalogueMatch(title)?.prefix] || [];
+}
+
+// Every catalogue a title gives a number of, with whose it is: "Symphony No. 5,
+// Op. 67, S. 464" is numbered by Searle as Liszt's.
+export function catalogueOwners(title) {
+  const text = String(title || "");
+  return CATALOGUES.filter(([pattern, prefix]) => OWNERS[prefix] && pattern.test(text)).map(([, prefix]) => OWNERS[prefix]);
 }
 
 // The catalogue number as search words: "op 67", "op 10 no 3", "BWV 1007".

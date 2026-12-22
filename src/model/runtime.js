@@ -498,7 +498,7 @@ async function arrangedWork(mb, work, inc) {
   const relations = work?.relations || [];
   if (relations.some((rel) => rel.type === "parts" && rel.direction === "backward")) return work;
   const originals = relations.filter(
-    (rel) => rel.type === "arrangement" && rel.direction === "backward" && rel.work?.id,
+    (rel) => (rel.type === "arrangement" || rel.type === "orchestration") && rel.direction === "backward" && rel.work?.id,
   );
   if (originals.length !== 1) return work;
   return (await mb.get("work", originals[0].work.id, inc)) || work;

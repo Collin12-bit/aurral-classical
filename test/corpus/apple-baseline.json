@@ -38,7 +38,7 @@
   },
   "159368810": {
    "grouping": true,
-   "parts": 0.514,
+   "parts": 0.486,
    "matched": 0.714,
    "falseJoins": 0
   },
@@ -248,7 +248,7 @@
   },
   "694083664": {
    "grouping": true,
-   "parts": 1,
+   "parts": 0.842,
    "matched": 0.868,
    "falseJoins": 0
   },
@@ -662,7 +662,7 @@
   },
   "1452164711": {
    "grouping": true,
-   "parts": 1,
+   "parts": 0.5,
    "matched": 1,
    "falseJoins": 0
   },
@@ -854,7 +854,7 @@
   },
   "1452512388": {
    "grouping": true,
-   "parts": 1,
+   "parts": 0.75,
    "matched": 1,
    "falseJoins": 0
   },
@@ -986,7 +986,7 @@
   },
   "1481992380": {
    "grouping": false,
-   "parts": 0.957,
+   "parts": 0.936,
    "matched": 0.894,
    "falseJoins": 3
   },
@@ -998,7 +998,7 @@
   },
   "1511876052": {
    "grouping": true,
-   "parts": 0.821,
+   "parts": 0.786,
    "matched": 1,
    "falseJoins": 0
   },
@@ -3306,7 +3306,7 @@
   },
   "1452512388": {
    "grouping": true,
-   "parts": 1,
+   "parts": 0.75,
    "matched": 1,
    "falseJoins": 0
   },
@@ -3438,7 +3438,7 @@
   },
   "1481992380": {
    "grouping": false,
-   "parts": 0.915,
+   "parts": 0.872,
    "matched": 0.532,
    "falseJoins": 3
   },

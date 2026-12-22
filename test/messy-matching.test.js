@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { tempFolders } from "./helpers.js";
 import { artistCredits, composersOf } from "../src/model/credits.js";
 import { classificationEvidence } from "../src/model/classify-evidence.js";
-import { fileCollectionsFromTags, releaseRangeWorks, recordTaggedLeaves, splitTitle, stripWorkPrefix, autoMatchTaggedWorks, withoutComposer, mapToMovements, movementParts, sectionTitles, catalogueSubject, workKey, mergeWork, mergeDuplicateAutoWorks, provablyDifferent, numberedPart } from "../src/model/auto-match.js";
+import { fileCollectionsFromTags, releaseRangeWorks, recordTaggedLeaves, splitTitle, stripWorkPrefix, autoMatchTaggedWorks, withoutComposer, mapToMovements, movementParts, sectionTitles, catalogueSubject, workKey, mergeWork, mergeDuplicateAutoWorks, provablyDifferent, numberedPart, resolvedName } from "../src/model/auto-match.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, reconcileAlbum, classify } from "../src/model/reconcile.js";
@@ -2135,4 +2135,74 @@ test("matching: movement lists follow their numbers, list a movement once, and t
     ["Nocturne", "Nocturne", false],
   ])
     assert.equal(numberedPart(title, work), part, title);
+});
+
+test("matching: one work under two catalogue numbers, two spellings of one or none is one work; its versions and namesakes stay", async (t) => {
+  const by = (composer, extra) => (title) => ({ title, composer: [composer], genres: ["Classical"], ...extra });
+  const album = (id, titles, composer) => ({ id, album: `Album ${id}`, albumArtist: "Pianist", artist: "Pianist", titles: titles.map(by(composer)) });
+  const parts = (work, list) => list.map((m) => `${work}: ${m}`);
+  const [D, L] = ["Claude Debussy", "Franz Liszt"];
+  const c = await catalogueWith(t, [
+    album("a", parts("Suite bergamasque, L. 75", ["I. Prélude", "II. Menuet", "III. Clair de lune", "IV. Passepied"]), D),
+    album("b", parts("Suite bergamasque, CD 82", ["III. Clair de lune", "IV. Passepied"]), D),
+    album("c", parts("Nocturnes, L. 91", ["I. Nuages", "II. Fêtes", "III. Sirènes"]), D),
+    album("d", parts("Nocturnes, CD 98", ["I. Nuages", "II. Fêtes"]), D),
+    album("e", parts("Piano Concerto No. 1 in E-flat major, S. 124", ["I. Allegro maestoso", "II. Quasi adagio"]), L),
+    album("f", parts("Concerto for Piano and Orchestra no. 1 in E-flat major, S 124", ["I. Allegro maestoso", "II. Quasi adagio"]), L),
+    // Two versions, and two works under one name with other movements.
+    album("g", ["O sacrum convivium, S. 674a", "O sacrum convivium, S. 674a/bis"], L),
+    album("h", parts("Venezia e Napoli, S. 159", ["I. Lento. Chant du gondolier", "II. Allegro", "III. Andante placido"]), L),
+    album("i", parts("Venezia e Napoli, S. 162", ["I. Gondoliera", "II. Canzone", "III. Tarantella"]), L),
+    // Pieces an album titles with their set.
+    album("j", parts("4 Impromptus, D. 899", ["No. 1 in C minor", "No. 2 in E-flat major", "No. 3 in G-flat major", "No. 4 in A-flat major"]), "Franz Schubert"),
+    album("k", ["4 Impromptus, D. 899 no. 3 in G-flat major: Andante", "4 Impromptus, D. 935 no. 3 in B-flat major: Andante"], "Franz Schubert"),
+    // What brackets tell apart stays apart, and another name in them doesn't.
+    album("l", ["Winter", "Spring"].flatMap((season) => parts(`Seasons (${season})`, ["I. Allegro", "II. Largo"])), "Antonio Vivaldi"),
+    album("m", ["Fratres (For Violin and Piano)", "Fratres (For 12 Celli)"], "Arvo Pärt"),
+    album("n", parts("Má vlast (My Country)", ["1. Vyšehrad", "2. Vltava", "3. Šárka", "4. Z českých luhů a hájů"]), "Bedřich Smetana"),
+    album("o", parts("Má vlast, JB 1:112", ["1. Vyšehrad", "2. Vltava", "3. Šárka", "4. Z českých luhů a hájů"]), "Bedřich Smetana"),
+  ]);
+  const ids = [..."abcdefghijklmno"];
+  for (const id of [...ids, ...ids]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
+  const works = Object.fromEntries(ids.map((id) => [id, renderAlbumPresentation(c, id).groups.map((group) => group.workId)]));
+  assert.deepEqual([works.b, works.d, works.f], [works.a, works.c, works.e]);
+  assert.deepEqual(["g", "l", "m"].map((id) => new Set(works[id]).size), [2, 2, 2]);
+  assert.deepEqual(works.n, works.o);
+  assert.equal(renderAlbumPresentation(c, "n").groups[0].title, "Má vlast, JB 1:112");
+  assert.notDeepEqual(works.h, works.i);
+  assert.equal(works.k[0], works.j[0]);
+  assert.notEqual(works.k[1], works.j[0]);
+  assert.deepEqual(renderAlbumPresentation(c, "k").groups[0].items.map((item) => item.movementNumbers), [[3]]);
+  assert.equal(workMovementTitles(c, works.j[0]).length, 4);
+});
+
+test("matching: a transcription numbered in its arranger's catalogue is theirs, though MusicBrainz links it to the original", async (t) => {
+  const FIFTH = "Symphony No. 5 in C minor, Op. 67";
+  const moves = ["I. Allegro con brio", "II. Andante con moto"];
+  const beethoven = (title, extra) => ({ title, composer: ["Ludwig van Beethoven"], genres: ["Classical"], ...extra });
+  const liszt = { artist: "Ludwig van Beethoven — Franz Liszt — Leslie Howard" };
+  const c = await catalogueWith(t, [
+    { id: "orchestra", album: "Fifth", albumArtist: "Orchestra", artist: "Orchestra", titles: moves.map((m) => beethoven(`${FIFTH}: ${m}`)) },
+    { id: "box", album: "Liszt Piano Music", albumArtist: "Leslie Howard", artist: "Leslie Howard", titles: [
+      ...moves.map((m) => beethoven(`${FIFTH}, S. 464 No. 5: ${m}`, liszt)),
+      ...moves.map((m) => beethoven(`${FIFTH}, S. 463a: ${m}`, liszt)),
+      ...["I. Auf dem Hügel", "II. Wo die Berge"].map((m) => beethoven(`An die ferne Geliebte – Liederkreis von Beethoven, S469: ${m}`, liszt)),
+      beethoven("Adelaide, S. 466", { artist: "Ludwig van Beethoven — Pianist" }),
+    ] },
+  ]);
+  const tracks = c.db.prepare("SELECT id,evidence FROM track_link").all().filter((row) => JSON.parse(row.evidence).albumId === "box" && /S469|S\. 464/.test(JSON.parse(row.evidence).hints.title));
+  const match = (extra) => { for (const albumId of ["orchestra", "box"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true, ...extra }); };
+  // MusicBrainz follows each arrangement to the work it arranges.
+  match({ providerMatches: new Map(tracks.map((row) => {
+    const { title } = JSON.parse(row.evidence).hints;
+    const work = title.startsWith("Symphony") ? { workId: "mb-fifth", work: FIFTH } : { workId: "mb-geliebte", work: "An die ferne Geliebte" };
+    return [row.id, { ...work, movement: title.split(": ").at(-1), aliases: [], composers: ["Ludwig van Beethoven"] }];
+  })) });
+  match();
+  const groups = renderAlbumPresentation(c, "box").groups;
+  const composers = (group) => c.db.prepare("SELECT contributor_id AS id FROM credit WHERE target_id=? AND role='composer' AND state='active'").all(group.workId).map((row) => resolvedName(c, row.id, "name"));
+  assert.equal(new Set(groups.slice(0, 3).map((group) => group.workId)).size, 3);
+  assert.deepEqual(groups.map(composers), [["Franz Liszt"], ["Franz Liszt"], ["Franz Liszt"], ["Ludwig van Beethoven"]]);
+  const [original] = renderAlbumPresentation(c, "orchestra").groups;
+  assert.ok(!groups.some((group) => group.workId === original.workId));
 });
