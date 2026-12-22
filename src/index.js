@@ -226,7 +226,7 @@ export default {
     if (input?.page === ADMIN_PAGE) return adminPage(input, { declared: PAGE_ACTIONS });
     const key = parsePageKey(input?.page);
     if (key?.composerId) return composerPage(input);
-    if (key?.personId) return personPage(input);
+    if (key?.personId) return personPage(input, { declared: PAGE_ACTIONS });
     if (key && !key.workId) return homePage(input);
     return workPage(input, { declared: PAGE_ACTIONS });
   },

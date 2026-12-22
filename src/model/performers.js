@@ -109,6 +109,7 @@ export function recordingsOf(c, performer, composer, from, to) {
         ...row,
         year: recording?.year ?? null,
         album: recording?.albums[0] ?? "",
+        tracks: new Set(recording?.items.map((item) => item.track.id)).size,
         others: [...new Set((recording?.people ?? []).filter(plays).map((person) => person.name))],
       };
     });

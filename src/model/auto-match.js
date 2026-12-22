@@ -3,7 +3,7 @@ import { Metadata } from "./metadata.js";
 import { transaction } from "./database.js";
 import { catalogueNumber, catalogueOwner, cataloguePiece, foldedCatalogue } from "../works.js";
 import { artistCredits, composersOf } from "./credits.js";
-import { artistIds, contributorIndex, deriveCredits } from "./contributors.js";
+import { artistIds, contributorIndex, deriveCredits, performerNames } from "./contributors.js";
 import { linkReissues } from "./reissues.js";
 import { skeleton } from "../search/normalize.js";
 
@@ -4258,6 +4258,120 @@ function settleContributorReviews(catalogue, albumId, actor) {
   }
 }
 
+// One release Aurral lists as several albums (its artist twice in the
+// Library, say), whose files share a folder, an album title and an album
+// artist: a work whose tracks fall on both sides was two recordings of it.
+// Those are joined where the tracks follow one another in the folder, the
+// same people play, and either no movement or title repeats or every track is
+// titled with the same symphony (concerto…) alone; the latter take the work's
+// movements in order once there are as many. A pick or favourite of one of
+// them stands for the whole.
+function joinSplitAlbums(catalogue, albumId, actor) {
+  const db = catalogue.db;
+  const releaseOf = (evidence) =>
+    evidence.path && evidence.hints?.album
+      ? JSON.stringify([evidence.path.slice(0, evidence.path.lastIndexOf("/")), words(evidence.hints.album), words(evidence.hints.albumArtist || "")])
+      : null;
+  const placeOf = ({ id, evidence: text }) => {
+    const evidence = JSON.parse(text);
+    return { track: id, evidence, release: releaseOf(evidence), albumId: String(evidence.albumId), discNumber: Number(evidence.hints?.discNumber) || 1, trackNumber: Number(evidence.hints?.trackNumber) };
+  };
+  const here = new Set(albumTracks(catalogue, albumId).map(({ evidence }) => releaseOf(evidence)).filter(Boolean));
+  if (!here.size) return;
+  const rows = db
+    .prepare(
+      `SELECT r.id AS realization,r.work_id AS work,r.performance_work_id AS pw,i.id AS item,i.segment_id AS segment,i.movement_id,i.sequence,t.id,t.evidence
+       FROM realization r JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL
+       JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+       WHERE r.work_id IN (SELECT r2.work_id FROM realization r2 JOIN realization_item i2 ON i2.realization_id=r2.id
+         JOIN segment s2 ON s2.id=i2.segment_id JOIN track_link t2 ON t2.id=s2.track_link_id
+         WHERE CAST(json_extract(t2.evidence,'$.albumId') AS TEXT)=?)`,
+    )
+    .all(String(albumId))
+    .map((row) => ({ ...row, ...placeOf(row) }));
+  const inWork = [...Map.groupBy(rows.filter((row) => here.has(row.release)), (row) => JSON.stringify([row.work, row.release])).values()].filter(
+    (items) => new Set(items.map((item) => item.albumId)).size > 1,
+  );
+  if (!inWork.length) return;
+  // Every track of each such folder, in album order: a track missing from
+  // the Library leaves no gap between those beside it.
+  const orders = new Map();
+  const orderOf = (release) => {
+    if (!orders.has(release)) {
+      const folder = `${JSON.parse(release)[0]}/`;
+      const tracks = db
+        .prepare("SELECT id,evidence FROM track_link WHERE state='active' AND substr(json_extract(evidence,'$.path'),1,?)=?")
+        .all([...folder].length, folder)
+        .map(placeOf)
+        .filter((track) => track.release === release)
+        .sort(albumOrder);
+      const clear = tracks.every((track, i) => Number.isSafeInteger(track.trackNumber) && (!i || albumOrder({ ...tracks[i - 1], id: "" }, { ...track, id: "" })));
+      orders.set(release, clear ? new Map(tracks.map((track, i) => [track.track, i])) : null);
+    }
+    return orders.get(release);
+  };
+  const itemCount = db.prepare("SELECT count(*) AS n FROM realization_item WHERE realization_id=?");
+  const chosen = db.prepare(
+    "SELECT 1 FROM user_work_state WHERE picked_realization_id=? UNION SELECT 1 FROM admin_work_pick WHERE realization_id=? UNION SELECT 1 FROM user_recording_state WHERE performance_id=?",
+  );
+  const performanceOf = db.prepare("SELECT source_id FROM relation WHERE id=?");
+  const players = ({ evidence }) => performerNames(evidence.hints, composersOf(evidence.hints)).map(words);
+  for (const items of inWork) {
+    const { work, release } = items[0];
+    const order = orderOf(release);
+    if (!order) continue;
+    items.sort((a, b) => order.get(a.track) - order.get(b.track) || a.sequence - b.sequence);
+    const runs = [];
+    for (const item of items) {
+      const last = runs.at(-1)?.at(-1);
+      const joins =
+        last && order.get(item.track) - order.get(last.track) <= 1 &&
+        (item.realization === last.realization || players(item).some((name) => players(last).includes(name)));
+      if (joins) runs.at(-1).push(item);
+      else runs.push([item]);
+    }
+    const title = String(resolvedName(catalogue, work, "title") || "");
+    const movements = workMovements(catalogue, work);
+    const ids = [work, ...movements.map((m) => m.id)];
+    for (const run of runs) {
+      const realizations = [...new Set(run.map((item) => item.realization))];
+      if (realizations.length < 2 || new Set(run.map((item) => item.albumId)).size < 2) continue;
+      // The whole of each recording, not its half in this run.
+      if (realizations.some((id) => itemCount.get(id).n !== run.filter((item) => item.realization === id).length)) continue;
+      const placed = run.filter((item) => item.movement_id);
+      const titles = new Map(run.map((item) => [item.track, recordingTitle(item.evidence.hints.title)]));
+      const different = new Set(titles.values()).size;
+      const untitled = !placed.length && different === 1;
+      if (untitled) {
+        if (!MULTI_MOVEMENT.test(title) || isCollectionLike(title)) continue;
+        if (movements.length && run.length > movements.length) continue;
+      } else if (new Set(placed.map((item) => item.movement_id)).size !== placed.length || (placed.length !== run.length && different !== titles.size)) continue;
+      if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+      const performances = new Map(run.map((item) => [item.realization, performanceOf.get(item.pw).source_id]));
+      const picks = realizations.filter((id) => chosen.get(id, id, performances.get(id)));
+      if (picks.length > 1) continue;
+      const target = picks[0] ?? realizations[0];
+      const targetPw = run.find((item) => item.realization === target).pw;
+      const inOrder = untitled && run.length === movements.length;
+      const now = Date.now();
+      transaction(db, () => {
+        run.forEach((item, i) => db.prepare("UPDATE realization_item SET realization_id=?,sequence=? WHERE id=?").run(target, 2000000 + i, item.item));
+        run.forEach((item, i) => {
+          const movement = inOrder ? movements[i].id : item.movement_id;
+          db.prepare("UPDATE realization_item SET sequence=?,movement_id=?,occurrence=? WHERE id=?").run(i + 1, movement, movement ? 1 : i + 1, item.item);
+          if (inOrder) db.prepare("UPDATE recording_content SET movement_id=? WHERE id IN (SELECT content_id FROM segment_content WHERE segment_id=?)").run(movement, item.segment);
+        });
+        for (const other of realizations) {
+          if (other === target) continue;
+          const { pw } = run.find((item) => item.realization === other);
+          absorbPerformance(db, { targetPw, targetPerformance: performances.get(target), other, pw, performance: performances.get(other), now });
+        }
+        catalogue.audit("work.join_split_albums", work, { albums: [...new Set(run.map((item) => item.albumId))], joined: realizations.filter((id) => id !== target), into: target }, actor);
+      });
+    }
+  }
+}
+
 export function autoMatchTaggedWorks(
   catalogue,
   {
@@ -4328,6 +4442,7 @@ export function autoMatchTaggedWorks(
   // tags now disagree with a conductor an admin set.
   repairTagArtistIds(catalogue, { albumId, actor });
   deriveCredits(catalogue, { albumId });
+  if (albumId != null) joinSplitAlbums(catalogue, albumId, actor);
   settleContributorReviews(catalogue, albumId, actor);
   // One performance on several releases, stored once its performers are known.
   linkReissues(catalogue, { albumId });

@@ -367,7 +367,7 @@ recording's page. It has their portrait, what they mostly do, how many recording
 and a link to their Aurral artist page.
 
 - Their recordings are grouped by composer, most recordings first, five of each. Each row
-  has the work, who else plays and the year, and opens the recording. **See all** lists the
+  has the work, who else plays, the year and **Play**, and opens the recording. **See all** lists the
   rest by catalogue number, 50 a page.
 - **More composers** lists the composers past the tenth.
 

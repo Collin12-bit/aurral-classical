@@ -296,4 +296,27 @@ UPDATE crawl_artist SET listed_at=0 WHERE EXISTS(SELECT 1 FROM json_each(crawl_a
 DELETE FROM model_job WHERE key='library_crawl' AND state='done';
 `,
   },
+  // Albums scanned again for the rules that now place them: those whose
+  // files share a folder with another album's (one release Aurral lists
+  // twice), and recordings of a work with movements whose tracks are on none.
+  {
+    version: 9,
+    sql: `
+CREATE TEMP TABLE placed AS SELECT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album_id,json_extract(t.evidence,'$.hints.album') AS title,
+ rtrim(json_extract(t.evidence,'$.path'),replace(json_extract(t.evidence,'$.path'),'/','')) AS folder
+ FROM track_link t JOIN classification k ON k.target_id=t.id AND k.state='classical' WHERE t.state='active';
+CREATE TEMP TABLE rescan AS SELECT DISTINCT album_id FROM placed WHERE (folder,title) IN
+ (SELECT folder,title FROM placed GROUP BY folder,title HAVING count(DISTINCT album_id)>1);
+INSERT INTO rescan SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) FROM realization_item i
+ JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+ WHERE i.realization_id IN (SELECT realization_id FROM realization_item GROUP BY realization_id HAVING count(*)>2 AND count(movement_id)=0)
+ AND EXISTS(SELECT 1 FROM realization r JOIN relation m ON m.kind='movement' AND m.source_id=r.work_id WHERE r.id=i.realization_id);
+UPDATE album_source SET signature=NULL,scanned_at=NULL WHERE album_id IN (SELECT album_id FROM rescan);
+UPDATE crawl_artist SET listed_at=0
+ WHERE EXISTS(SELECT 1 FROM json_each(crawl_artist.albums) j WHERE j.value IN (SELECT album_id FROM rescan));
+DELETE FROM model_job WHERE key='library_crawl' AND state='done' AND EXISTS(SELECT 1 FROM rescan);
+DROP TABLE rescan;
+DROP TABLE placed;
+`,
+  },
 ];

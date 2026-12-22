@@ -102,3 +102,26 @@ test("a lock left by a process that died is taken over; a live one is waited for
   await assert.rejects(openDatabase(older, { lockTimeoutMs: 300 }), /being upgraded by another process/);
   assert.deepEqual(await backups(older), []);
 });
+
+test("upgrade: albums of one split release, and recordings on no movement, are read again once", async (t) => {
+  const folders = await tempFolders();
+  t.after(() => fs.rm(folders.root, { recursive: true, force: true }));
+  const folder = folders.dataFolder;
+  const { db } = await openDatabase(folder, { migrations: migrations.filter((m) => m.version <= 8), maxVersion: 8 });
+  db.prepare("INSERT INTO core_instance VALUES ('i','e',0)").run();
+  const add = (album, path, title) => {
+    const id = `${album}:${path}`;
+    db.prepare("INSERT INTO track_link VALUES (?,'i',?,?,'active',?,1,1,1)").run(id, id, id, JSON.stringify({ albumId: album, path, hints: { album: title } }));
+    db.prepare("INSERT INTO metadata_target VALUES (?,NULL,?,NULL)").run(id, id);
+    db.prepare("INSERT INTO classification VALUES (?,'classical',0,0,'{}',1,1)").run(id);
+    db.prepare("INSERT OR IGNORE INTO album_source (album_id,signature,scanned_at) VALUES (?,'s',1)").run(album);
+  };
+  add("1", "/music/box/1.flac", "Box");
+  add("2", "/music/box/2.flac", "Box");
+  add("3", "/music/box/3.flac", "Another");
+  add("4", "/music/other/1.flac", "Box");
+  db.close();
+  const { db: upgraded } = await openDatabase(folder);
+  assert.deepEqual(upgraded.prepare("SELECT album_id,signature FROM album_source ORDER BY album_id").all().map((row) => [row.album_id, row.signature]), [["1", null], ["2", null], ["3", "s"], ["4", "s"]]);
+  upgraded.close();
+});

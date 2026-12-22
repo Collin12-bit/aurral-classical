@@ -329,7 +329,9 @@ export function renderAlbumPresentation(c, albumId) {
     const movements = workMovements(c, metadata, workId);
     // Each movement's place in its work, counted from 1.
     const order = new Map(movements.map((movement, index) => [movement.id, index + 1]));
-    const present = new Set(rows.flatMap((row) => row.movement_ids).filter(Boolean));
+    // With those on another album of Aurral's, where it splits one release.
+    const held = realizationRows(c, realizationId).flatMap((row) => row.movement_ids);
+    const present = new Set(held.filter(Boolean));
     const runs = [];
     for (const row of [...rows].sort((a, b) => albumPosition(a) - albumPosition(b))) {
       const run = runs.at(-1);
@@ -374,7 +376,7 @@ export function renderAlbumPresentation(c, albumId) {
         ),
         movementNumbers: row.movement_ids.map((id) => order.get(id)).filter(Boolean),
       })),
-      missing: index || excerpts ? [] : movements.filter((movement) => !present.has(movement.id)),
+      missing: index || excerpts || held.includes(null) ? [] : movements.filter((movement) => !present.has(movement.id)),
       movementCount: Math.max(1, movements.length),
       first: albumPosition(run[0]),
     }));

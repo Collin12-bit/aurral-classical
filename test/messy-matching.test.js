@@ -1369,6 +1369,56 @@ test("matching: a variation set with numbers the work lacks keeps the rest on th
   assert.equal(audits(), before);
 });
 
+test("matching: one release Aurral lists as two albums is one recording of each work", async (t) => {
+  const THIRD = "Symphony No. 3 in A Minor, Op. 44";
+  const FIRST = "Symphony No. 1 in D Minor, Op. 13";
+  const SECOND = "Piano Concerto No. 2 in C Minor, Op. 18";
+  const ISLE = "Isle of the Dead, Op. 29";
+  const named = ["I. Lento", "II. Adagio", "III. Allegro"];
+  const box = (trackNumber, title, artist = "Moscow Orchestra") => ({ title, trackNumber, artist, composer: ["Sergei Rachmaninoff"], genres: ["Classical"] });
+  const album = { album: "Complete Symphonies", albumArtist: "Pianist", artist: "Moscow Orchestra" };
+  const albums = [
+    { id: "edition", album: "Symphony No. 3", albumArtist: "Berlin", artist: "Berlin", titles: named.map((m, i) => box(i + 1, `${THIRD}: ${m}`, "Berlin")) },
+    // Track 5, the First's second movement, isn't in the Library.
+    { id: "left", ...album, titles: [box(1, THIRD), box(4, FIRST), box(8, `${SECOND}: I. Moderato`), box(9, `${SECOND}: II. Adagio`), box(12, ISLE)] },
+    { id: "right", ...album, titles: [box(2, THIRD), box(3, THIRD), box(6, FIRST), box(7, FIRST), box(10, `${SECOND}: III. Allegro`), box(11, `${SECOND}: IV. Finale`), box(13, ISLE)] },
+    // Another folder, and another orchestra in the same one, stay apart.
+    { id: "other", ...album, titles: [box(1, THIRD), box(2, THIRD)] },
+  ];
+  const c = await catalogueWith(t, albums);
+  for (const id of ["left", "right"])
+    for (const { id: track, evidence } of c.db.prepare("SELECT id,evidence FROM track_link WHERE json_extract(evidence,'$.albumId')=?").all(id)) {
+      const changed = JSON.parse(evidence);
+      changed.path = `/library/box/${changed.hints.trackNumber}.flac`;
+      c.db.prepare("UPDATE track_link SET evidence=? WHERE id=?").run(JSON.stringify(changed), track);
+    }
+  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const recordings = () => {
+    const rows = c.db
+      .prepare(
+        `SELECT i.realization_id AS r,i.movement_id IS NOT NULL AS placed,json_extract(t.evidence,'$.albumId') AS album,json_extract(t.evidence,'$.hints.trackNumber') AS n
+         FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+         WHERE album!='edition' ORDER BY i.sequence`,
+      )
+      .all();
+    return [...Map.groupBy(rows, (row) => row.r).values()].map((items) => `${items[0].album === "other" ? "other " : ""}${items.map((item) => item.n + (item.placed ? "*" : "")).join(" ")}`).sort();
+  };
+  ["edition", "left", "right", "other"].forEach(match);
+  // Three of three take the Third's movements; the First has its tracks and
+  // no gap. The concerto, on no other
+  // album, has all four of its tracks. Two takes
+  // of a tone poem are two.
+  assert.deepEqual(recordings(), ["1* 2* 3*", "12", "13", "4 6 7", "8* 9* 10 11", "other 1 2"]);
+  // Neither album calls the other's movements missing.
+  for (const id of ["left", "right"]) for (const group of renderAlbumPresentation(c, id).groups) assert.deepEqual(group.missing, [], `${id}: ${group.title}`);
+  const before = recordings();
+  const joins = () => c.db.prepare("SELECT count(*) AS n FROM audit_event WHERE action='work.join_split_albums'").get().n;
+  assert.equal(joins(), 3);
+  ["left", "right", null, "left"].forEach(match);
+  assert.deepEqual(recordings(), before, "and stay so when read again");
+  assert.equal(joins(), 3);
+});
+
 test("matching: a work made with several variations a movement gets a movement per variation", async (t) => {
   const rach = (title) => ({ title, composer: ["Sergei Rachmaninoff"], genres: ["Classical"] });
   const rhapsody = (m) => `Rhapsody on a Theme of Paganini, op. 43: ${m}`;

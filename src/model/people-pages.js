@@ -7,7 +7,7 @@ import { listedAs } from "./composers.js";
 import { libraryArtist, pageOf, reading, worksSection } from "./composer-pages.js";
 import { performerOfArtist, readPerformer, recordingsOf } from "./performers.js";
 import { hostHas, parsePageKey, personComposerPageKey, personComposersPageKey, personPageKey, recordingPageKey } from "./page-keys.js";
-import { LIMITS, SIZE, compact, fit, pagePictures, part, plural } from "./work-pages.js";
+import { LIMITS, SIZE, compact, fit, pageActions, pagePictures, part, plural } from "./work-pages.js";
 
 const PER_PAGE = LIMITS.items;
 // Leaves room for "More composers", within Aurral's 12 sections.
@@ -17,8 +17,8 @@ const ON_ARTIST_PAGE = 10;
 
 const toPage = (page) => (page ? { type: "page", page } : undefined);
 
-// A recording: the work, its number and who else plays, and the year.
-function row(recording, covers) {
+// A recording: the work, its number and who else plays, the year, and Play.
+function row(recording, { covers, actions }) {
   const { title, detail } = listedAs(recording);
   const others = recording.others.length > 4 ? [...recording.others.slice(0, 3), `${recording.others.length - 3} more`] : recording.others;
   return compact({
@@ -28,6 +28,10 @@ function row(recording, covers) {
     meta: recording.year ? String(recording.year) : undefined,
     artworkUrl: covers.get(recording.album) || undefined,
     destination: toPage(recordingPageKey(recording.workId, recording.id)),
+    actions:
+      actions.has("work-play") && recording.tracks > 0 && recording.tracks <= LIMITS.itemTrackIds
+        ? [{ id: "work-play", label: "Play", payload: { work: recording.workId, recording: recording.id } }]
+        : undefined,
   });
 }
 
@@ -61,7 +65,7 @@ function readPage(c, key) {
   return groups.some((group) => group.shown.length) ? { performer, groups } : null;
 }
 
-function buildPersonPage({ performer, groups }, { covers, portrait, artist }) {
+function buildPersonPage({ performer, groups }, { covers, actions, portrait, artist }) {
   const more = performer.composers.slice(GROUPS);
   return {
     header: compact({
@@ -77,7 +81,7 @@ function buildPersonPage({ performer, groups }, { covers, portrait, artist }) {
           type: "links",
           id: `composer-${composer.id || "unknown"}`,
           title: fit(composer.name, SIZE.sectionTitle),
-          items: shown.map((recording) => row(recording, covers)),
+          items: shown.map((recording) => row(recording, { covers, actions })),
           more: composer.id && composer.recordings > shown.length ? { label: `See all ${composer.recordings}`, destination: toPage(personComposerPageKey(performer.id, composer.id, 1)) } : undefined,
         }),
       ),
@@ -96,13 +100,13 @@ function buildPersonPage({ performer, groups }, { covers, portrait, artist }) {
   };
 }
 
-function buildListPage({ performer, shown, groups }, key, { covers, portrait }) {
+function buildListPage({ performer, shown, groups }, key, { covers, actions, portrait }) {
   const [group] = groups;
   const { detail, turns } = group
     ? pageOf(key.number, group.composer.recordings, { what: "Recordings", one: "recording", pageKey: (to) => personComposerPageKey(performer.id, group.composer.id, to) })
     : pageOf(key.number, performer.composers.length, { what: "Composers", one: "composer", pageKey: (to) => personComposersPageKey(performer.id, to) });
   const section = group
-    ? { type: "links", id: "recordings", title: fit(group.composer.name, SIZE.sectionTitle), items: group.shown.map((recording) => row(recording, covers)) }
+    ? { type: "links", id: "recordings", title: fit(group.composer.name, SIZE.sectionTitle), items: group.shown.map((recording) => row(recording, { covers, actions })) }
     : { type: "links", id: "composers", title: "Composers, most recordings first", items: shown.map((composer) => composerRow(performer, composer)) };
   return {
     header: compact({ title: fit(performer.name, SIZE.headerTitle), detail, artworkUrl: portrait, destination: toPage(personPageKey(performer.id)) }),
@@ -112,7 +116,7 @@ function buildListPage({ performer, shown, groups }, key, { covers, portrait }) 
 
 // page({ page: "people/…" }): null for someone on no recording in the
 // Library, or a page past the last.
-export async function personPage(input) {
+export async function personPage(input, { declared = [] } = {}) {
   const key = parsePageKey(input?.page);
   if (!key?.personId) return null;
   const data = await reading(input, (c) => readPage(c, key));
@@ -124,7 +128,7 @@ export async function personPage(input) {
     albums: [...new Set(groups.flatMap((group) => group.shown.map((recording) => recording.album)))].filter((id) => /^[1-9]\d*$/.test(id)),
     composers: mbid ? [mbid] : [],
   });
-  const pictures = { covers, portrait: portraits.get(mbid) || undefined };
+  const pictures = { covers, actions: pageActions(input, declared), portrait: portraits.get(mbid) || undefined };
   if (key.view !== "person") return buildListPage(data, key, pictures);
   return buildPersonPage(data, { ...pictures, artist: mbid ? { type: "artist", mbid } : named ? { type: "artist", artistId: named.id } : undefined });
 }

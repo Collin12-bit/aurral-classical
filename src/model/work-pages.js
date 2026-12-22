@@ -1249,10 +1249,12 @@ const MESSAGES = {
 };
 
 // actions["work-play"]({ page, payload }): plays one recording of the page's
-// work, in movement order. It only reads the catalogue.
+// work, or on a performer's page of the row's, in movement order. It only
+// reads the catalogue.
 export async function playRecording(input) {
-  const workId = workIdOf(input?.page);
-  if (!workId) throw new Error("This works only on a work's page");
+  const ofRow = parsePageKey(input?.page)?.personId && input.payload?.work;
+  const workId = workIdOf(input?.page) || (isUuid(ofRow) ? ofRow : null);
+  if (!workId) throw new Error("This works only on a work's or performer's page");
   const id = String(input.payload?.recording || "");
   if (!isUuid(id)) throw new Error("Choose a recording on the work's page");
   const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));

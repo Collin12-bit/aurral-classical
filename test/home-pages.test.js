@@ -50,7 +50,8 @@ test("home: recently added, composers by how much there is, and forms", async (t
     title: "Symphony No. 5 in C minor",
     detail: "Ludwig van Beethoven",
     meta: "Op. 67",
-    trackIds: [1],
+    // Either of its two recordings: the one its page plays.
+    trackIds: (await open(`works/${works.get("Symphony No. 5 in C minor, Op. 67")}`)).header.trackIds,
     destination: { type: "page", page: `works/${works.get("Symphony No. 5 in C minor, Op. 67")}` },
   });
   const composers = sectionOf(page, "composers");

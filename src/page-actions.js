@@ -5,7 +5,7 @@
 // manifest.json declares each of these; test/work-pages.test.js checks the
 // two agree.
 
-// A work's page: playing one of its recordings, the listener's favourite and
+// A work's page: playing one of its recordings (on a performer's page too), the listener's favourite and
 // recording, and the admin's default.
 export const WORK_PAGE_ACTIONS = [
   { id: "work-play", label: "Play", target: "page" },

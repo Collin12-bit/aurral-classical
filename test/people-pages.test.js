@@ -63,6 +63,26 @@ test("a performer's page: their recordings by composer, with who else plays", as
   assert.equal(await open(`people/${randomUUID()}`), null);
 });
 
+test("Play on each of a performer's recordings, beside its cover", async (t) => {
+  const { folders, person, works } = await setup(t);
+  const page = `people/${person("Igor Levit")}`;
+  const base = { settings: {}, ...folders, hostFeatures: ["pages", "actionResults"], user: LISTENER, page };
+  const shown = await plugin.page(base);
+  assert.deepEqual(pageProblems(shown), []);
+  const rows = shown.sections[0].items;
+  assert.deepEqual(rows.map((row) => row.actions.map((action) => [action.id, action.label])), rows.map(() => [["work-play", "Play"]]));
+  assert.equal(rows[1].trackIds, undefined);
+  const { payload } = rows[1].actions[0];
+  assert.deepEqual(payload, { work: works.get("Piano Concerto No. 5 in E-flat major, Op. 73"), recording: rows[1].id });
+  const { playback } = await plugin.actions["work-play"]({ ...base, payload });
+  assert.deepEqual([playback.mode, playback.trackIds, playback.label], ["play", [3], "Piano Concerto No. 5 in E-flat major, Op. 73"]);
+  const list = await plugin.page({ ...base, page: `${page}/composers/${person("Ludwig van Beethoven")}/1` });
+  assert.deepEqual(sectionOf(list, "recordings").items[1].actions, rows[1].actions);
+  await assert.rejects(plugin.actions["work-play"]({ ...base, payload: { recording: payload.recording } }), /performer's page/);
+  // An Aurral whose buttons can't play gets none.
+  assert.equal((await plugin.page({ ...base, hostFeatures: ["pages"] })).sections[0].items[0].actions, undefined);
+});
+
 test("the label names the parts they take most", async (t) => {
   const { open, credit, person } = await setup(t);
   credit("Swan Lake, Op. 20", "Daniel Barenboim", "conductor", "provider");
