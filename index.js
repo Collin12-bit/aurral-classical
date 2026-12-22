@@ -46849,6 +46849,10 @@ function context(data, user, actions) {
   const lead = leadOf(data);
   const mine = data.pickScope === "user" ? data.pickedRealizationId : null;
   const action = (id, label, payload) => actions.has(id) ? [compact({ id, label: fit(label, SIZE.actionLabel), payload })] : [];
+  const playAction = (recording) => {
+    const tracks = trackIdsOf(recording, positions).length;
+    return tracks > 0 && tracks <= LIMITS.itemTrackIds ? action("work-play", "Play", { recording: recording.id }) : [];
+  };
   const pickActions = (recording) => [
     ...mine === recording.id ? action("work-unpick", "Clear my recording") : action("work-pick", "Make this my recording", {
       recording: recording.id
@@ -46892,6 +46896,7 @@ function context(data, user, actions) {
     lead,
     mine,
     action,
+    playAction,
     pickActions,
     partial,
     rowMeta,
@@ -46980,12 +46985,16 @@ function buildWorkPage(data, user, { actions = /* @__PURE__ */ new Set() } = {})
       ...extra
     });
   };
-  const row3 = (recording) => compact({
-    ...item(recording),
-    trackIds: void 0,
-    detail: void 0,
-    meta: ctx.rowMeta(recording)
-  });
+  const row3 = (recording) => {
+    const buttons = ctx.playAction(recording);
+    return compact({
+      ...item(recording),
+      trackIds: void 0,
+      detail: void 0,
+      meta: ctx.rowMeta(recording),
+      actions: buttons.length ? buttons : void 0
+    });
+  };
   if (picked) {
     sections.push({
       type: "featured",
@@ -47045,7 +47054,10 @@ function buildRecordingsPage(data, user, { actions = /* @__PURE__ */ new Set() }
   for (const recording of picked ? [picked, ...recordings.filter((entry) => entry !== picked)] : recordings) {
     if (rows.length >= LIMITS.items) break;
     const page2 = recordingPageKey(work.id, recording.id);
-    const buttons = ctx.pickActions(recording);
+    const buttons = [
+      ...ctx.playAction(recording),
+      ...ctx.pickActions(recording)
+    ].slice(0, LIMITS.rowActions);
     rows.push(
       compact({
         id: recording.id,
@@ -47353,6 +47365,43 @@ var MESSAGES = {
   pick: (value) => value ? "This is now your recording of this work" : "Cleared your recording",
   "admin-pick": (value) => value ? "This is now the default recording for everyone" : "Cleared the default recording"
 };
+async function playRecording(input) {
+  const workId = workIdOf(input?.page);
+  if (!workId) throw new Error("This works only on a work's page");
+  const id = String(input.payload?.recording || "");
+  if (!isUuid(id)) throw new Error("Choose a recording on the work's page");
+  const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
+  if (!c)
+    return {
+      message: "The classical catalogue isn't ready. Try again in a few minutes."
+    };
+  let data;
+  try {
+    data = readTransaction(
+      c.db,
+      () => readWork(c, workId, listener(input.user))
+    );
+  } finally {
+    c.close();
+  }
+  const recording = data && findRecording(data.recordings, id);
+  const positions = new Map(
+    data?.work.movements.map((movement, index) => [movement.id, index])
+  );
+  const trackIds = recording ? trackIdsOf(recording, positions).slice(0, LIMITS.itemTrackIds) : [];
+  if (!trackIds.length)
+    return {
+      message: "That recording isn't in your Library any more.",
+      refresh: "page"
+    };
+  return {
+    playback: {
+      mode: "play",
+      trackIds,
+      label: fit(data.work.title, SIZE.itemTitle) || "Untitled work"
+    }
+  };
+}
 async function workAction(input, command, value, { startWorker = () => {
 } } = {}) {
   const workId = workIdOf(input?.page);
@@ -48727,6 +48776,7 @@ async function searchResults(input) {
 
 // src/page-actions.js
 var WORK_PAGE_ACTIONS = [
+  { id: "work-play", label: "Play", target: "page" },
   { id: "work-favourite", label: "Add to favourites", target: "page" },
   { id: "work-unfavourite", label: "Remove from favourites", target: "page" },
   { id: "work-pick", label: "Make this my recording", target: "page" },
@@ -49477,8 +49527,9 @@ var index_default = {
       if (!hostHas(input, "pages")) return { message: "This Aurral has no plugin pages. Update Aurral to see the classical catalogue." };
       return { destination: { type: "page", page: ADMIN_PAGE } };
     },
-    // A work page's buttons: the listener's favourite and recording, and
+    // A work page's buttons: Play on a recording, the listener's favourite and recording, and
     // the admin's default (src/page-actions.js).
+    "work-play": (input) => playRecording(input),
     "work-favourite": (input) => workAction(input, "favourite", true, workWriter(input)),
     "work-unfavourite": (input) => workAction(input, "favourite", false, workWriter(input)),
     "work-pick": (input) => workAction(input, "pick", true, workWriter(input)),

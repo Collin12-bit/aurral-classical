@@ -170,8 +170,8 @@ Each work the catalogue knows has a page (lklynet/aurral#3011). The **By work** 
   min"), "3 of 4 movements" when you have only part of one, and **See all** for
   the rest, up to 50, in the same rows, with your recording and the household
   pick first and named. Complete recordings come first, then partial ones by how much of the
-  work they hold. Each opens its own page; each plays only this work, in movement
-  order.
+  work they hold. Each opens its own page; **Play** on its row plays only this
+  work, in movement order.
 - **Related works**: the composer's other works you own, then works of the same
   form by others, each with its composer's portrait and how many
   recordings of it you have. A work the catalogue holds twice under one title

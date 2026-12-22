@@ -528,6 +528,14 @@ function context(data, user, actions) {
     actions.has(id)
       ? [compact({ id, label: fit(label, SIZE.actionLabel), payload })]
       : [];
+  // A row's own Play, by its chevron: Aurral's play button would take the
+  // place of the cover. An action's answer plays up to 200 tracks.
+  const playAction = (recording) => {
+    const tracks = trackIdsOf(recording, positions).length;
+    return tracks > 0 && tracks <= LIMITS.itemTrackIds
+      ? action("work-play", "Play", { recording: recording.id })
+      : [];
+  };
   const pickActions = (recording) =>
     [
       ...(mine === recording.id
@@ -590,6 +598,7 @@ function context(data, user, actions) {
     lead,
     mine,
     action,
+    playAction,
     pickActions,
     partial,
     rowMeta,
@@ -710,16 +719,17 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
   };
 
   // A row as Apple Music Classical lists recordings: the cover, who plays
-  // it, "2007 · 4 tracks · 26 min", and a chevron to its own page. No play
-  // button of its own (Aurral would draw one in place of the cover): Play
-  // at the top plays the pick, and each recording's page plays it.
-  const row = (recording) =>
-    compact({
+  // it, "2007 · 4 tracks · 26 min", Play, and a chevron to its own page.
+  const row = (recording) => {
+    const buttons = ctx.playAction(recording);
+    return compact({
       ...item(recording),
       trackIds: undefined,
       detail: undefined,
       meta: ctx.rowMeta(recording),
+      actions: buttons.length ? buttons : undefined,
     });
+  };
 
   if (picked) {
     sections.push({
@@ -797,7 +807,10 @@ export function buildRecordingsPage(data, user, { actions = new Set() } = {}) {
     : recordings) {
     if (rows.length >= LIMITS.items) break;
     const page = recordingPageKey(work.id, recording.id);
-    const buttons = ctx.pickActions(recording);
+    const buttons = [
+      ...ctx.playAction(recording),
+      ...ctx.pickActions(recording),
+    ].slice(0, LIMITS.rowActions);
     rows.push(
       compact({
         id: recording.id,
@@ -1225,6 +1238,48 @@ const MESSAGES = {
       ? "This is now the default recording for everyone"
       : "Cleared the default recording",
 };
+
+// actions["work-play"]({ page, payload }): plays one recording of the page's
+// work, in movement order. It only reads the catalogue.
+export async function playRecording(input) {
+  const workId = workIdOf(input?.page);
+  if (!workId) throw new Error("This works only on a work's page");
+  const id = String(input.payload?.recording || "");
+  if (!isUuid(id)) throw new Error("Choose a recording on the work's page");
+  const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
+  if (!c)
+    return {
+      message:
+        "The classical catalogue isn't ready. Try again in a few minutes.",
+    };
+  let data;
+  try {
+    data = readTransaction(c.db, () =>
+      readWork(c, workId, listener(input.user)),
+    );
+  } finally {
+    c.close();
+  }
+  const recording = data && findRecording(data.recordings, id);
+  const positions = new Map(
+    data?.work.movements.map((movement, index) => [movement.id, index]),
+  );
+  const trackIds = recording
+    ? trackIdsOf(recording, positions).slice(0, LIMITS.itemTrackIds)
+    : [];
+  if (!trackIds.length)
+    return {
+      message: "That recording isn't in your Library any more.",
+      refresh: "page",
+    };
+  return {
+    playback: {
+      mode: "play",
+      trackIds,
+      label: fit(data.work.title, SIZE.itemTitle) || "Untitled work",
+    },
+  };
+}
 
 // actions.<id>({ page, payload, user }): one change to the listener's
 // favourite or pick, or the admin's default.

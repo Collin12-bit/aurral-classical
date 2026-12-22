@@ -112,6 +112,11 @@
       "admin": true
     },
     {
+      "id": "work-play",
+      "label": "Play",
+      "target": "page"
+    },
+    {
       "id": "work-favourite",
       "label": "Add to favourites",
       "target": "page"

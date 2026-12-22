@@ -235,9 +235,10 @@ test("a work's page: its pick, a few of your recordings each opening its own pag
     type: "page",
     page: `works/${work}/recordings/${vienna.id}`,
   });
-  assert.ok(
-    rows.every((row) => row.actions === undefined),
-    "the work page has no row buttons",
+  assert.deepEqual(
+    rows.map((row) => row.actions?.map((action) => action.label)),
+    [["Play"], ["Play"]],
+    "one button on a row of the work page",
   );
   assert.equal(
     sectionOf(answer, "recordings").more,
@@ -616,14 +617,20 @@ test("picks: buttons on each recording's page and the full list, each with its u
   assert.deepEqual(main.header.actions, [
     { id: "work-favourite", label: "Add to favourites" },
   ]);
-  assert.ok(
-    sectionOf(main, "recordings").items.every((row) => !row.actions),
-    "none on the work page's rows",
-  );
+  const play = (recording) => ({
+    id: "work-play",
+    label: "Play",
+    payload: { recording },
+  });
+  for (const row of sectionOf(main, "recordings").items) {
+    assert.deepEqual(row.actions, [play(row.id)], "Play on each row");
+    assert.equal(row.trackIds, undefined, "which keeps its cover");
+  }
   const vienna = all.sections[0].items.find(
     (row) => row.title === "Wiener Philharmoniker",
   );
   assert.deepEqual(vienna.actions, [
+    play(vienna.id),
     {
       id: "work-pick",
       label: "Make this my recording",
@@ -633,7 +640,7 @@ test("picks: buttons on each recording's page and the full list, each with its u
   const viennaPage = `works/${work}/recordings/${vienna.id}`;
   assert.deepEqual(
     (await open(LISTENER, viennaPage)).header.actions,
-    vienna.actions,
+    vienna.actions.slice(1),
   );
 
   // The buttons send the recording's page; the work is read from it.
@@ -644,6 +651,22 @@ test("picks: buttons on each recording's page and the full list, each with its u
       itemId: recording,
       payload: recording ? { recording } : undefined,
     });
+  assert.deepEqual(
+    await act("work-play", LISTENER, vienna.id, `works/${work}`),
+    {
+      playback: {
+        mode: "play",
+        trackIds: partial.tracks.map((track) => track.id),
+        label: main.header.title,
+      },
+    },
+    "that recording's tracks, in order",
+  );
+  assert.deepEqual(await act("work-play", LISTENER, work, `works/${work}`), {
+    message: "That recording isn't in your Library any more.",
+    refresh: "page",
+  });
+  await assert.rejects(act("work-play", LISTENER, "x", `works/${work}`), /Choose a recording/);
   assert.deepEqual(
     await act("work-favourite", LISTENER, undefined, `works/${work}`),
     { message: "Added to your favourites", refresh: "page" },

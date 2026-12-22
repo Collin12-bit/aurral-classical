@@ -11,7 +11,7 @@ import { applyRequest, requestTags } from "./tag-requests.js";
 import { describeStats, enqueue, libraryIndex, runQueue, runScheduled } from "./tagger.js";
 import { pruneCache } from "./store.js";
 import { albumGroups } from "./model/album-groups.js";
-import { workAction, workPage } from "./model/work-pages.js";
+import { playRecording, workAction, workPage } from "./model/work-pages.js";
 import { homePage } from "./model/home-pages.js";
 import { composerPage } from "./model/composer-pages.js";
 import { goToWork } from "./model/go-to-work.js";
@@ -306,8 +306,9 @@ export default {
       return { destination: { type: "page", page: ADMIN_PAGE } };
     },
 
-    // A work page's buttons: the listener's favourite and recording, and
+    // A work page's buttons: Play on a recording, the listener's favourite and recording, and
     // the admin's default (src/page-actions.js).
+    "work-play": (input) => playRecording(input),
     "work-favourite": (input) => workAction(input, "favourite", true, workWriter(input)),
     "work-unfavourite": (input) => workAction(input, "favourite", false, workWriter(input)),
     "work-pick": (input) => workAction(input, "pick", true, workWriter(input)),
