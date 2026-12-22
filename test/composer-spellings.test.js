@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { tempFolders, MB } from "./helpers.js";
+import { tempFolders, emptyMusicBrainz } from "./helpers.js";
 import { tagAlbum } from "./library-album.js";
 import plugin, { waitForModel } from "../src/index.js";
 import { openCatalogue } from "../src/model/catalogue.js";
@@ -27,7 +27,7 @@ async function library(t, albums) {
     await waitForModel();
     await fs.rm(folders.root, { recursive: true, force: true });
   });
-  const base = { settings: { mbMirror: MB }, libraryFolder: folders.libraryFolder, dataFolder: folders.dataFolder };
+  const base = { settings: { mbMirror: await emptyMusicBrainz(t) }, libraryFolder: folders.libraryFolder, dataFolder: folders.dataFolder };
   for (const [i, album] of albums.entries()) {
     const tagged = await tagAlbum(path.join(folders.libraryFolder, `album-${i}`), { id: 1200 + i, ...album });
     await plugin.albumGroups({ ...base, user: ADMIN, album: tagged });

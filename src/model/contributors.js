@@ -5,6 +5,7 @@
 // an ensemble's own name, never guessed from a person's name.
 import { ENSEMBLE, LIST } from "./credits.js";
 import { creditParts } from "./own-credit.js";
+import { catalogueOwner } from "../works.js";
 import { resolvedName } from "./auto-match.js";
 import { Metadata } from "./metadata.js";
 
@@ -27,18 +28,47 @@ export const PERFORMING_ROLES = new Set(["soloist", "performer", "accompanist", 
 // name ("Johannes Brahms — Mischa Maisky" on a Mendelssohn sonata's movement).
 export function performerNames(hints = {}, composers = list(hints.composer), key = words) {
   const skip = new Set([...composers, ...list(hints.tagged?.composer)].map(key));
-  return creditParts(text(hints.artist) || text(hints.albumArtist), GENERIC_PARTS).filter((name) => !skip.has(key(name)));
+  const names = creditParts(text(hints.artist) || text(hints.albumArtist), GENERIC_PARTS).filter((name) => !skip.has(key(name)));
+  // Nor the one whose catalogue numbers the piece: Liszt, beside Howard, on
+  // his transcription of a Beethoven symphony (S. 464).
+  const owners = catalogueOwner(`${text(hints.title)} ${text(hints.work)}`);
+  const players = owners.length ? names.filter((name) => !owners.includes(words(name).split(" ").at(-1))) : names;
+  return players.length ? players : names;
+}
+
+// Of a recording's performing credits, those who can be playing on it. Many
+// files list a work's composer as an artist, and the credits read from tags
+// then have them playing it: nobody who died before there were records
+// performs, and a tag's credit for someone's own work gives way to anyone
+// else it names. MusicBrainz and an admin are believed otherwise.
+export const FIRST_RECORDS = 1890;
+export function whoPlays(c, workId, people) {
+  if (!people.length) return people;
+  const died = c.db.prepare("SELECT json_extract(data,'$.life.died') AS died FROM entity WHERE id=?");
+  const wrote = c.db.prepare("SELECT 1 FROM credit WHERE target_id=? AND role='composer' AND state='active' AND contributor_id=?");
+  const living = people.filter(({ id }) => {
+    const year = Number(died.get(id)?.died) || null;
+    return year === null || year >= FIRST_RECORDS;
+  });
+  const others = living.filter(({ id, source }) => source !== "derived" || !wrote.get(workId, id));
+  return others.length ? others : living;
 }
 
 const isEnsemble = (name) => ENSEMBLE.test(name);
 // A person's name has at least two words; "Cambridge" after a comma is part
 // of "Choir of King's College, Cambridge", not someone else.
 const personName = (name) => /^\p{Lu}/u.test(name) && name.split(/\s+/).length >= 2;
+// "Orchestra of the Royal Opera House, Covent Garden": what follows a
+// building's name is where it stands.
+const BUILDING = /(?:house|hall|college|school|abbey|cathedral|chapel|church|theat(?:re|er)|oper|opéra)$/iu;
 // "Wiener Philharmoniker, Karl Böhm" and "Martha Argerich & Nelson Freire"
 // are two contributors each; a list whose pieces are not all names stays one.
 function splitList(name) {
   if (!LIST.test(name)) return [name];
   const pieces = name.split(/\s*,\s*|\s+(?:&|and|und|et|e|y|with)\s+/i).map((piece) => piece.trim()).filter(Boolean);
+  for (let i = 1; i < pieces.length; i++)
+    if (isEnsemble(pieces[i - 1]) && BUILDING.test(pieces[i - 1]) && !isEnsemble(pieces[i]) && name.includes(`${pieces[i - 1]}, ${pieces[i]}`))
+      pieces.splice(i - 1, 2, `${pieces[i - 1]}, ${pieces[i]}`);
   return pieces.length > 1 && pieces.every((piece) => isEnsemble(piece) || personName(piece)) ? pieces : [name];
 }
 // An ensemble's role is in its name; everyone else simply performs.
@@ -60,6 +90,21 @@ export function artistIds(hints) {
   return ids.length === 1 && names.length === 1 ? new Map([[words(names[0]), ids[0]]]) : new Map();
 }
 
+// The PERFORMER tag's names, unless the artist tag names other people
+// altogether: a file tagged from another recording ("Franz Liszt — Daniel
+// Barenboim", performed by "Daniil Trifonov") is the artist's, whom the
+// album and the Library go by. An orchestra or a group in the artist tag
+// may well be the tagged players'.
+const PLAYER = /^(.*?)\s*\(([^()]+)\)\s*$/;
+function playersTagged(hints) {
+  const tagged = list(hints.performers);
+  const artists = performerNames(hints).flatMap(splitList);
+  if (!tagged.length || !artists.length || artists.some((name) => isEnsemble(name) || !personName(name))) return tagged;
+  const surnames = new Set(artists.map((name) => words(name).split(" ").at(-1)));
+  const names = [...tagged.map((value) => value.match(PLAYER)?.[1] ?? value), text(hints.conductor)];
+  return tagged.length > artists.length || names.some((name) => isEnsemble(name) || surnames.has(words(name).split(" ").at(-1))) ? tagged : [];
+}
+
 // The credits one track's tags name: { name, kind, role, instrument, mbid }.
 // PERFORMER tags ("Martha Argerich (piano)") name players and instruments;
 // without them the artist tag does. A conductor tag names the conductor.
@@ -73,10 +118,10 @@ export function trackCredits(hints = {}) {
     const kind = isEnsemble(clean) ? "ensemble" : "person";
     credits.push({ name: clean, kind, role: kind === "ensemble" ? ensembleRole(clean) : "performer", instrument, mbid: ids.get(words(clean)) || null });
   };
-  const tagged = list(hints.performers);
+  const tagged = playersTagged(hints);
   if (tagged.length)
     for (const value of tagged) {
-      const [, name, instrument] = value.match(/^(.*?)\s*\(([^()]+)\)\s*$/) || [null, value, null];
+      const [, name, instrument] = value.match(PLAYER) || [null, value, null];
       add(name, instrument?.trim() || null);
     }
   else for (const name of performerNames(hints)) for (const piece of splitList(name)) add(piece);

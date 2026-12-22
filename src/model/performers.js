@@ -2,7 +2,7 @@
 import { groupRecordings, lazyValues, ownedRecordings, reissueState } from "../search/engine.js";
 import { artistFinder, byCatalogue, mbidOf } from "./composers.js";
 import { resolvedName } from "./auto-match.js";
-import { PERFORMING_ROLES } from "./contributors.js";
+import { FIRST_RECORDS, PERFORMING_ROLES } from "./contributors.js";
 import { DisplayValues } from "./presentation.js";
 
 const ROLES = [...PERFORMING_ROLES].map((role) => `'${role}'`).join(",");
@@ -22,7 +22,6 @@ const PERFORMED = `credit k JOIN relation pw ON pw.source_id=k.target_id AND pw.
 // with their own work counts only when it names nobody else and they aren't
 // known to have died (Trifonov playing Trifonov). MusicBrainz and an admin
 // are believed: Rachmaninoff at the piano in his own concerto.
-const FIRST_RECORDS = 1890;
 const TRUSTED = `(NOT ${WROTE_IT} OR k.source!='derived')`;
 
 const diedIn = (c, id) => Number(c.db.prepare("SELECT json_extract(data,'$.life.died') AS died FROM entity WHERE id=?").get(id)?.died) || null;

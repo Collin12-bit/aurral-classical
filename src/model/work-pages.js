@@ -21,7 +21,7 @@ import {
 } from "./presentation.js";
 import { fold } from "../search/normalize.js";
 import { applyAdminMutation } from "./admin-changes.js";
-import { hasOwnedWork } from "./composers.js";
+import { hasOwnedWork, withRecordings } from "./composers.js";
 import { isPerformer } from "./performers.js";
 import {
   aboutPageKey,
@@ -429,7 +429,10 @@ const findRecording = (recordings, id) =>
 const RELATED = 4;
 function relatedWorks(c, metadata, workId, credits) {
   const owned = `SELECT r.work_id AS id,count(DISTINCT r.performance_work_id) AS n FROM realization r
-    JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL WHERE r.work_id!=? AND r.work_id IN`;
+    JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL WHERE r.work_id!=?
+    AND EXISTS(SELECT 1 FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+      JOIN classification k ON k.target_id=t.id AND k.state='classical' WHERE i.realization_id=r.id)
+    AND r.work_id IN`;
   const composers = credits
     .filter((credit) => credit.role === "composer")
     .map((credit) => credit.id);
@@ -482,7 +485,6 @@ function relatedWorks(c, metadata, workId, credits) {
           catalogue: text(row.id, "catalogue"),
           composer: composer ? text(composer, "name") : "",
           composerMbid: composer ? (mbidOf.get(composer)?.record_id ?? "") : "",
-          recordings: row.n,
         };
       })
       .filter((work) => {
@@ -492,7 +494,8 @@ function relatedWorks(c, metadata, workId, credits) {
         return true;
       })
       .slice(0, RELATED);
-  return [...pick(byComposer), ...pick(byForm)];
+  // One recording on two releases counts once, as on the work's own page.
+  return withRecordings(c, [...pick(byComposer), ...pick(byForm)]).works;
 }
 
 // Yours, else the admin's, else the first complete one.

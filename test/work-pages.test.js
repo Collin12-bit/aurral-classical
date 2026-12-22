@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { tempFolders, MB } from "./helpers.js";
+import { tempFolders, emptyMusicBrainz } from "./helpers.js";
 import { tagAlbum, fifth } from "./library-album.js";
 import { pageProblems } from "./page-schema.js";
 import plugin, { waitForModel } from "../src/index.js";
@@ -66,7 +66,7 @@ async function setup(t) {
     ...part,
   });
   const base = {
-    settings: { mbMirror: MB },
+    settings: { mbMirror: await emptyMusicBrainz(t) },
     libraryFolder: folders.libraryFolder,
     dataFolder: folders.dataFolder,
   };
@@ -1077,7 +1077,7 @@ test("a recording of untitled movements lists its tracks and plays them in order
   set.artist = "Moscow State Symphony Orchestra";
   set.tracks = set.tracks.slice(0, 3).map((track) => ({ ...track, title: symphony, work: "", composer: ["Sergei Rachmaninov"] }));
   const album = await tagAlbum(path.join(folders.libraryFolder, "set"), { id: 711, ...set });
-  const base = { settings: { mbMirror: MB }, libraryFolder: folders.libraryFolder, dataFolder: folders.dataFolder };
+  const base = { settings: { mbMirror: await emptyMusicBrainz(t) }, libraryFolder: folders.libraryFolder, dataFolder: folders.dataFolder };
   await plugin.albumGroups({ ...base, user: ADMIN, album });
   await waitForModel();
   const c = await openCatalogue(path.join(folders.dataFolder, "model"));

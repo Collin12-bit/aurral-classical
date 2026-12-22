@@ -4,7 +4,7 @@ import { NUMBERED_SET, numberedPiece, movementTitle, splitTitle, withoutComposer
 import { catalogueNumber, foldedCatalogue } from "../works.js";
 import { composersOf } from "./credits.js";
 import { groupRecordings, ownedRecordings, reissueState } from "../search/engine.js";
-import { performerNames } from "./contributors.js";
+import { PERFORMING_ROLES, performerNames, whoPlays } from "./contributors.js";
 
 const text = (value, fallback) =>
   typeof value === "string" && value.trim() ? value.trim() : fallback;
@@ -148,7 +148,7 @@ export function workMovements(c, metadata, workId) {
 export function credits(c, metadata, targetId) {
   return c.db
     .prepare(
-      `SELECT role,instrument,contributor_id FROM credit
+      `SELECT role,instrument,contributor_id,source FROM credit
        WHERE target_id=? AND state='active' ORDER BY position,id`,
     )
     .all(targetId)
@@ -156,6 +156,7 @@ export function credits(c, metadata, targetId) {
       role: row.role,
       instrument: row.instrument,
       id: row.contributor_id,
+      source: row.source,
       name: entityValue(
         metadata,
         row.contributor_id,
@@ -492,12 +493,15 @@ function recordingEntry(c, metadata, workId, movements, id, entries, fact, relea
     .prepare("SELECT source_id FROM relation WHERE kind='recording_performance' AND target_id=? ORDER BY source_id")
     .all(performanceId)
     .map((row) => row.source_id);
-  const performers = credits(c, metadata, performanceId).filter((credit) => credit.role !== "composer");
+  const all = credits(c, metadata, performanceId);
+  const playing = new Set(whoPlays(c, workId, all.filter((credit) => PERFORMING_ROLES.has(credit.role))));
+  const credited = all.filter((credit) => !PERFORMING_ROLES.has(credit.role) || playing.has(credit));
+  const performers = credited.filter((credit) => credit.role !== "composer");
   const first = evidenceOf(entries[0]);
   const album = text(entries[0].realization_label, text(first.hints?.album, ""));
   const artist = performers.length
-    ? performers.map((credit) => credit.name).join(", ")
-    : text(first.hints?.artist, text(first.hints?.albumArtist, ""));
+    ? [...new Set(performers.map((credit) => credit.name))].join(", ")
+    : performerNames(first.hints || {}, composersOf(first.hints || {}), words).join(", ");
   const items = entries.map((entry) =>
     queueItem(
       metadata,
@@ -515,7 +519,7 @@ function recordingEntry(c, metadata, workId, movements, id, entries, fact, relea
     label: [artist, album].filter(Boolean).join(" · ") || `Recording ${index + 1}`,
     albumId: first.albumId == null ? null : String(first.albumId),
     recordingIds,
-    credits: credits(c, metadata, performanceId),
+    credits: credited,
     performer: fact?.performerNames?.join(", ") || artist,
     year: fact?.year ?? null,
     recordLabel: fact?.label || "",

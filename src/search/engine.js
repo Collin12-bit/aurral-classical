@@ -4,7 +4,7 @@
 // rebuilt from the catalogue whenever its stamp changes, never edited by hand.
 // One document per work, movement, owned recording, contributor and album.
 import { transaction } from "../model/database.js";
-import { PERFORMING_ROLES, performerNames } from "../model/contributors.js";
+import { PERFORMING_ROLES, performerNames, whoPlays } from "../model/contributors.js";
 import { catalogueKeys, fold, keyMatches, parseQuery, skeleton, words } from "./normalize.js";
 
 // skeleton: another spelling of a document's own name; composerSkeleton: of
@@ -146,7 +146,7 @@ export function ownedRecordings(c, tracks = undefined, values = undefined, { wor
     )
     .all(...(workId ? [workId] : []));
   const credits = c.db.prepare(
-    `SELECT k.role,k.instrument,k.contributor_id FROM relation pw JOIN credit k ON k.target_id=pw.source_id
+    `SELECT k.role,k.instrument,k.contributor_id,k.source FROM relation pw JOIN credit k ON k.target_id=pw.source_id
      JOIN entity e ON e.id=k.contributor_id AND e.deleted_at IS NULL WHERE pw.id=? AND k.state='active' ORDER BY k.position,k.id`,
   );
   const byRealization = new Map();
@@ -159,8 +159,8 @@ export function ownedRecordings(c, tracks = undefined, values = undefined, { wor
   const recordings = [];
   for (const recording of byRealization.values()) {
     const first = recording.items[0].track;
-    const people = credits.all(recording.performanceWorkId).map((row) => ({ id: row.contributor_id, role: row.role, instrument: row.instrument, name: text(values.get(row.contributor_id)?.name) || "Unknown" }));
-    const performers = people.filter((p) => PERFORMER_ROLES.has(p.role));
+    const people = credits.all(recording.performanceWorkId).map((row) => ({ id: row.contributor_id, role: row.role, instrument: row.instrument, source: row.source, name: text(values.get(row.contributor_id)?.name) || "Unknown" }));
+    const performers = whoPlays(c, recording.workId, people.filter((p) => PERFORMER_ROLES.has(p.role)));
     // Without credits, the track's own artist names who plays.
     const tagged = performers.length ? [] : performerNames(first.hints, list(first.hints.composer), fold);
     const albums = [...new Set(recording.items.map((item) => item.track.albumId).filter(Boolean))];
@@ -183,14 +183,15 @@ export function ownedRecordings(c, tracks = undefined, values = undefined, { wor
       trackMs: trackMs.map((entry) => entry.ms),
       people: performers,
       taggedPerformers: tagged,
-      performerNames: performers.length ? performers.map((p) => p.name) : tagged,
+      performerNames: performers.length ? [...new Set(performers.map((p) => p.name))] : tagged,
       albums,
       album: text(recording.label) || text(first.hints.album),
       label: text(first.hints.label),
       year: yearOf(first.hints.date) ?? yearOf(first.hints.year),
       mbids,
       parts,
-      durationMs: [...parts.values()].reduce((sum, ms) => sum + ms, 0),
+      // A track holding several movements plays once.
+      durationMs: trackMs.reduce((sum, entry) => sum + entry.ms, 0),
       live: LIVE.test(`${first.hints.album || ""} ${recording.label || ""}`),
     });
   }

@@ -36609,27 +36609,18 @@ UPDATE crawl_artist SET listed_at=0 WHERE EXISTS(SELECT 1 FROM json_each(crawl_a
 DELETE FROM model_job WHERE key='library_crawl' AND state='done';
 `
   },
-  // Albums scanned again for the rules that now place them: those whose
-  // files share a folder with another album's (one release Aurral lists
-  // twice), and recordings of a work with movements whose tracks are on none.
+  // Every classical album is scanned again for the rules that now place its
+  // tracks, and its artists listed again so that the crawl finds it due.
   {
     version: 9,
     sql: `
-CREATE TEMP TABLE placed AS SELECT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album_id,json_extract(t.evidence,'$.hints.album') AS title,
- rtrim(json_extract(t.evidence,'$.path'),replace(json_extract(t.evidence,'$.path'),'/','')) AS folder
+CREATE TEMP TABLE rescan AS SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album_id
  FROM track_link t JOIN classification k ON k.target_id=t.id AND k.state='classical' WHERE t.state='active';
-CREATE TEMP TABLE rescan AS SELECT DISTINCT album_id FROM placed WHERE (folder,title) IN
- (SELECT folder,title FROM placed GROUP BY folder,title HAVING count(DISTINCT album_id)>1);
-INSERT INTO rescan SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) FROM realization_item i
- JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
- WHERE i.realization_id IN (SELECT realization_id FROM realization_item GROUP BY realization_id HAVING count(*)>2 AND count(movement_id)=0)
- AND EXISTS(SELECT 1 FROM realization r JOIN relation m ON m.kind='movement' AND m.source_id=r.work_id WHERE r.id=i.realization_id);
 UPDATE album_source SET signature=NULL,scanned_at=NULL WHERE album_id IN (SELECT album_id FROM rescan);
 UPDATE crawl_artist SET listed_at=0
  WHERE EXISTS(SELECT 1 FROM json_each(crawl_artist.albums) j WHERE j.value IN (SELECT album_id FROM rescan));
 DELETE FROM model_job WHERE key='library_crawl' AND state='done' AND EXISTS(SELECT 1 FROM rescan);
 DROP TABLE rescan;
-DROP TABLE placed;
 `
   }
 ];
@@ -36805,6 +36796,14 @@ async function openDatabase(folder2, { migrations: migrations2 = migrations, max
     db.close();
     throw error;
   }
+}
+var compiled = /* @__PURE__ */ new WeakMap();
+function prepared(db, sql) {
+  let statements = compiled.get(db);
+  if (!statements) compiled.set(db, statements = /* @__PURE__ */ new Map());
+  let statement = statements.get(sql);
+  if (!statement) statements.set(sql, statement = db.prepare(sql));
+  return statement;
 }
 var activeTransactions = /* @__PURE__ */ new WeakSet();
 function transaction(db, run) {
@@ -37417,22 +37416,16 @@ var Metadata = class {
     );
   }
   resolveField(target, field, { acceptProviderChange = false } = {}) {
-    const pin = this.db.prepare(
-      "SELECT assertion_id FROM pinned_override WHERE target_id=? AND field=?"
-    ).get(target, field);
-    const rows = this.db.prepare(
-      "SELECT *,rowid AS ordinal FROM assertion WHERE target_id=? AND field=? AND state='active' ORDER BY rowid DESC"
-    ).all(target, field);
+    const pin = prepared(this.db, "SELECT assertion_id FROM pinned_override WHERE target_id=? AND field=?").get(target, field);
+    const rows = prepared(this.db, "SELECT *,rowid AS ordinal FROM assertion WHERE target_id=? AND field=? AND state='active' ORDER BY rowid DESC").all(target, field);
     const providers = rows.filter((r) => r.source === "provider").sort(
       (a, b) => providerOrder[a.provider] - providerOrder[b.provider] || b.ordinal - a.ordinal
     );
-    const previous = this.db.prepare(
-      `SELECT a.* FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id
-      WHERE f.target_id=? AND f.field=?`
-    ).get(target, field);
+    const previous = prepared(this.db, `SELECT a.* FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id
+      WHERE f.target_id=? AND f.field=?`).get(target, field);
     let chosen;
     if (pin)
-      chosen = this.db.prepare("SELECT * FROM assertion WHERE id=?").get(pin.assertion_id);
+      chosen = prepared(this.db, "SELECT * FROM assertion WHERE id=?").get(pin.assertion_id);
     else if (!acceptProviderChange && previous?.source === "provider" && ["stale", "deleted", "conflict"].includes(previous.state))
       chosen = previous;
     else
@@ -37683,13 +37676,32 @@ var GENERIC_PARTS = /\s+[—–]\s+|\s*;\s*/;
 var PERFORMING_ROLES = /* @__PURE__ */ new Set(["soloist", "performer", "accompanist", "conductor", "orchestra", "ensemble", "choir"]);
 function performerNames(hints = {}, composers = list(hints.composer), key = words) {
   const skip = new Set([...composers, ...list(hints.tagged?.composer)].map(key));
-  return creditParts(text(hints.artist) || text(hints.albumArtist), GENERIC_PARTS).filter((name) => !skip.has(key(name)));
+  const names = creditParts(text(hints.artist) || text(hints.albumArtist), GENERIC_PARTS).filter((name) => !skip.has(key(name)));
+  const owners = catalogueOwner(`${text(hints.title)} ${text(hints.work)}`);
+  const players = owners.length ? names.filter((name) => !owners.includes(words(name).split(" ").at(-1))) : names;
+  return players.length ? players : names;
+}
+var FIRST_RECORDS = 1890;
+function whoPlays(c, workId, people) {
+  if (!people.length) return people;
+  const died = c.db.prepare("SELECT json_extract(data,'$.life.died') AS died FROM entity WHERE id=?");
+  const wrote = c.db.prepare("SELECT 1 FROM credit WHERE target_id=? AND role='composer' AND state='active' AND contributor_id=?");
+  const living = people.filter(({ id }) => {
+    const year2 = Number(died.get(id)?.died) || null;
+    return year2 === null || year2 >= FIRST_RECORDS;
+  });
+  const others = living.filter(({ id, source }) => source !== "derived" || !wrote.get(workId, id));
+  return others.length ? others : living;
 }
 var isEnsemble = (name) => ENSEMBLE.test(name);
 var personName = (name) => new RegExp("^\\p{Lu}", "u").test(name) && name.split(/\s+/).length >= 2;
+var BUILDING = /(?:house|hall|college|school|abbey|cathedral|chapel|church|theat(?:re|er)|oper|opéra)$/iu;
 function splitList(name) {
   if (!LIST.test(name)) return [name];
   const pieces = name.split(/\s*,\s*|\s+(?:&|and|und|et|e|y|with)\s+/i).map((piece) => piece.trim()).filter(Boolean);
+  for (let i = 1; i < pieces.length; i++)
+    if (isEnsemble(pieces[i - 1]) && BUILDING.test(pieces[i - 1]) && !isEnsemble(pieces[i]) && name.includes(`${pieces[i - 1]}, ${pieces[i]}`))
+      pieces.splice(i - 1, 2, `${pieces[i - 1]}, ${pieces[i]}`);
   return pieces.length > 1 && pieces.every((piece) => isEnsemble(piece) || personName(piece)) ? pieces : [name];
 }
 function ensembleRole(name) {
@@ -37702,6 +37714,15 @@ function artistIds(hints) {
   const names = creditParts(text(hints.artist) || text(hints.albumArtist), GENERIC_PARTS).flatMap(splitList);
   return ids.length === 1 && names.length === 1 ? /* @__PURE__ */ new Map([[words(names[0]), ids[0]]]) : /* @__PURE__ */ new Map();
 }
+var PLAYER = /^(.*?)\s*\(([^()]+)\)\s*$/;
+function playersTagged(hints) {
+  const tagged = list(hints.performers);
+  const artists2 = performerNames(hints).flatMap(splitList);
+  if (!tagged.length || !artists2.length || artists2.some((name) => isEnsemble(name) || !personName(name))) return tagged;
+  const surnames = new Set(artists2.map((name) => words(name).split(" ").at(-1)));
+  const names = [...tagged.map((value) => value.match(PLAYER)?.[1] ?? value), text(hints.conductor)];
+  return tagged.length > artists2.length || names.some((name) => isEnsemble(name) || surnames.has(words(name).split(" ").at(-1))) ? tagged : [];
+}
 function trackCredits(hints = {}) {
   const conductor = text(hints.conductor);
   const ids = artistIds(hints);
@@ -37712,10 +37733,10 @@ function trackCredits(hints = {}) {
     const kind = isEnsemble(clean4) ? "ensemble" : "person";
     credits2.push({ name: clean4, kind, role: kind === "ensemble" ? ensembleRole(clean4) : "performer", instrument, mbid: ids.get(words(clean4)) || null });
   };
-  const tagged = list(hints.performers);
+  const tagged = playersTagged(hints);
   if (tagged.length)
     for (const value of tagged) {
-      const [, name, instrument] = value.match(/^(.*?)\s*\(([^()]+)\)\s*$/) || [null, value, null];
+      const [, name, instrument] = value.match(PLAYER) || [null, value, null];
       add(name, instrument?.trim() || null);
     }
   else for (const name of performerNames(hints)) for (const piece of splitList(name)) add(piece);
@@ -38056,7 +38077,7 @@ function ownedRecordings(c, tracks = void 0, values = void 0, { workId = null } 
        ORDER BY r.id,i.sequence,i.occurrence,i.id`
   ).all(...workId ? [workId] : []);
   const credits2 = c.db.prepare(
-    `SELECT k.role,k.instrument,k.contributor_id FROM relation pw JOIN credit k ON k.target_id=pw.source_id
+    `SELECT k.role,k.instrument,k.contributor_id,k.source FROM relation pw JOIN credit k ON k.target_id=pw.source_id
      JOIN entity e ON e.id=k.contributor_id AND e.deleted_at IS NULL WHERE pw.id=? AND k.state='active' ORDER BY k.position,k.id`
   );
   const byRealization = /* @__PURE__ */ new Map();
@@ -38069,8 +38090,8 @@ function ownedRecordings(c, tracks = void 0, values = void 0, { workId = null } 
   const recordings = [];
   for (const recording of byRealization.values()) {
     const first = recording.items[0].track;
-    const people = credits2.all(recording.performanceWorkId).map((row3) => ({ id: row3.contributor_id, role: row3.role, instrument: row3.instrument, name: text2(values.get(row3.contributor_id)?.name) || "Unknown" }));
-    const performers = people.filter((p) => PERFORMER_ROLES.has(p.role));
+    const people = credits2.all(recording.performanceWorkId).map((row3) => ({ id: row3.contributor_id, role: row3.role, instrument: row3.instrument, source: row3.source, name: text2(values.get(row3.contributor_id)?.name) || "Unknown" }));
+    const performers = whoPlays(c, recording.workId, people.filter((p) => PERFORMER_ROLES.has(p.role)));
     const tagged = performers.length ? [] : performerNames(first.hints, list2(first.hints.composer), fold);
     const albums = [...new Set(recording.items.map((item) => item.track.albumId).filter(Boolean))];
     const mbids = [...new Set(recording.items.map((item) => item.track.hints.recordingMbid).filter(Boolean))].sort();
@@ -38092,14 +38113,15 @@ function ownedRecordings(c, tracks = void 0, values = void 0, { workId = null } 
       trackMs: trackMs.map((entry) => entry.ms),
       people: performers,
       taggedPerformers: tagged,
-      performerNames: performers.length ? performers.map((p) => p.name) : tagged,
+      performerNames: performers.length ? [...new Set(performers.map((p) => p.name))] : tagged,
       albums,
       album: text2(recording.label) || text2(first.hints.album),
       label: text2(first.hints.label),
       year: yearOf(first.hints.date) ?? yearOf(first.hints.year),
       mbids,
       parts,
-      durationMs: [...parts.values()].reduce((sum, ms) => sum + ms, 0),
+      // A track holding several movements plays once.
+      durationMs: trackMs.reduce((sum, entry) => sum + entry.ms, 0),
       live: LIVE.test(`${first.hints.album || ""} ${recording.label || ""}`)
     });
   }
@@ -38656,9 +38678,8 @@ function linkReissues(c, { albumId = null } = {}) {
              JOIN track_link t ON t.id=s.track_link_id WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?`
   ).all(String(albumId)).map((row3) => row3.work_id);
   if (works && !works.length) return 0;
-  const tracks = classicalTracks(c);
-  const values = resolvedValues(c);
-  const recordings = works ? works.flatMap((workId) => ownedRecordings(c, tracks, values, { workId })) : ownedRecordings(c, tracks, values);
+  const values = works ? lazyValues(c) : resolvedValues(c);
+  const recordings = works ? works.flatMap((workId) => ownedRecordings(c, void 0, values, { workId })) : ownedRecordings(c, classicalTracks(c), values);
   const { linked, unlinked } = reissueState(c);
   let added = 0;
   const byWork = /* @__PURE__ */ new Map();
@@ -38805,9 +38826,9 @@ function creditedNames(hints, composers) {
   ].map(clean2).filter(Boolean);
 }
 var ownedNumberKey = (row3, title) => catalogueOwner(title).length && foldedCatalogue(title) ? `${row3.instance_id}\0${row3.evidence.albumId}\0${foldedCatalogue(title)}` : null;
-function ownedCatalogueOwners(prepared) {
+function ownedCatalogueOwners(prepared2) {
   const counts = /* @__PURE__ */ new Map();
-  for (const { row: row3, hints, proposal, rawComposers } of prepared) {
+  for (const { row: row3, hints, proposal, rawComposers } of prepared2) {
     const key = proposal && ownedNumberKey(row3, proposal.title);
     if (!key) continue;
     const owners = catalogueOwner(proposal.title);
@@ -38867,7 +38888,7 @@ function candidates(catalogue, albumId = null, allowStructuredTitles = false, pr
     if (!head || !hints.composer?.length || isCollectionLike(head) || namesComposer(head, hints.composer)) return null;
     return (sharedHeads.get(`${row3.evidence.albumId}\0${words3(head)}`) || 0) >= 2 ? { title: head, evidence: "work-tag" } : null;
   };
-  const prepared = [];
+  const prepared2 = [];
   for (const row3 of rows) {
     const tagged = row3.evidence.hints || {};
     const hints = { ...tagged, title: withoutComposer(tagged.title, tagged.composer) };
@@ -38897,10 +38918,10 @@ function candidates(catalogue, albumId = null, allowStructuredTitles = false, pr
         (hints.composer?.length ? hints.composer : provider?.composers?.length ? provider.composers : credit?.composers || []).map(clean2).filter(Boolean)
       )
     ];
-    prepared.push({ row: row3, tagged, hints, offered, own, provider, local, proposal, credit, rawComposers });
+    prepared2.push({ row: row3, tagged, hints, offered, own, provider, local, proposal, credit, rawComposers });
   }
-  const owners = ownedCatalogueOwners(prepared);
-  for (const { row: row3, tagged, hints, offered, own, provider, local, proposal, credit, rawComposers: tagComposers } of prepared) {
+  const owners = ownedCatalogueOwners(prepared2);
+  for (const { row: row3, tagged, hints, offered, own, provider, local, proposal, credit, rawComposers: tagComposers } of prepared2) {
     let rawComposers = tagComposers;
     let movementComposers = null;
     const majority = proposal && owners.get(ownedNumberKey(row3, proposal.title));
@@ -39276,27 +39297,48 @@ function stripWorkPrefixOnce(title, workTitle2) {
   return text6;
 }
 function resolvedName(catalogue, id, field) {
-  const row3 = catalogue.db.prepare(
+  const row3 = prepared(
+    catalogue.db,
     `SELECT a.value FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id
-       WHERE f.target_id=? AND f.field=?`
+     WHERE f.target_id=? AND f.field=?`
   ).get(id, field);
   return row3 ? JSON.parse(row3.value) : null;
 }
 function composerNames(catalogue, work) {
-  return catalogue.db.prepare(
+  return prepared(
+    catalogue.db,
     `SELECT c.contributor_id AS id FROM credit c JOIN entity e ON e.id=c.contributor_id
-       WHERE c.target_id=? AND c.role='composer' AND c.state='active' AND e.deleted_at IS NULL ORDER BY c.position`
+     WHERE c.target_id=? AND c.role='composer' AND c.state='active' AND e.deleted_at IS NULL ORDER BY c.position`
   ).all(work).map((row3) => resolvedName(catalogue, row3.id, "name")).filter((name) => typeof name === "string" && name.trim());
 }
+var namesOfAll = (catalogue, kind, field) => new Map(
+  prepared(
+    catalogue.db,
+    `SELECT e.id,a.value FROM entity e JOIN field_resolution f ON f.target_id=e.id AND f.field=? JOIN assertion a ON a.id=f.assertion_id
+       WHERE e.kind=? AND e.deleted_at IS NULL`
+  ).all(field, kind).map((row3) => [row3.id, JSON.parse(row3.value)])
+);
 function catalogueIndex(catalogue) {
   const works = /* @__PURE__ */ new Map(), aliases = /* @__PURE__ */ new Map();
-  for (const { id } of catalogue.db.prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").all()) {
-    const title = resolvedName(catalogue, id, "title");
-    const composers = composerNames(catalogue, id);
+  const titles = namesOfAll(catalogue, "work", "title");
+  const otherTitles = namesOfAll(catalogue, "work", "aliases");
+  const names = namesOfAll(catalogue, "person", "name");
+  for (const [id, name] of namesOfAll(catalogue, "ensemble", "name")) names.set(id, name);
+  const wrote = Map.groupBy(
+    prepared(
+      catalogue.db,
+      `SELECT c.target_id AS work,c.contributor_id AS id FROM credit c JOIN entity e ON e.id=c.contributor_id
+       WHERE c.role='composer' AND c.state='active' AND e.deleted_at IS NULL ORDER BY c.position`
+    ).all(),
+    (row3) => row3.work
+  );
+  for (const { id } of prepared(catalogue.db, "SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").all()) {
+    const title = titles.get(id);
+    const composers = (wrote.get(id) || []).map((row3) => names.get(row3.id)).filter((name) => typeof name === "string" && name.trim());
     if (typeof title !== "string" || !composers.length) continue;
     const key = workKey(title, composers);
     works.set(key, [...works.get(key) || [], id]);
-    const other = resolvedName(catalogue, id, "aliases");
+    const other = otherTitles.get(id);
     for (const alias of Array.isArray(other) ? other : []) {
       const aliasKey = workKey(String(alias), composers);
       if (aliasKey !== key) aliases.set(aliasKey, [.../* @__PURE__ */ new Set([...aliases.get(aliasKey) || [], id])]);
@@ -39306,14 +39348,16 @@ function catalogueIndex(catalogue) {
 }
 function composerPeople(catalogue) {
   const people = /* @__PURE__ */ new Map();
-  for (const { id } of catalogue.db.prepare("SELECT id FROM entity WHERE kind='person' AND deleted_at IS NULL ORDER BY created_at,id").all()) {
-    const name = resolvedName(catalogue, id, "name");
+  const named = namesOfAll(catalogue, "person", "name");
+  const others = namesOfAll(catalogue, "person", "aliases");
+  for (const { id } of prepared(catalogue.db, "SELECT id FROM entity WHERE kind='person' AND deleted_at IS NULL ORDER BY created_at,id").all()) {
+    const name = named.get(id);
     if (typeof name !== "string" || !words3(name)) continue;
-    const other = resolvedName(catalogue, id, "aliases");
+    const other = others.get(id);
     const names = [
       name,
       ...Array.isArray(other) ? other : [],
-      ...catalogue.db.prepare("SELECT text FROM alias WHERE entity_id=?").all(id).map((a) => a.text)
+      ...prepared(catalogue.db, "SELECT text FROM alias WHERE entity_id=?").all(id).map((a) => a.text)
     ];
     for (const spelling of names) {
       const key = words3(String(spelling));
@@ -39423,9 +39467,10 @@ function sharesWord(a, b) {
   return !x.size || !y.size || [...x].some((n) => y.has(n));
 }
 function workMovements(catalogue, work) {
-  return catalogue.db.prepare(
+  return prepared(
+    catalogue.db,
     `SELECT r.target_id AS id,r.position FROM relation r JOIN entity e ON e.id=r.target_id
-       WHERE r.kind='movement' AND r.source_id=? AND e.deleted_at IS NULL ORDER BY r.position`
+     WHERE r.kind='movement' AND r.source_id=? AND e.deleted_at IS NULL ORDER BY r.position`
   ).all(work).map((row3) => {
     const title = resolvedName(catalogue, row3.id, "title") || "";
     return { ...row3, title, ...movementParts(title) };
@@ -41611,6 +41656,10 @@ function settleContributorReviews(catalogue, albumId, actor) {
     catalogue.audit("review.auto_resolve", review.target_id, { review: review.id, reason: "decided-by-rule" }, actor);
   }
 }
+var partsNotTakes = (run) => {
+  const lengths = run.map((item) => Number(item.evidence.durationMs) || 0);
+  return run.length > 2 || Math.min(...lengths) < Math.max(...lengths) * 0.75;
+};
 function joinSplitAlbums(catalogue, albumId, actor) {
   const db = catalogue.db;
   const releaseOf2 = (evidence) => evidence.path && evidence.hints?.album ? JSON.stringify([evidence.path.slice(0, evidence.path.lastIndexOf("/")), words3(evidence.hints.album), words3(evidence.hints.albumArtist || "")]) : null;
@@ -41618,6 +41667,7 @@ function joinSplitAlbums(catalogue, albumId, actor) {
     const evidence = JSON.parse(text6);
     return { track: id, evidence, release: releaseOf2(evidence), albumId: String(evidence.albumId), discNumber: Number(evidence.hints?.discNumber) || 1, trackNumber: Number(evidence.hints?.trackNumber) };
   };
+  const onRelease = (track) => track.albumId === String(albumId) || here.has(track.release);
   const here = new Set(albumTracks(catalogue, albumId).map(({ evidence }) => releaseOf2(evidence)).filter(Boolean));
   if (!here.size) return;
   const rows = db.prepare(
@@ -41628,35 +41678,63 @@ function joinSplitAlbums(catalogue, albumId, actor) {
          JOIN segment s2 ON s2.id=i2.segment_id JOIN track_link t2 ON t2.id=s2.track_link_id
          WHERE CAST(json_extract(t2.evidence,'$.albumId') AS TEXT)=?)`
   ).all(String(albumId)).map((row3) => ({ ...row3, ...placeOf(row3) }));
-  const inWork = [...Map.groupBy(rows.filter((row3) => here.has(row3.release)), (row3) => JSON.stringify([row3.work, row3.release])).values()].filter(
-    (items) => new Set(items.map((item) => item.albumId)).size > 1
+  const inWork = [...Map.groupBy(rows.filter(onRelease), (row3) => row3.work).values()].filter(
+    (items) => new Set(items.map((item) => item.realization)).size > 1
   );
   if (!inWork.length) return;
-  const orders = /* @__PURE__ */ new Map();
-  const orderOf = (release) => {
-    if (!orders.has(release)) {
-      const folder2 = `${JSON.parse(release)[0]}/`;
-      const tracks = db.prepare("SELECT id,evidence FROM track_link WHERE state='active' AND substr(json_extract(evidence,'$.path'),1,?)=?").all([...folder2].length, folder2).map(placeOf).filter((track) => track.release === release).sort(albumOrder);
-      const clear = tracks.every((track, i) => Number.isSafeInteger(track.trackNumber) && (!i || albumOrder({ ...tracks[i - 1], id: "" }, { ...track, id: "" })));
-      orders.set(release, clear ? new Map(tracks.map((track, i) => [track.track, i])) : null);
-    }
-    return orders.get(release);
-  };
-  const itemCount = db.prepare("SELECT count(*) AS n FROM realization_item WHERE realization_id=?");
+  const folders = [...here].map((release) => `${JSON.parse(release)[0]}/`);
+  const place2 = (track) => track.discNumber * 1e5 + track.trackNumber;
+  const places = [
+    ...new Set(
+      db.prepare(
+        `SELECT DISTINCT id,evidence FROM track_link t WHERE state='active' AND (CAST(json_extract(evidence,'$.albumId') AS TEXT)=?
+             OR EXISTS(SELECT 1 FROM json_each(?) f WHERE substr(json_extract(t.evidence,'$.path'),1,length(f.value))=f.value))`
+      ).all(String(albumId), JSON.stringify(folders)).map(placeOf).filter((track) => onRelease(track) && Number.isSafeInteger(track.trackNumber)).map(place2)
+    )
+  ].sort((a, b) => a - b);
+  const order2 = new Map(places.map((at2, i) => [at2, i]));
+  const at = (item) => order2.get(place2(item));
+  const filed = new Set(
+    db.prepare(
+      `SELECT DISTINCT t.id,t.evidence FROM track_link t JOIN segment s ON s.track_link_id=t.id JOIN realization_item i ON i.segment_id=s.id
+         WHERE t.state='active' AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?`
+    ).all(String(albumId)).map((row3) => place2(placeOf(row3)))
+  );
+  const itemCount = db.prepare(
+    `SELECT count(*) AS n FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+     WHERE i.realization_id=?`
+  );
+  const gone = db.prepare(
+    `SELECT i.id AS item,i.movement_id,t.id,t.evidence FROM realization_item i JOIN segment s ON s.id=i.segment_id
+     JOIN track_link t ON t.id=s.track_link_id AND t.state!='active' WHERE i.realization_id=? ORDER BY i.sequence`
+  );
   const chosen = db.prepare(
     "SELECT 1 FROM user_work_state WHERE picked_realization_id=? UNION SELECT 1 FROM admin_work_pick WHERE realization_id=? UNION SELECT 1 FROM user_recording_state WHERE performance_id=?"
   );
   const performanceOf = db.prepare("SELECT source_id FROM relation WHERE id=?");
-  const players = ({ evidence }) => performerNames(evidence.hints, composersOf(evidence.hints)).map(words3);
+  const composerNames2 = db.prepare(
+    `SELECT json_extract(a.value,'$') AS name FROM credit k JOIN field_resolution f ON f.target_id=k.contributor_id AND f.field='name'
+     JOIN assertion a ON a.id=f.assertion_id WHERE k.target_id=? AND k.role='composer' AND k.state='active'`
+  );
+  const players = ({ work, evidence: { hints } }) => {
+    const names = [hints.conductor, ...(hints.performers || []).map((name) => String(name).replace(/\s*\([^()]*\)\s*$/, "")), ...performerNames(hints, composersOf(hints))];
+    const wrote = new Set([...composersOf(hints), ...composerNames2.all(work).map((row3) => String(row3.name))].map((name) => fold(name).split(" ").at(-1)));
+    return names.filter((name) => typeof name === "string" && name.trim()).map(fold).filter((name) => !wrote.has(name.split(" ").at(-1)));
+  };
+  const together = (a, b) => {
+    const [one, two] = [players(a), players(b)];
+    return !one.length || !two.length || one.some((name) => two.includes(name));
+  };
   for (const items of inWork) {
-    const { work, release } = items[0];
-    const order2 = orderOf(release);
-    if (!order2) continue;
-    items.sort((a, b) => order2.get(a.track) - order2.get(b.track) || a.sequence - b.sequence);
+    const { work } = items[0];
+    const held2 = new Map(items.map((item) => [item.track, at(item)]));
+    if ([...held2.values()].includes(void 0) || new Set(held2.values()).size !== held2.size) continue;
+    items.sort((a, b) => at(a) - at(b) || a.sequence - b.sequence);
+    const between = (from, to) => places.slice(from + 1, to).some((spot) => filed.has(spot));
     const runs = [];
     for (const item of items) {
       const last2 = runs.at(-1)?.at(-1);
-      const joins = last2 && order2.get(item.track) - order2.get(last2.track) <= 1 && (item.realization === last2.realization || players(item).some((name) => players(last2).includes(name)));
+      const joins = last2 && (runs.at(-1).some((other) => other.realization === item.realization) || at(item) - at(last2) <= 2 && !between(at(last2), at(item)) && together(item, last2));
       if (joins) runs.at(-1).push(item);
       else runs.push([item]);
     }
@@ -41665,14 +41743,14 @@ function joinSplitAlbums(catalogue, albumId, actor) {
     const ids = [work, ...movements.map((m) => m.id)];
     for (const run of runs) {
       const realizations = [...new Set(run.map((item) => item.realization))];
-      if (realizations.length < 2 || new Set(run.map((item) => item.albumId)).size < 2) continue;
+      if (realizations.length < 2) continue;
       if (realizations.some((id) => itemCount.get(id).n !== run.filter((item) => item.realization === id).length)) continue;
       const placed = run.filter((item) => item.movement_id);
       const titles = new Map(run.map((item) => [item.track, recordingTitle(item.evidence.hints.title)]));
       const different = new Set(titles.values()).size;
       const untitled = !placed.length && different === 1;
       if (untitled) {
-        if (!MULTI_MOVEMENT.test(title) || isCollectionLike(title)) continue;
+        if (isCollectionLike(title) || !MULTI_MOVEMENT.test(title) && !partsNotTakes(run)) continue;
         if (movements.length && run.length > movements.length) continue;
       } else if (new Set(placed.map((item) => item.movement_id)).size !== placed.length || placed.length !== run.length && different !== titles.size) continue;
       if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
@@ -41684,12 +41762,21 @@ function joinSplitAlbums(catalogue, albumId, actor) {
       const inOrder2 = untitled && run.length === movements.length;
       const now = Date.now();
       transaction(db, () => {
+        const taken = new Set(run.flatMap((item) => [item.movement_id, place2(item)]).filter(Boolean));
+        const left = realizations.flatMap((id) => gone.all(id));
+        const kept = left.filter((item) => {
+          if (!taken.has(item.movement_id) && !taken.has(place2(placeOf(item)))) return true;
+          catalogue.detachItem(item.item, { dropRecording: true });
+          return false;
+        });
+        kept.forEach((item, i) => db.prepare("UPDATE realization_item SET realization_id=?,sequence=? WHERE id=?").run(target, 3e6 + i, item.item));
         run.forEach((item, i) => db.prepare("UPDATE realization_item SET realization_id=?,sequence=? WHERE id=?").run(target, 2e6 + i, item.item));
         run.forEach((item, i) => {
           const movement = inOrder2 ? movements[i].id : item.movement_id;
           db.prepare("UPDATE realization_item SET sequence=?,movement_id=?,occurrence=? WHERE id=?").run(i + 1, movement, movement ? 1 : i + 1, item.item);
           if (inOrder2) db.prepare("UPDATE recording_content SET movement_id=? WHERE id IN (SELECT content_id FROM segment_content WHERE segment_id=?)").run(movement, item.segment);
         });
+        kept.forEach((item, i) => db.prepare("UPDATE realization_item SET sequence=?,occurrence=? WHERE id=?").run(run.length + i + 1, item.movement_id ? 1 : run.length + i + 1, item.item));
         for (const other of realizations) {
           if (other === target) continue;
           const { pw } = run.find((item) => item.realization === other);
@@ -41864,12 +41951,13 @@ function workMovements2(c, metadata, workId) {
 }
 function credits(c, metadata, targetId) {
   return c.db.prepare(
-    `SELECT role,instrument,contributor_id FROM credit
+    `SELECT role,instrument,contributor_id,source FROM credit
        WHERE target_id=? AND state='active' ORDER BY position,id`
   ).all(targetId).map((row3) => ({
     role: row3.role,
     instrument: row3.instrument,
     id: row3.contributor_id,
+    source: row3.source,
     name: entityValue(
       metadata,
       row3.contributor_id,
@@ -42103,10 +42191,13 @@ function recordingEntry(c, metadata, workId, movements, id, entries, fact, relea
   const present = new Set(entries.flatMap((entry) => entry.movement_ids).filter(Boolean));
   const performanceId = c.db.prepare("SELECT source_id FROM relation WHERE id=?").get(entries[0].performance_work_id)?.source_id;
   const recordingIds = c.db.prepare("SELECT source_id FROM relation WHERE kind='recording_performance' AND target_id=? ORDER BY source_id").all(performanceId).map((row3) => row3.source_id);
-  const performers = credits(c, metadata, performanceId).filter((credit) => credit.role !== "composer");
+  const all = credits(c, metadata, performanceId);
+  const playing = new Set(whoPlays(c, workId, all.filter((credit) => PERFORMING_ROLES.has(credit.role))));
+  const credited = all.filter((credit) => !PERFORMING_ROLES.has(credit.role) || playing.has(credit));
+  const performers = credited.filter((credit) => credit.role !== "composer");
   const first = evidenceOf(entries[0]);
   const album = text3(entries[0].realization_label, text3(first.hints?.album, ""));
-  const artist = performers.length ? performers.map((credit) => credit.name).join(", ") : text3(first.hints?.artist, text3(first.hints?.albumArtist, ""));
+  const artist = performers.length ? [...new Set(performers.map((credit) => credit.name))].join(", ") : performerNames(first.hints || {}, composersOf(first.hints || {}), words4).join(", ");
   const items = entries.map(
     (entry) => queueItem(
       metadata,
@@ -42122,7 +42213,7 @@ function recordingEntry(c, metadata, workId, movements, id, entries, fact, relea
     label: [artist, album].filter(Boolean).join(" \xB7 ") || `Recording ${index + 1}`,
     albumId: first.albumId == null ? null : String(first.albumId),
     recordingIds,
-    credits: credits(c, metadata, performanceId),
+    credits: credited,
     performer: fact?.performerNames?.join(", ") || artist,
     year: fact?.year ?? null,
     recordLabel: fact?.label || "",
@@ -46675,7 +46766,6 @@ var PERFORMED = `credit k JOIN relation pw ON pw.source_id=k.target_id AND pw.ki
   WHERE k.contributor_id=? AND k.state='active' AND k.role IN (${ROLES2})
   AND EXISTS (SELECT 1 FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
     JOIN classification c ON c.target_id=t.id AND c.state='classical' WHERE i.realization_id=r.id)`;
-var FIRST_RECORDS = 1890;
 var TRUSTED = `(NOT ${WROTE_IT} OR k.source!='derived')`;
 var diedIn = (c, id) => Number(c.db.prepare("SELECT json_extract(data,'$.life.died') AS died FROM entity WHERE id=?").get(id)?.died) || null;
 var neverRecorded = (died) => died !== null && died < FIRST_RECORDS;
@@ -47030,7 +47120,10 @@ var findRecording = (recordings, id) => recordings.find(
 var RELATED = 4;
 function relatedWorks(c, metadata, workId, credits2) {
   const owned = `SELECT r.work_id AS id,count(DISTINCT r.performance_work_id) AS n FROM realization r
-    JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL WHERE r.work_id!=? AND r.work_id IN`;
+    JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL WHERE r.work_id!=?
+    AND EXISTS(SELECT 1 FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+      JOIN classification k ON k.target_id=t.id AND k.state='classical' WHERE i.realization_id=r.id)
+    AND r.work_id IN`;
   const composers = credits2.filter((credit) => credit.role === "composer").map((credit) => credit.id);
   const byComposer = composers.length ? c.db.prepare(
     `${owned} (SELECT target_id FROM credit WHERE role='composer' AND state='active' AND contributor_id IN (${composers.map(() => "?").join(",")})) GROUP BY r.work_id ORDER BY n DESC,r.work_id LIMIT ${RELATED * 4}`
@@ -47062,8 +47155,7 @@ function relatedWorks(c, metadata, workId, credits2) {
       nickname: text6(row3.id, "nickname"),
       catalogue: text6(row3.id, "catalogue"),
       composer: composer ? text6(composer, "name") : "",
-      composerMbid: composer ? mbidOf2.get(composer)?.record_id ?? "" : "",
-      recordings: row3.n
+      composerMbid: composer ? mbidOf2.get(composer)?.record_id ?? "" : ""
     };
   }).filter((work) => {
     const key = fold(work.title);
@@ -47071,7 +47163,7 @@ function relatedWorks(c, metadata, workId, credits2) {
     seen.add(key);
     return true;
   }).slice(0, RELATED);
-  return [...pick(byComposer), ...pick(byForm2)];
+  return withRecordings(c, [...pick(byComposer), ...pick(byForm2)]).works;
 }
 var pickedOf = ({ recordings, pickedRealizationId }) => recordings.find((recording) => recording.id === pickedRealizationId) || null;
 var leadOf = (data) => pickedOf(data) || data.recordings.find(
@@ -48602,8 +48694,11 @@ var parsed = (value) => {
   const text6 = [].concat(JSON.parse(value) ?? []).find((entry) => typeof entry === "string" && entry.trim());
   return text6 ? text6.trim() : "";
 };
+var RULER = new RegExp("^(\\p{Lu}\\p{L}+)\\s+(?=[IVX]+\\s+(?:von|of|de|di|van)\\s)", "u");
 function sortName(name) {
-  const parts = fold(name).split(" ");
+  const ruler = String(name).match(RULER)?.[1];
+  const parts = String(name).split(/\s+/).map((part2) => fold(part2).replaceAll(" ", "")).filter(Boolean);
+  if (ruler) return `${fold(ruler)} ${parts.join(" ")}`;
   const surname2 = parts.findLast((part2) => !/^(?:i{1,3}|iv|jr|sr|junior|senior)$/.test(part2));
   return `${surname2 ?? ""} ${parts.join(" ")}`;
 }

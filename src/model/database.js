@@ -281,6 +281,18 @@ export async function openDatabase(
   }
 }
 
+// Statements kept compiled, for reads made once per work or name of the whole
+// catalogue: compiling one takes longer than running it. For get() and all()
+// only, which finish before the statement can be used again.
+const compiled = new WeakMap();
+export function prepared(db, sql) {
+  let statements = compiled.get(db);
+  if (!statements) compiled.set(db, (statements = new Map()));
+  let statement = statements.get(sql);
+  if (!statement) statements.set(sql, (statement = db.prepare(sql)));
+  return statement;
+}
+
 const activeTransactions = new WeakSet();
 export function transaction(db, run) {
   const nested = activeTransactions.has(db);

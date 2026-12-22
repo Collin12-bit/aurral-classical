@@ -103,7 +103,7 @@ test("a lock left by a process that died is taken over; a live one is waited for
   assert.deepEqual(await backups(older), []);
 });
 
-test("upgrade: albums of one split release, and recordings on no movement, are read again once", async (t) => {
+test("upgrade: every classical album is read again once, and no other", async (t) => {
   const folders = await tempFolders();
   t.after(() => fs.rm(folders.root, { recursive: true, force: true }));
   const folder = folders.dataFolder;
@@ -120,8 +120,9 @@ test("upgrade: albums of one split release, and recordings on no movement, are r
   add("2", "/music/box/2.flac", "Box");
   add("3", "/music/box/3.flac", "Another");
   add("4", "/music/other/1.flac", "Box");
+  db.prepare("UPDATE classification SET state='not_classical' WHERE target_id LIKE '3:%'").run();
   db.close();
   const { db: upgraded } = await openDatabase(folder);
-  assert.deepEqual(upgraded.prepare("SELECT album_id,signature FROM album_source ORDER BY album_id").all().map((row) => [row.album_id, row.signature]), [["1", null], ["2", null], ["3", "s"], ["4", "s"]]);
+  assert.deepEqual(upgraded.prepare("SELECT album_id,signature FROM album_source ORDER BY album_id").all().map((row) => [row.album_id, row.signature]), [["1", null], ["2", null], ["3", "s"], ["4", null]]);
   upgraded.close();
 });

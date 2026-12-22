@@ -29,9 +29,15 @@ const parsed = (value) => {
 };
 
 // "beethoven ludwig van beethoven": a composer's place in A to Z. "II" and
-// "Jr." come after the surname, and "[traditional]" goes by its word.
+// "Jr." come after the surname, what follows "von" or "of" a place is no
+// surname on a ruler's name ("Ernst II von Sachsen-Coburg und Gotha"), and
+// "[traditional]" goes by its word. A hyphenated surname is one, whichever
+// hyphen it is written with (Rimsky‐Korsakov).
+const RULER = /^(\p{Lu}\p{L}+)\s+(?=[IVX]+\s+(?:von|of|de|di|van)\s)/u;
 export function sortName(name) {
-  const parts = fold(name).split(" ");
+  const ruler = String(name).match(RULER)?.[1];
+  const parts = String(name).split(/\s+/).map((part) => fold(part).replaceAll(" ", "")).filter(Boolean);
+  if (ruler) return `${fold(ruler)} ${parts.join(" ")}`;
   const surname = parts.findLast((part) => !/^(?:i{1,3}|iv|jr|sr|junior|senior)$/.test(part));
   return `${surname ?? ""} ${parts.join(" ")}`;
 }

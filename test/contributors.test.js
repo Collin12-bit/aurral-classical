@@ -75,6 +75,14 @@ test("tags name who plays: performers with instruments, a conductor, ensembles b
     ["Karl Böhm", "person"],
   ]);
   assert.deepEqual(role({ artist: "Choir of King's College, Cambridge" }).map(([name, kind, r]) => [name, kind, r]), [["Choir of King's College, Cambridge", "ensemble", "choir"]]);
+  // Where a building stands is part of the ensemble's name.
+  assert.deepEqual(role({ artist: "Orchestra of the Royal Opera House, Covent Garden, Colin Davis" }).map(([name]) => name), ["Orchestra of the Royal Opera House, Covent Garden", "Colin Davis"]);
+  // PERFORMER tags from another recording than the artist tag's give way.
+  assert.deepEqual(role({ artist: "Franz Liszt — Daniel Barenboim", composer: ["Franz Liszt"], performers: ["Daniil Trifonov"] }).map(([name]) => name), ["Daniel Barenboim"]);
+  assert.deepEqual(role({ artist: "Berliner Philharmoniker", performers: ["Emil Gilels (piano)"] }).map(([name]) => name), ["Emil Gilels"]);
+  assert.deepEqual(role({ artist: "Alicia de Larrocha", performers: ["Alicia De Larrocha (piano)"] }).map(([name]) => name), ["Alicia De Larrocha"]);
+  // The one whose catalogue numbers the piece arranged it.
+  assert.deepEqual(role({ title: "Symphony No. 1, S464/1: I. Adagio molto", artist: "Ludwig van Beethoven — Franz Liszt — Leslie Howard", composer: ["Ludwig van Beethoven"] }).map(([name]) => name), ["Leslie Howard"]);
   // Without a role in the tags, a person simply performs.
   assert.deepEqual(role({ artist: "Glenn Gould" }), [["Glenn Gould", "person", "performer", null]]);
 });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { transaction } from "./database.js";
+import { prepared, transaction } from "./database.js";
 import { json } from "./catalogue.js";
 
 const providerOrder = { musicbrainz: 0, openopus: 1 };
@@ -231,16 +231,8 @@ export class Metadata {
     );
   }
   resolveField(target, field, { acceptProviderChange = false } = {}) {
-    const pin = this.db
-      .prepare(
-        "SELECT assertion_id FROM pinned_override WHERE target_id=? AND field=?",
-      )
-      .get(target, field);
-    const rows = this.db
-      .prepare(
-        "SELECT *,rowid AS ordinal FROM assertion WHERE target_id=? AND field=? AND state='active' ORDER BY rowid DESC",
-      )
-      .all(target, field);
+    const pin = prepared(this.db, "SELECT assertion_id FROM pinned_override WHERE target_id=? AND field=?").get(target, field);
+    const rows = prepared(this.db, "SELECT *,rowid AS ordinal FROM assertion WHERE target_id=? AND field=? AND state='active' ORDER BY rowid DESC").all(target, field);
     const providers = rows
       .filter((r) => r.source === "provider")
       .sort(
@@ -248,17 +240,11 @@ export class Metadata {
           providerOrder[a.provider] - providerOrder[b.provider] ||
           b.ordinal - a.ordinal,
       );
-    const previous = this.db
-      .prepare(
-        `SELECT a.* FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id
-      WHERE f.target_id=? AND f.field=?`,
-      )
-      .get(target, field);
+    const previous = prepared(this.db, `SELECT a.* FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id
+      WHERE f.target_id=? AND f.field=?`).get(target, field);
     let chosen;
     if (pin)
-      chosen = this.db
-        .prepare("SELECT * FROM assertion WHERE id=?")
-        .get(pin.assertion_id);
+      chosen = prepared(this.db, "SELECT * FROM assertion WHERE id=?").get(pin.assertion_id);
     else if (
       !acceptProviderChange &&
       previous?.source === "provider" &&

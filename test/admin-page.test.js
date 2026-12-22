@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { tempFolders, MB } from "./helpers.js";
+import { tempFolders, emptyMusicBrainz } from "./helpers.js";
 import { tagAlbum, fifth } from "./library-album.js";
 import plugin, { waitForModel } from "../src/index.js";
 import { PAGE_ACTIONS } from "../src/page-actions.js";
@@ -22,7 +22,7 @@ async function setup(t) {
     await fs.rm(folders.root, { recursive: true, force: true });
   });
   const whole = await tagAlbum(path.join(folders.libraryFolder, "whole"), { id: 801, ...fifth() });
-  const base = { settings: { mbMirror: MB }, libraryFolder: folders.libraryFolder, dataFolder: folders.dataFolder };
+  const base = { settings: { mbMirror: await emptyMusicBrainz(t) }, libraryFolder: folders.libraryFolder, dataFolder: folders.dataFolder };
   await plugin.albumGroups({ ...base, user: ADMIN, album: whole });
   await waitForModel();
   const { DatabaseSync } = await import("node:sqlite");

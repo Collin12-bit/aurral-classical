@@ -12,7 +12,7 @@ import { classificationEvidence } from "../src/model/classify-evidence.js";
 import { fileCollectionsFromTags, releaseRangeWorks, recordTaggedLeaves, splitTitle, stripWorkPrefix, autoMatchTaggedWorks, withoutComposer, mapToMovements, movementParts, sectionTitles, catalogueSubject, workKey, mergeWork, mergeDuplicateAutoWorks, provablyDifferent } from "../src/model/auto-match.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
-import { reconcile, classify } from "../src/model/reconcile.js";
+import { reconcile, reconcileAlbum, classify } from "../src/model/reconcile.js";
 import { renderAlbumPresentation, workData } from "../src/model/presentation.js";
 import { catalogueNumber } from "../src/works.js";
 import path from "node:path";
@@ -1967,4 +1967,62 @@ test("matching: a complete album titled another way takes the work's movements i
   assert.ok(other.items.every((item) => !item.movementNumbers?.length));
   assert.equal(workMovementTitles(c, intermezzo.workId).length, 1);
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
+});
+
+test("matching: files Aurral took in again rejoin their album's recording", async (t) => {
+  const SONATA = "Piano Sonata No. 2 in B-flat Minor, Op. 35";
+  const named = ["I. Grave", "II. Scherzo", "III. Marche funèbre", "IV. Finale"];
+  const box = (trackNumber, title, artist = "Frédéric Chopin; Aimi Kobayashi", composer = "Frédéric Chopin") => ({ title, trackNumber, artist, composer: [composer], genres: ["Classical"] });
+  const c = await catalogueWith(t, [
+    { id: "chopin", album: "Chopin", albumArtist: "Aimi Kobayashi", artist: "Aimi Kobayashi", titles: named.map((movement, i) => box(i + 1, `${SONATA}: ${movement}`)) },
+    // Two pianists' recordings of one work on one album are two.
+    { id: "two", album: "Two pianists", albumArtist: "Various Artists", artist: "Various Artists", titles: ["Anna Smith", "Boris Jones"].flatMap((pianist, i) => named.map((movement, j) => box(i * 4 + j + 1, `${SONATA}: ${movement}`, pianist))) },
+    // Four tracks titled alike are the work's parts; two of a length are takes of it.
+    { id: "bells", album: "The Bells", albumArtist: "Moscow Orchestra", artist: "Moscow Orchestra", titles: [1, 2, 3, 4].map((n) => box(n, "The Bells, Op. 35", "Moscow Orchestra", "Sergei Rachmaninoff")) },
+    { id: "takes", album: "Takes", albumArtist: "Berlin", artist: "Berlin", titles: [1, 2].map((n) => box(n, "The Isle of the Dead, Op. 29", "Berlin", "Sergei Rachmaninoff")) },
+  ]);
+  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const recordings = (album) =>
+    [
+      ...Map.groupBy(
+        c.db
+          .prepare(
+            `SELECT i.realization_id AS r,json_extract(t.evidence,'$.hints.trackNumber') AS n,t.state FROM realization_item i JOIN segment s ON s.id=i.segment_id
+             JOIN track_link t ON t.id=s.track_link_id WHERE json_extract(t.evidence,'$.albumId')=? ORDER BY i.sequence`,
+          )
+          .all(album),
+        (row) => row.r,
+      ).values(),
+    ].map((items) => items.map((item) => (item.state === "active" ? "" : "gone ") + item.n).join(" "));
+  ["chopin", "two", "bells", "takes"].forEach(match);
+  assert.deepEqual(recordings("chopin"), ["1 2 3 4"]);
+
+  // The third movement's file is replaced by one in another folder that
+  // names no pianist: Aurral lists it as a track of its own.
+  const third = c.db.prepare("SELECT * FROM track_link WHERE json_extract(evidence,'$.albumId')='chopin' AND json_extract(evidence,'$.hints.trackNumber')=3").get();
+  const evidence = JSON.parse(third.evidence);
+  c.db.prepare("UPDATE track_link SET state='missing' WHERE id=?").run(third.id);
+  const [row] = reconcileAlbum(c, {
+    instanceId: "i",
+    epoch: "e",
+    albumId: "chopin",
+    tracks: [
+      { ...evidence, coreId: "again", fileId: "again", path: "/library/elsewhere/3.mp3", size: 2000, durationMs: 61000, fingerprint: "audio-sha256-v2:again", hints: { ...evidence.hints, artist: "Frédéric Chopin", albumArtist: "Frédéric Chopin" } },
+      ...c.db.prepare("SELECT evidence FROM track_link WHERE json_extract(evidence,'$.albumId')='chopin' AND state='active'").all().map((link) => JSON.parse(link.evidence)),
+    ],
+  }).filter((entry) => entry.coreId === "again");
+  classify(c, row.id, row.hints);
+  match("chopin");
+  // As earlier versions left it: the new file on a recording of its own.
+  const item = c.db.prepare("SELECT i.*,r.work_id,r.performance_work_id AS pw FROM realization_item i JOIN realization r ON r.id=i.realization_id JOIN segment s ON s.id=i.segment_id WHERE s.track_link_id=?").get(row.id);
+  const alone = c.createEntity("performance");
+  const performanceWork = c.relate("performance_work", alone, item.work_id);
+  c.db.prepare("UPDATE realization_item SET realization_id=?,sequence=1,occurrence=1 WHERE id=?").run(c.realization(item.work_id, performanceWork, "Chopin"), item.id);
+  c.db.prepare("UPDATE recording_content SET performance_work_id=? WHERE id IN (SELECT content_id FROM segment_content WHERE segment_id=?)").run(performanceWork, item.segment_id);
+  assert.equal(recordings("chopin").length, 2);
+  match("chopin");
+  assert.deepEqual(recordings("chopin"), ["1 2 3 4"], "one recording, on the file that is here");
+  assert.deepEqual(recordings("two"), ["1 2 3 4", "5 6 7 8"]);
+  assert.deepEqual(recordings("bells"), ["1 2 3 4"]);
+  assert.deepEqual(recordings("takes").sort(), ["1", "2"]);
 });

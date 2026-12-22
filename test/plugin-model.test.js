@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { tempFolders, MB } from "./helpers.js";
+import { tempFolders, emptyMusicBrainz } from "./helpers.js";
 import { tagAlbum, fifth } from "./library-album.js";
 import plugin, { waitForModel } from "../src/index.js";
 
@@ -18,6 +18,7 @@ async function setup(t) {
   });
   // Every track is matched from its tags, so no MusicBrainz lookup is queued.
   const album = await tagAlbum(path.join(folders.libraryFolder, "fifth"), { id: 601, ...fifth() });
+  const MB = await emptyMusicBrainz(t);
   const input = (user = { id: 1, role: "admin" }) => ({ settings: { mbMirror: MB }, libraryFolder: folders.libraryFolder, dataFolder: folders.dataFolder, user, album });
   return { folders, album, input };
 }

@@ -135,6 +135,11 @@ test("A to Z goes by surname", () => {
   assert.deepEqual(names.sort((a, b) => sortName(a).localeCompare(sortName(b), "en")), ["[anonymous]", "Ludwig van Beethoven", "Antonín Dvořák", "Johann Strauss I", "Johann Strauss II", "Richard Strauss"]);
 });
 
+test("a hyphenated surname is one word, whichever hyphen; a ruler goes by the first name", () => {
+  const names = ["Nikolai Rimsky\u2010Korsakov", "Joseph Joachim Raff", "Ermanno Wolf-Ferrari", "Hugo Wolf", "Ernst II von Sachsen\u2010Coburg und Gotha", "Edward Elgar"];
+  assert.deepEqual(names.sort((a, b) => sortName(a).localeCompare(sortName(b), "en")), ["Edward Elgar", "Ernst II von Sachsen\u2010Coburg und Gotha", "Joseph Joachim Raff", "Nikolai Rimsky\u2010Korsakov", "Hugo Wolf", "Ermanno Wolf-Ferrari"]);
+});
+
 test("a composer without a MusicBrainz ID has the portrait of the Library's artist of that name", async (t) => {
   const { open } = await setup(t);
   const CHOPIN = "aaaaaaaa-1111-4000-8000-0000000000c1";

@@ -131,7 +131,7 @@ test("one work an older version split into recordings is joined into one, in alb
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM entity WHERE kind='performance' AND deleted_at IS NULL").get().n, 1);
 });
 
-test("a recording someone picked is never joined", async (t) => {
+test("a recording someone picked takes the rest of its album's tracks and stays picked", async (t) => {
   generation = 0;
   const c = await setup(t);
   scan(c, hexameron("A"));
@@ -140,7 +140,9 @@ test("a recording someone picked is never joined", async (t) => {
   const { id, work_id } = c.db.prepare("SELECT id,work_id FROM realization LIMIT 1").get();
   c.db.prepare("INSERT INTO admin_work_pick VALUES (?,?,1,0)").run(work_id, id);
   autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
-  assert.deepEqual(recordings(c).map((r) => r.n), [3, 3]);
+  assert.deepEqual(recordings(c).map((r) => r.n), [6]);
+  assert.equal(c.db.prepare("SELECT realization_id AS id FROM admin_work_pick").get().id, id);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization WHERE id=?").get(id).n, 1);
 });
 
 // A ballet on one album, one of its tracks linked by MusicBrainz to the
