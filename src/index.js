@@ -12,6 +12,7 @@ import { describeStats, enqueue, libraryIndex, runQueue, runScheduled } from "./
 import { pruneCache } from "./store.js";
 import { albumGroups } from "./model/album-groups.js";
 import { workAction, workPage } from "./model/work-pages.js";
+import { homePage } from "./model/home-pages.js";
 import { artistSection, composerPage } from "./model/composer-pages.js";
 import { searchResults } from "./model/search.js";
 import { ADMIN_PAGE, adminAction, adminPage } from "./model/admin-page.js";
@@ -220,7 +221,9 @@ export default {
   // the admin page (`admin`).
   page(input) {
     if (input?.page === ADMIN_PAGE) return adminPage(input, { declared: PAGE_ACTIONS });
-    if (parsePageKey(input?.page)?.composerId) return composerPage(input);
+    const key = parsePageKey(input?.page);
+    if (key?.composerId) return composerPage(input);
+    if (key && !key.workId) return homePage(input);
     return workPage(input, { declared: PAGE_ACTIONS });
   },
 

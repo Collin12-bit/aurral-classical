@@ -104,7 +104,7 @@ const recordingsOf = (page) =>
 
 test("the manifest stays on plugin API 1 and declares the pages' buttons, for the Aurral after 3.4.x", () => {
   assert.equal(manifest.api, 1);
-  assert.equal(manifest.pages, true);
+  assert.ok(manifest.pages.home);
   assert.equal(typeof plugin.page, "function");
   const declared = manifest.actions.filter(
     (action) => action.target === "page",
@@ -164,7 +164,7 @@ test("page keys: a work, its recordings, one recording, its about page; nothing 
     `composers/${id}/more/1`,
     `composers/${id}/albums`,
     `composers/${id}/about/1`,
-    "home",
+    "elsewhere",
     "",
     null,
     undefined,
@@ -294,7 +294,7 @@ test("a work's page: its pick, a few of your recordings each opening its own pag
   assert.deepEqual(people.items[0].meta, "Composer");
 
   // Pages this plugin doesn't have.
-  assert.equal(await plugin.page({ ...page(), page: "home" }), null);
+  assert.equal(await plugin.page({ ...page(), page: "elsewhere" }), null);
   assert.equal(
     await plugin.page({
       ...page(),
@@ -732,7 +732,7 @@ test("picks: buttons on each recording's page and the full list, each with its u
   await assert.rejects(act("work-pick", LISTENER), /Choose a recording/);
   await assert.rejects(act("work-favourite", null), /who is listening/);
   await assert.rejects(
-    plugin.actions["work-favourite"]({ ...base, user: LISTENER, page: "home" }),
+    plugin.actions["work-favourite"]({ ...base, user: LISTENER, page: "elsewhere" }),
     /work's page/,
   );
   // A host without action results gets no refresh hint.

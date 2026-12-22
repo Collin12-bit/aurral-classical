@@ -243,14 +243,14 @@ const portrait = (answer) => {
 export async function pagePictures(
   api,
   { albums = [], composers = [] } = {},
-  { now = Date.now(), fetchImpl = fetch } = {},
+  { now = Date.now(), fetchImpl = fetch, waitMs = PICTURE_WAIT_MS } = {},
 ) {
   if (!api?.url || !api?.key)
     return { covers: new Map(), portraits: new Map() };
   const options = {
     now,
     fetchImpl,
-    signal: AbortSignal.timeout(PICTURE_WAIT_MS),
+    signal: AbortSignal.timeout(waitMs),
   };
   const [covers, portraits] = await Promise.all([
     lookUp(

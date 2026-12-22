@@ -1,0 +1,262 @@
+// The plugin's home page in Aurral's Library, and the lists it opens: every
+// composer A to Z (`browse/composers/<n>`) and the works of one form
+// (`browse/form/<form>/<n>`). Like the other pages, a call has 5 seconds and
+// only reads the catalogue.
+import { openForPage } from "./album-groups.js";
+import { modelFolder } from "./album-scan.js";
+import { ADMIN_PAGE } from "./admin-page.js";
+import { lifeText } from "./composer-dates.js";
+import { OWNED_WORKS, byCatalogue, listedAs, withRecordings } from "./composers.js";
+import { artistsNamed, pageOf } from "./composer-pages.js";
+import { readTransaction } from "./database.js";
+import { formName, formOf } from "./forms.js";
+import { browseComposersPageKey, browseFormPageKey, composerPageKey, parsePageKey, workPageKey } from "./page-keys.js";
+import { LIMITS, SIZE, compact, fit, libraryArtists, listener, pagePictures, plural } from "./work-pages.js";
+import { fold } from "../search/normalize.js";
+
+const PER_PAGE = LIMITS.items;
+const SHELF = 12;
+const PORTRAITS = 24;
+// Upstream's longest `meta`.
+const META = 120;
+// One box set would fill the whole shelf otherwise.
+const SHOWN_OF_ALBUM = 3;
+
+const toPage = (page) => ({ type: "page", page });
+const parsed = (value) => {
+  const text = [].concat(JSON.parse(value) ?? []).find((entry) => typeof entry === "string" && entry.trim());
+  return text ? text.trim() : "";
+};
+
+// "beethoven ludwig van beethoven": a composer's place in A to Z. "II" and
+// "Jr." come after the surname, and "[traditional]" goes by its word.
+export function sortName(name) {
+  const parts = fold(name).split(" ");
+  const surname = parts.findLast((part) => !/^(?:i{1,3}|iv|jr|sr|junior|senior)$/.test(part));
+  return `${surname ?? ""} ${parts.join(" ")}`;
+}
+const byName = (a, b) => a.sort.localeCompare(b.sort, "en") || (a.id < b.id ? -1 : 1);
+
+// Every work in the Library with its composers, title and form.
+function readLibrary(c) {
+  const fields = c.db.prepare(
+    `SELECT f.target_id AS id,f.field,a.value FROM json_each(?) j JOIN field_resolution f ON f.target_id=j.value JOIN assertion a ON a.id=f.assertion_id
+     WHERE f.field IN ('title','name','form','nickname','catalogue')`,
+  );
+  const valuesOf = (ids) => {
+    const values = new Map(ids.map((id) => [id, {}]));
+    for (const { id, field, value } of fields.iterate(JSON.stringify(ids))) values.get(id)[field] = field === "catalogue" ? [].concat(JSON.parse(value) ?? []) : parsed(value);
+    return values;
+  };
+  const credits = c.db.prepare(`SELECT w.id AS work,x.contributor_id AS composer FROM ${OWNED_WORKS} ORDER BY x.position,x.id`).all();
+  const composers = new Map();
+  for (const [id, { name }] of valuesOf([...new Set(credits.map((row) => row.composer))])) {
+    const shown = name || "Unknown composer";
+    composers.set(id, { id, name: shown, sort: sortName(shown), works: new Set() });
+  }
+  const works = new Map();
+  for (const [id, values] of valuesOf([...new Set(credits.map((row) => row.work))]))
+    works.set(id, { id, title: values.title || "Untitled work", nickname: values.nickname || "", catalogue: (values.catalogue || []).filter((entry) => typeof entry === "string"), form: formOf(values.title, values.form), composers: [] });
+  for (const { work, composer } of credits) {
+    if (composers.get(composer).works.has(work)) continue;
+    composers.get(composer).works.add(work);
+    works.get(work).composers.push(composers.get(composer));
+  }
+  return { works, composers: [...composers.values()] };
+}
+
+// What a page shows of each of them: { mbid, life }.
+function withDetails(c, composers) {
+  const data = c.db.prepare(
+    `SELECT e.data,(SELECT x.record_id FROM external_identity x WHERE x.entity_id=e.id AND x.provider='musicbrainz' AND x.record_kind='artist' AND x.state='active' LIMIT 1) AS mbid
+     FROM entity e WHERE e.id=?`,
+  );
+  return composers.map((composer) => {
+    const row = data.get(composer.id);
+    return { ...composer, mbid: row.mbid?.toLowerCase() || "", life: JSON.parse(row.data).life || null };
+  });
+}
+
+// The albums each work is on: { album, added }, the newest first. An album
+// Aurral gave no date for comes last.
+function albumsOf(c) {
+  const albums = new Map();
+  for (const { work, album, added } of c.db
+    .prepare(
+      `SELECT DISTINCT r.work_id AS work,CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album,s2.added_at AS added
+       FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
+       JOIN track_link t ON t.id=s.track_link_id AND t.state='active' JOIN classification k ON k.target_id=t.id AND k.state='classical'
+       LEFT JOIN album_source s2 ON s2.album_id=CAST(json_extract(t.evidence,'$.albumId') AS TEXT)`,
+    )
+    .all()) {
+    if (!album) continue;
+    if (!albums.has(work)) albums.set(work, []);
+    albums.get(work).push({ album, added: added || 0 });
+  }
+  for (const list of albums.values()) list.sort((a, b) => b.added - a.added || Number(b.album) - Number(a.album));
+  return albums;
+}
+
+// The works last added, a work by its newest album. Works of one album
+// past the first few wait until the other albums have had their turn.
+function recentWorks(works, albums) {
+  const dated = [...albums].filter(([id, [newest]]) => works.has(id) && newest.added).map(([id, [newest]]) => ({ ...works.get(id), ...newest }));
+  dated.sort((a, b) => b.added - a.added || Number(b.album) - Number(a.album) || a.title.localeCompare(b.title, "en", { numeric: true }));
+  const shown = new Map();
+  const first = [];
+  const later = [];
+  for (const work of dated) {
+    shown.set(work.album, (shown.get(work.album) || 0) + 1);
+    (shown.get(work.album) > SHOWN_OF_ALBUM ? later : first).push(work);
+    if (first.length === SHELF) break;
+  }
+  return [...first, ...later].slice(0, SHELF);
+}
+
+function readHome(c, user) {
+  const { works, composers } = readLibrary(c);
+  const albums = albumsOf(c);
+  const favourites = c.db
+    .prepare("SELECT work_id AS id FROM user_work_state WHERE user_id=? AND favourite=1 ORDER BY updated_at DESC,work_id")
+    .all(user.id)
+    .filter(({ id }) => works.has(id))
+    .slice(0, SHELF)
+    .map(({ id }) => ({ ...works.get(id), album: albums.get(id)?.[0].album }));
+  const forms = [...Map.groupBy(works.values(), (work) => work.form)]
+    .filter(([form]) => form)
+    .map(([form, of]) => ({ form, name: formName(form), works: of.length }))
+    .sort((a, b) => b.works - a.works || a.name.localeCompare(b.name, "en"));
+  return {
+    works: works.size,
+    composerTotal: composers.length,
+    favourites,
+    recent: recentWorks(works, albums),
+    composers: withDetails(c, composers.sort((a, b) => b.works.size - a.works.size || byName(a, b)).slice(0, PORTRAITS)),
+    forms,
+  };
+}
+
+// A page of composers, or of one form's works by composer, then catalogue number;
+// null past the last.
+function readList(c, key) {
+  const { works, composers } = readLibrary(c);
+  const from = (key.number - 1) * PER_PAGE;
+  if (key.view === "browse-composers") {
+    const shown = composers.sort(byName).slice(from, from + PER_PAGE);
+    return shown.length ? { total: composers.length, composers: withDetails(c, shown) } : null;
+  }
+  const theirs = Map.groupBy([...works.values()].filter((work) => work.form === key.form), (work) => work.composers[0]);
+  const listed = [...theirs].sort(([a], [b]) => byName(a, b)).flatMap(([, of]) => byCatalogue(of));
+  const shown = listed.slice(from, from + PER_PAGE);
+  return shown.length ? { total: listed.length, works: withRecordings(c, shown).works } : null;
+}
+
+const composersOf = (work) => work.composers.map((composer) => composer.name).join(", ");
+
+// A work on a shelf: the cover of its album, its title, composer and number.
+const workCard = (work, covers) => {
+  const { title, detail } = listedAs(work);
+  return compact({
+    id: work.id,
+    title: fit(title, SIZE.itemTitle),
+    detail: fit(composersOf(work), SIZE.itemDetail),
+    meta: fit(detail, META),
+    artworkUrl: covers.get(work.album) || undefined,
+    destination: toPage(workPageKey(work.id)),
+  });
+};
+const composerItem = (composer, portrait, detail) =>
+  compact({
+    id: composer.id,
+    title: fit(composer.name, SIZE.itemTitle),
+    detail: detail || undefined,
+    meta: plural(composer.works.size, "work"),
+    artworkUrl: portrait(composer),
+    destination: toPage(composerPageKey(composer.id)),
+  });
+
+function buildHome({ works, composerTotal, favourites, recent, composers, forms }, { covers, portrait, admin }) {
+  const sections = [
+    favourites.length && { type: "cards", id: "favourites", title: "Your favourites", items: favourites.map((work) => workCard(work, covers)) },
+    recent.length && { type: "cards", id: "recent", title: "Recently added", items: recent.map((work) => workCard(work, covers)) },
+    composers.length && {
+      type: "cards",
+      shape: "round",
+      id: "composers",
+      title: "Composers",
+      items: composers.map((composer) => composerItem(composer, portrait)),
+      more: { label: composerTotal > composers.length ? `See all ${composerTotal}` : "See all", destination: toPage(browseComposersPageKey(1)) },
+    },
+    forms.length && {
+      type: "links",
+      id: "forms",
+      title: "Browse by form",
+      items: forms.slice(0, PER_PAGE).map(({ form, name, works: count }) => ({ id: form, title: name, meta: plural(count, "work"), destination: toPage(browseFormPageKey(form)) })),
+    },
+    !works && { type: "text", id: "empty", body: "No classical works yet. The plugin reads your Library in the background; albums show up here as it goes." },
+    admin && { type: "links", id: "admin", title: "Admin", items: [{ id: "admin", title: "Classical catalogue", detail: "What the plugin holds, and what its rules decided", destination: toPage(ADMIN_PAGE) }] },
+  ];
+  return {
+    header: compact({ title: "Classical", detail: works ? `${plural(works, "work")} by ${plural(composerTotal, "composer")}` : undefined }),
+    sections: sections.filter(Boolean).map(compact),
+  };
+}
+
+// Portraits of composers the catalogue has no MusicBrainz ID for, by the
+// Library's artist of that name. Like the other pictures, a page waits only
+// so long; the next one has the rest.
+async function portraitsByName(api, composers) {
+  if (!composers.length || !api?.url || !api?.key) return new Map();
+  const artists = await libraryArtists(api, { waitMs: 600 });
+  const known = composers.flatMap(({ id, name }) => {
+    const named = artistsNamed(artists, name);
+    return named.length === 1 && named[0][1].mbid ? [[id, named[0][1].mbid.toLowerCase()]] : [];
+  });
+  const { portraits } = await pagePictures(api, { composers: known.map(([, mbid]) => mbid) }, { waitMs: 900 });
+  return new Map(known.map(([id, mbid]) => [id, portraits.get(mbid)]));
+}
+
+const EMPTY = { works: 0, composerTotal: 0, favourites: [], recent: [], composers: [], forms: [] };
+
+// page({ page: "home" | "browse/…" }): null past a list's last page, or for
+// a form with no work.
+export async function homePage(input) {
+  const key = parsePageKey(input?.page);
+  if (!["home", "browse-composers", "browse-form"].includes(key?.view)) return null;
+  const user = listener(input.user);
+  const home = key.view === "home";
+  const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
+  let data = home ? EMPTY : null;
+  if (c) {
+    try {
+      data = readTransaction(c.db, () => (home ? readHome(c, user) : readList(c, key)));
+    } finally {
+      c.close();
+    }
+  }
+  if (!data) return null;
+  const composers = data.composers || [];
+  const [{ covers, portraits }, named] = await Promise.all([
+    pagePictures(input.api, {
+      albums: home ? [...data.favourites, ...data.recent].map((work) => work.album).filter(Boolean) : [],
+      composers: composers.map((composer) => composer.mbid).filter(Boolean),
+    }),
+    portraitsByName(input.api, composers.filter((composer) => !composer.mbid)),
+  ]);
+  const portrait = (composer) => portraits.get(composer.mbid) || named.get(composer.id) || undefined;
+  if (home) return buildHome(data, { covers, portrait, admin: Boolean(c) && user.role === "admin" });
+  const everyone = key.view === "browse-composers";
+  const { detail, turns } = pageOf(key.number, data.total, everyone ? { what: "Composers", one: "composer", pageKey: browseComposersPageKey } : { what: "Works", one: "work", pageKey: (to) => browseFormPageKey(key.form, to) });
+  const list = everyone
+    ? { type: "links", id: "composers", title: "A to Z", items: composers.map((composer) => composerItem(composer, portrait, lifeText(composer.life))) }
+    : {
+        type: "links",
+        id: "works",
+        title: "By composer",
+        items: data.works.map((work) => {
+          const { title, detail: number } = listedAs(work);
+          return compact({ id: work.id, title: fit(title, SIZE.itemTitle), detail: fit([composersOf(work), number].filter(Boolean).join(" · "), SIZE.itemDetail), meta: plural(work.recordings, "recording"), destination: toPage(workPageKey(work.id)) });
+        }),
+      };
+  return { header: { title: everyone ? "Composers" : formName(key.form), detail, destination: toPage("home") }, sections: [list, ...turns] };
+}

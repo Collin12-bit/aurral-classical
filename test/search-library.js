@@ -1,5 +1,5 @@
-// A catalogue of a few works, with the search index built, for the search
-// tests.
+// A catalogue of a few works, with the search index built, for the search and
+// home page tests. Each recording is on an album of its own, 1, 2, 3…
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -28,7 +28,7 @@ const LIBRARY = [
   { composer: "Franz Schubert", title: "Winterreise, D. 911", by: [] },
 ];
 
-export async function library(t) {
+export async function library(t, listed = LIBRARY) {
   const folders = await tempFolders();
   const c = await openCatalogue(path.join(folders.dataFolder, "model"));
   t.after(async () => {
@@ -48,7 +48,7 @@ export async function library(t) {
   };
   const works = new Map();
   let tracks = 0;
-  for (const { composer, title, nickname, movement, by } of LIBRARY) {
+  for (const { composer, title, nickname, movement, by } of listed) {
     const work = c.createEntity("work", {});
     works.set(title, work);
     metadata.derived(work, "title", title);
@@ -77,5 +77,5 @@ export async function library(t) {
     }
   }
   ensureSearchIndex(c);
-  return { c, db, metadata, works, person };
+  return { c, db, metadata, works, person, folders };
 }

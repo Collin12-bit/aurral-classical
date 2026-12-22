@@ -8,6 +8,7 @@ and downloads classical albums from Soulseek through your slskd.
 - **Tag as classical / Remove classical tags**: menu items to tag an album or artist, and to undo it.
 - **By work**: a tab on classical albums that heads each work with its composer and lists its movements.
 - **Work pages**: a page for each work, with every recording of it in your Library, your favourites and your recording of each.
+- **Home page**: **Classical** in your Library, with your favourites, what was added last, every composer and every form.
 - **Composer pages**: a page for each composer with music in your Library, and their works on their Aurral artist page.
 - **Search**: your classical works and their composers in Aurral's own search.
 - **Admin page**: what the classical catalogue holds, and what its rules decided or left out, with an admin's overrides.
@@ -303,6 +304,23 @@ plugin isn't sure of changes nothing.
 recording **Make this my recording**; admins also get **Set as default**, the
 household pick everyone sees until they choose their own. A change made while the
 catalogue is busy scanning is saved by the background worker a moment later.
+
+## Home page
+
+**Classical** in Aurral's Library opens the home page. You can pin it to the sidebar.
+
+- **Your favourites**: the last 12 works you marked.
+- **Recently added**: 12 works, by when Aurral added the newest album each is on. A large
+  box set shows three works until the other albums have had their turn.
+- **Composers**: the 24 with most works; **See all** lists everyone from A to Z.
+- **Browse by form**: symphonies, concertos, songs and so on, each opening its works by
+  composer.
+- Admins also get a link to the admin page.
+
+A work's form comes from MusicBrainz or an edit, else from its title, in the languages
+titles usually come in ("Klavierkonzert", "Études"). A title that names none (*La Mer*) is
+listed under its composer only. Dates need Aurral API access; an album Aurral has no date
+for isn't listed as recent.
 
 ## Composer pages
 

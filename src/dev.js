@@ -18,10 +18,9 @@ import { autoMatchTaggedWorks, mergeDuplicateAutoWorks } from "./model/auto-matc
 import { reconcileAlbum, classify } from "./model/reconcile.js";
 import { DATES, undatedComposers } from "./model/composer-dates.js";
 import { ensureSearchIndex } from "./search/engine.js";
+import { CRAWL } from "./model/crawl.js";
 import { ModelJobs } from "./model/jobs.js";
 import { retireVersion } from "./model/runtime.js";
-import { workPageKey } from "./model/work-pages.js";
-import { openForPage } from "./model/album-groups.js";
 
 const samples = (ctx) => path.join(ctx.dataFolder, "samples");
 
@@ -30,41 +29,8 @@ function inside(root, file) {
   return relative && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
-// The works with the most recordings, each linking to its page.
-async function devHome(input) {
-  const c = await openForPage(path.join(input.dataFolder, "model"));
-  if (!c) return { header: { title: "Classical (dev)", detail: "No catalogue yet" }, sections: [] };
-  try {
-    const value = (id, field) => {
-      const row = c.db.prepare("SELECT a.value FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id WHERE f.target_id=? AND f.field=?").get(id, field);
-      return row ? String(JSON.parse(row.value) ?? "") : "";
-    };
-    const works = c.db
-      .prepare(
-        `SELECT r.work_id AS id,count(DISTINCT r.id) AS n FROM realization r JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL
-         GROUP BY r.work_id ORDER BY n DESC,r.work_id LIMIT 50`,
-      )
-      .all();
-    const composer = c.db.prepare("SELECT contributor_id FROM credit WHERE target_id=? AND role='composer' AND state='active' ORDER BY position LIMIT 1");
-    const items = works.flatMap((work) => {
-      const page = workPageKey(work.id);
-      const title = value(work.id, "title").trim().slice(0, 200);
-      if (!page || !title) return [];
-      const by = composer.get(work.id)?.contributor_id;
-      const detail = [by && value(by, "name"), `${work.n} recording${work.n === 1 ? "" : "s"}`].filter(Boolean).join(" · ").slice(0, 300);
-      return [{ id: work.id, title, detail, destination: { type: "page", page } }];
-    });
-    return { header: { title: "Classical (dev)", detail: "Works with the most recordings in your Library" }, sections: [{ type: "links", id: "works", title: "Works", items }] };
-  } finally {
-    c.close();
-  }
-}
-
 export default {
   ...plugin,
-  // A home page listing works, so work pages can be reached before anything
-  // else links to them; every other page as released.
-  page: (input) => (input.page === "home" ? devHome(input) : plugin.page(input)),
   dev: {
     // Replaces this dev copy's catalogue with a snapshot of the released
     // plugin's (SQLite's online backup; the source is opened read-only), to
@@ -472,6 +438,33 @@ export default {
       return { ms: Date.now() - started, status: await modelStatus(ctx) };
     },
 
+    // Puts an album's last failed scan back in the queue.
+    async retryScan(input) {
+      const c = await openCatalogue(path.join(input.dataFolder, "model"));
+      try {
+        return c.db
+          .prepare(
+            `UPDATE model_job SET state='queued',attempt=0,error=NULL,next_run_at=0 WHERE id=
+             (SELECT id FROM model_job WHERE type='album_scan' AND state='failed' AND json_extract(input,'$.albumId')=? ORDER BY created_at DESC LIMIT 1)`,
+          )
+          .run(String(input.albumId)).changes;
+      } finally {
+        c.close();
+      }
+    },
+
+    // Crawls the Library now, ahead of other jobs, in the background worker's
+    // next runs.
+    async crawl(input) {
+      const c = await openCatalogue(path.join(input.dataFolder, "model"));
+      try {
+        c.db.prepare("DELETE FROM model_job WHERE key=? AND state!='running'").run(CRAWL);
+        return { id: new ModelJobs(c).enqueue(CRAWL, CRAWL, { startedAt: Date.now(), priority: 5 }, { maxAttempts: 5 }) };
+      } finally {
+        c.close();
+      }
+    },
+
     // Builds the search index now, timed.
     async searchIndex(input) {
       const c = await openCatalogue(path.join(input.dataFolder, "model"));
@@ -508,6 +501,12 @@ export default {
       await left((c) => new ModelJobs(c).enqueue(DATES, `${DATES}:dev`, { priority: 1000 }, { maxAttempts: 5 }));
       await modelJobs(ctx, { budgetMs: Math.min(Number(input.budgetMs) || 45_000, 100_000), minPriority: 1000, crawl: false });
       return { left: await left((c) => undatedComposers(c).length) };
+    },
+
+    // Aurral's answer to one of the plugin's own GET requests, cut to size.
+    async aurral(input) {
+      const response = await fetch(`${input.api.url}${input.route}`, { headers: { "X-Api-Key": input.api.key } });
+      return { status: response.status, body: (await response.text()).slice(0, 4000) };
     },
 
     // An album as Aurral's albumTarget() gives it to albumGroups, built from

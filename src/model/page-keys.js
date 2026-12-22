@@ -10,7 +10,13 @@
 //   composers/<composerId>/works/<n>        page n of all their works, by catalogue number
 //   composers/<composerId>/albums/<n>       page n of the albums with their music
 //   composers/<composerId>/about            their biography
+//   home                                    favourites, recently added, composers and forms
+//   browse/composers/<n>                    page n of every composer, A to Z
+//   browse/form/<form>[/<n>]                page n of the works of one form
+import { isForm } from "./forms.js";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NUMBER = /^[1-9]\d{0,3}$/;
 // Upstream's rule for a page key.
 const PAGE_KEY = /^[a-zA-Z0-9][a-zA-Z0-9/_.:-]{0,199}$/;
 
@@ -29,14 +35,27 @@ export const composerWorksPageKey = listKey("works");
 export const composerAlbumsPageKey = listKey("albums");
 export const composerAboutPageKey = (composerId) => (isUuid(composerId) ? valid(`composers/${composerId}/about`) : null);
 
-// { view, workId, recordingId? } or { view, composerId, number? } for one of the keys above, else null.
+const isPageNumber = (number) => Number.isSafeInteger(number) && number > 0;
+export const browseComposersPageKey = (number) => (isPageNumber(number) ? valid(`browse/composers/${number}`) : null);
+export const browseFormPageKey = (form, number = 1) => (isForm(form) && isPageNumber(number) ? valid(`browse/form/${form}${number > 1 ? `/${number}` : ""}`) : null);
+
+// { view, workId, recordingId? }, { view, composerId, number? }, or for the
+// home page and its lists { view, form?, number? }; null for any other key.
 export function parsePageKey(page) {
   const parts = typeof page === "string" ? page.trim().split("/") : [];
   if (parts[0] === "composers" && isUuid(parts[1])) {
     const composerId = parts[1];
     if (parts.length === 2) return { view: "composer", composerId };
     if (parts.length === 3 && parts[2] === "about") return { view: "composer-about", composerId };
-    if (parts.length === 4 && ["works", "albums"].includes(parts[2]) && /^[1-9]\d{0,3}$/.test(parts[3])) return { view: `composer-${parts[2]}`, composerId, number: Number(parts[3]) };
+    if (parts.length === 4 && ["works", "albums"].includes(parts[2]) && NUMBER.test(parts[3])) return { view: `composer-${parts[2]}`, composerId, number: Number(parts[3]) };
+    return null;
+  }
+  if (parts.length === 1 && parts[0] === "home") return { view: "home" };
+  if (parts[0] === "browse") {
+    const number = parts.at(-1);
+    const numbered = NUMBER.test(number);
+    if (parts[1] === "composers" && parts.length === 3 && numbered) return { view: "browse-composers", number: Number(number) };
+    if (parts[1] === "form" && isForm(parts[2]) && (parts.length === 3 || (parts.length === 4 && numbered))) return { view: "browse-form", form: parts[2], number: parts.length === 4 ? Number(number) : 1 };
     return null;
   }
   if (parts[0] !== "works" || !isUuid(parts[1])) return null;

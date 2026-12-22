@@ -171,7 +171,13 @@
   "importList": null,
   "schedule": "15m",
   "albumGroups": true,
-  "pages": true,
+  "pages": {
+    "home": {
+      "title": "Classical",
+      "page": "home",
+      "description": "Your classical works, by composer and form"
+    }
+  },
   "sections": [
     "artist"
   ],
