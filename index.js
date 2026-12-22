@@ -46823,6 +46823,18 @@ function relatedWorks(c, metadata, workId, credits2) {
   }).slice(0, RELATED);
   return [...pick(byComposer), ...pick(byForm2)];
 }
+var pickedOf = ({ recordings, pickedRealizationId }) => recordings.find((recording) => recording.id === pickedRealizationId) || null;
+var leadOf = (data) => pickedOf(data) || data.recordings.find(
+  (recording) => recording.complete && recording.items.length
+) || null;
+function leadTrackIds(c, workId, user) {
+  const data = workData(c, workId, user);
+  const lead = leadOf(data);
+  const positions = new Map(
+    data.work.movements.map((movement, index) => [movement.id, index])
+  );
+  return lead ? trackIdsOf(lead, positions).slice(0, LIMITS.itemTrackIds) : [];
+}
 function context(data, user, actions) {
   const { work, recordings } = data;
   const positions = new Map(
@@ -46833,10 +46845,8 @@ function context(data, user, actions) {
       work.credits.filter((credit) => credit.role === "composer").map((credit) => credit.name)
     )
   ];
-  const picked = recordings.find((recording) => recording.id === data.pickedRealizationId) || null;
-  const lead = picked || recordings.find(
-    (recording) => recording.complete && recording.items.length
-  ) || null;
+  const picked = pickedOf(data);
+  const lead = leadOf(data);
   const mine = data.pickScope === "user" ? data.pickedRealizationId : null;
   const action = (id, label, payload) => actions.has(id) ? [compact({ id, label: fit(label, SIZE.actionLabel), payload })] : [];
   const pickActions = (recording) => [
@@ -48354,16 +48364,29 @@ function recentWorks(works, albums) {
   }
   return [...first, ...later].slice(0, SHELF2);
 }
+function withTracks(c, shelves, user) {
+  const used = /* @__PURE__ */ new Set();
+  const tracks = /* @__PURE__ */ new Map();
+  for (const { id } of shelves.flat()) {
+    if (tracks.has(id)) continue;
+    const ids = leadTrackIds(c, id, user);
+    const fits = ids.length && (/* @__PURE__ */ new Set([...used, ...ids])).size <= LIMITS.pageTrackIds;
+    if (fits) ids.forEach((track) => used.add(track));
+    tracks.set(id, fits ? ids : void 0);
+  }
+  return shelves.map((works) => works.map((work) => ({ ...work, trackIds: tracks.get(work.id) })));
+}
 function readHome(c, user) {
   const { works, composers } = readLibrary(c);
   const albums = albumsOf2(c);
   const favourites = c.db.prepare("SELECT work_id AS id FROM user_work_state WHERE user_id=? AND favourite=1 ORDER BY updated_at DESC,work_id").all(user.id).filter(({ id }) => works.has(id)).slice(0, SHELF2).map(({ id }) => ({ ...works.get(id), album: albums.get(id)?.[0].album }));
   const forms = [...Map.groupBy(works.values(), (work) => work.form)].filter(([form]) => form).map(([form, of]) => ({ form, name: formName(form), works: of.length })).sort((a, b) => b.works - a.works || a.name.localeCompare(b.name, "en"));
+  const [favouriteWorks, recent] = withTracks(c, [favourites, recentWorks(works, albums)], user);
   return {
     works: works.size,
     composerTotal: composers.length,
-    favourites,
-    recent: recentWorks(works, albums),
+    favourites: favouriteWorks,
+    recent,
     composers: withDetails(c, composers.sort((a, b) => b.works.size - a.works.size || byName(a, b)).slice(0, PORTRAITS)),
     forms
   };
@@ -48389,6 +48412,7 @@ var workCard = (work, covers) => {
     detail: fit(composersOf2(work), SIZE.itemDetail),
     meta: fit(detail, META),
     artworkUrl: covers.get(work.album) || void 0,
+    trackIds: work.trackIds,
     destination: toPage2(workPageKey(work.id))
   });
 };

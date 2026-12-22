@@ -488,6 +488,26 @@ function relatedWorks(c, metadata, workId, credits) {
   return [...pick(byComposer), ...pick(byForm)];
 }
 
+// Yours, else the admin's, else the first complete one.
+const pickedOf = ({ recordings, pickedRealizationId }) =>
+  recordings.find((recording) => recording.id === pickedRealizationId) || null;
+const leadOf = (data) =>
+  pickedOf(data) ||
+  data.recordings.find(
+    (recording) => recording.complete && recording.items.length,
+  ) ||
+  null;
+
+// The tracks Play on a work's page plays; [] when no recording is complete.
+export function leadTrackIds(c, workId, user) {
+  const data = workData(c, workId, user);
+  const lead = leadOf(data);
+  const positions = new Map(
+    data.work.movements.map((movement, index) => [movement.id, index]),
+  );
+  return lead ? trackIdsOf(lead, positions).slice(0, LIMITS.itemTrackIds) : [];
+}
+
 // What the pages share: who wrote it, its pick, and how to name things.
 function context(data, user, actions) {
   const { work, recordings } = data;
@@ -501,16 +521,8 @@ function context(data, user, actions) {
         .map((credit) => credit.name),
     ),
   ];
-  // Yours, else the admin's, else the first complete one.
-  const picked =
-    recordings.find((recording) => recording.id === data.pickedRealizationId) ||
-    null;
-  const lead =
-    picked ||
-    recordings.find(
-      (recording) => recording.complete && recording.items.length,
-    ) ||
-    null;
+  const picked = pickedOf(data);
+  const lead = leadOf(data);
   const mine = data.pickScope === "user" ? data.pickedRealizationId : null;
   const action = (id, label, payload) =>
     actions.has(id)

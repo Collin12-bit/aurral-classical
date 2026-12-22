@@ -50,6 +50,7 @@ test("home: recently added, composers by how much there is, and forms", async (t
     title: "Symphony No. 5 in C minor",
     detail: "Ludwig van Beethoven",
     meta: "Op. 67",
+    trackIds: [1],
     destination: { type: "page", page: `works/${works.get("Symphony No. 5 in C minor, Op. 67")}` },
   });
   const composers = sectionOf(page, "composers");
@@ -75,6 +76,27 @@ test("your favourites come first, the last marked leading; someone else's and a 
   const page = await open("home");
   assert.equal(page.sections[0].id, "favourites");
   assert.deepEqual(titles(page.sections[0]), ["The Bells", "Swan Lake"]);
+});
+
+test("a cover plays what Play on the work's page does: your recording, the household's, else a complete one", async (t) => {
+  const { open, added, db, works } = await setup(t);
+  added(2, 30);
+  added(13, 20);
+  const fifth = works.get("Symphony No. 5 in C minor, Op. 67");
+  const second = db.prepare("SELECT r.id FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE t.core_id='2'").get().id;
+  const plays = async (user) => {
+    const { trackIds } = sectionOf(await open("home", user), "recent").items.find((item) => item.id === fifth);
+    assert.deepEqual(trackIds, (await open(`works/${fifth}`, user)).header.trackIds);
+    return trackIds;
+  };
+  const [before] = await plays(LISTENER);
+  const [picked, other] = before === 2 ? [db.prepare("SELECT id FROM realization WHERE work_id=? AND id!=?").get(fifth, second).id, 1] : [second, 2];
+  db.prepare("INSERT INTO admin_work_pick VALUES (?,?,1,1)").run(fifth, picked);
+  assert.deepEqual(await plays(LISTENER), [other], "the household's");
+  db.prepare("INSERT INTO user_work_state(user_id,work_id,favourite,picked_realization_id,updated_at) VALUES (?,?,1,?,1)").run(LISTENER.id, fifth, db.prepare("SELECT id FROM realization WHERE work_id=? AND id!=?").get(fifth, picked).id);
+  assert.deepEqual(await plays(LISTENER), [before], "yours");
+  assert.deepEqual(await plays(ADMIN), [other]);
+  assert.deepEqual(sectionOf(await open("home"), "favourites").items[0].trackIds, [before]);
 });
 
 test("one large album doesn't fill Recently added", async (t) => {

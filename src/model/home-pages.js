@@ -11,7 +11,7 @@ import { artistsNamed, pageOf } from "./composer-pages.js";
 import { readTransaction } from "./database.js";
 import { formName, formOf } from "./forms.js";
 import { browseComposersPageKey, browseFormPageKey, composerPageKey, parsePageKey, workPageKey } from "./page-keys.js";
-import { LIMITS, SIZE, compact, fit, libraryArtists, listener, pagePictures, plural } from "./work-pages.js";
+import { LIMITS, SIZE, compact, fit, leadTrackIds, libraryArtists, listener, pagePictures, plural } from "./work-pages.js";
 import { fold } from "../search/normalize.js";
 
 const PER_PAGE = LIMITS.items;
@@ -113,6 +113,21 @@ function recentWorks(works, albums) {
   return [...first, ...later].slice(0, SHELF);
 }
 
+// Each work with the tracks its cover's play button plays, as Play on its own
+// page does. A work past the page's limit of tracks has no button.
+function withTracks(c, shelves, user) {
+  const used = new Set();
+  const tracks = new Map();
+  for (const { id } of shelves.flat()) {
+    if (tracks.has(id)) continue;
+    const ids = leadTrackIds(c, id, user);
+    const fits = ids.length && new Set([...used, ...ids]).size <= LIMITS.pageTrackIds;
+    if (fits) ids.forEach((track) => used.add(track));
+    tracks.set(id, fits ? ids : undefined);
+  }
+  return shelves.map((works) => works.map((work) => ({ ...work, trackIds: tracks.get(work.id) })));
+}
+
 function readHome(c, user) {
   const { works, composers } = readLibrary(c);
   const albums = albumsOf(c);
@@ -126,11 +141,12 @@ function readHome(c, user) {
     .filter(([form]) => form)
     .map(([form, of]) => ({ form, name: formName(form), works: of.length }))
     .sort((a, b) => b.works - a.works || a.name.localeCompare(b.name, "en"));
+  const [favouriteWorks, recent] = withTracks(c, [favourites, recentWorks(works, albums)], user);
   return {
     works: works.size,
     composerTotal: composers.length,
-    favourites,
-    recent: recentWorks(works, albums),
+    favourites: favouriteWorks,
+    recent,
     composers: withDetails(c, composers.sort((a, b) => b.works.size - a.works.size || byName(a, b)).slice(0, PORTRAITS)),
     forms,
   };
@@ -153,7 +169,8 @@ function readList(c, key) {
 
 const composersOf = (work) => work.composers.map((composer) => composer.name).join(", ");
 
-// A work on a shelf: the cover of its album, its title, composer and number.
+// A work on a shelf: the cover of its album with a play button, its title,
+// composer and number.
 const workCard = (work, covers) => {
   const { title, detail } = listedAs(work);
   return compact({
@@ -162,6 +179,7 @@ const workCard = (work, covers) => {
     detail: fit(composersOf(work), SIZE.itemDetail),
     meta: fit(detail, META),
     artworkUrl: covers.get(work.album) || undefined,
+    trackIds: work.trackIds,
     destination: toPage(workPageKey(work.id)),
   });
 };

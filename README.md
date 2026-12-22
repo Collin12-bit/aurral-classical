@@ -320,6 +320,10 @@ catalogue is busy scanning is saved by the background worker a moment later.
   composer.
 - Admins also get a link to the admin page.
 
+The button on a work's cover plays it, as **Play** on its page does: your recording, else
+the household pick, else the first complete one. A work with no complete recording has no
+button unless it has a pick. The title opens its page.
+
 A work's form comes from MusicBrainz or an edit, else from its title, in the languages
 titles usually come in ("Klavierkonzert", "Études"). A title that names none (*La Mer*) is
 listed under its composer only. Dates need Aurral API access; an album Aurral has no date
