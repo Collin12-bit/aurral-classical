@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { tempFolders } from "./helpers.js";
 import { artistCredits, composersOf } from "../src/model/credits.js";
 import { classificationEvidence } from "../src/model/classify-evidence.js";
-import { fileCollectionsFromTags, releaseRangeWorks, recordTaggedLeaves, splitTitle, stripWorkPrefix, autoMatchTaggedWorks, withoutComposer, mapToMovements, movementParts, sectionTitles, catalogueSubject, workKey, mergeWork, mergeDuplicateAutoWorks, provablyDifferent } from "../src/model/auto-match.js";
+import { fileCollectionsFromTags, releaseRangeWorks, recordTaggedLeaves, splitTitle, stripWorkPrefix, autoMatchTaggedWorks, withoutComposer, mapToMovements, movementParts, sectionTitles, catalogueSubject, workKey, mergeWork, mergeDuplicateAutoWorks, provablyDifferent, numberedPart } from "../src/model/auto-match.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, reconcileAlbum, classify } from "../src/model/reconcile.js";
@@ -467,11 +467,11 @@ test("matching: excerpts on two albums never land on each other's movements by p
   assert.ok(work);
   assert.deepEqual(odd, ["I. Prélude", "IV. Sarabande", "VI. Gigue"]);
   // The second album never plays "II. Allemande" as "I. Prélude": it is a
-  // recording of the suite on no movement, its rows named by its own titles,
-  // and the work keeps its movements. Nothing waits on a question.
+  // recording of the suite, and the suite takes the movements whose numbers it
+  // lacked, in their places. Nothing waits on a question.
   const even = renderAlbumPresentation(c, "even").groups;
   assert.deepEqual(even.map((group) => [group.workId, group.items.map((item) => item.title)]), [[work, ["II. Allemande", "III. Courante", "V. Menuet I & II"]]]);
-  assert.deepEqual(workMovementTitles(c, work), ["I. Prélude", "IV. Sarabande", "VI. Gigue"]);
+  assert.deepEqual(workMovementTitles(c, work), ["I. Prélude", "II. Allemande", "III. Courante", "IV. Sarabande", "V. Menuet I & II", "VI. Gigue"]);
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
 });
 
@@ -1410,7 +1410,7 @@ test("matching: one release Aurral lists as two albums is one recording of each 
   // no gap. The concerto, on no other
   // album, has all four of its tracks. Two takes
   // of a tone poem are two.
-  assert.deepEqual(recordings(), ["1* 2* 3*", "12", "13", "4 6 7", "8* 9* 10 11", "other 1 2"]);
+  assert.deepEqual(recordings(), ["1* 2* 3*", "12", "13", "4 6 7", "8* 9* 10* 11*", "other 1 2"]);
   // Neither album calls the other's movements missing.
   for (const id of ["left", "right"]) for (const group of renderAlbumPresentation(c, id).groups) assert.deepEqual(group.missing, [], `${id}: ${group.title}`);
   const before = recordings();
@@ -1971,9 +1971,9 @@ test("matching: a complete album titled another way takes the work's movements i
   assert.deepEqual(second.items.map((item) => item.movementNumbers), first.items.map((item) => item.movementNumbers));
   const [intermezzo] = renderAlbumPresentation(c, "intermezzo").groups;
   const [other] = renderAlbumPresentation(c, "other").groups;
-  // No. 2 is never played as No. 3.
-  assert.ok(other.items.every((item) => !item.movementNumbers?.length));
-  assert.equal(workMovementTitles(c, intermezzo.workId).length, 1);
+  // No. 2 is never played as No. 3: the set takes it, before No. 3.
+  assert.deepEqual([other.items[0].movementNumbers, intermezzo.items[0].movementNumbers], [[1], [2]]);
+  assert.deepEqual(workMovementTitles(c, intermezzo.workId), ["No. 2 in B-flat minor. Andante non troppo", "No. 3 in C-sharp minor. Andante con moto"]);
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
 });
 
@@ -2077,4 +2077,62 @@ test("matching: a track MusicBrainz can still name waits for it", async (t) => {
   const run = (settled) => autoMatchTaggedWorks(c, { albumId: "wait", actor: "admin", allowStructuredTitles: true, settled }).created;
   assert.equal(run(false), 0);
   assert.equal(run(true), 1);
+});
+
+test("matching: movement lists follow their numbers, list a movement once, and take the tracks that name them", async (t) => {
+  const by = (composer) => (title) => ({ title, composer: [composer], genres: ["Classical"] });
+  const album = (id, name, titles, composer = "Robert Schumann") => ({ id, album: name, albumArtist: name, artist: name, titles: titles.map(by(composer)) });
+  const spring = (m) => `Symphony No. 1 in B-flat major, Op. 38: ${m}`;
+  const book = (m) => `Préludes, Book 1, L. 117: ${m}`;
+  const brandenburg = (m) => `Brandenburg Concerto No. 3 in G major, BWV 1048: ${m}`;
+  const suite = (m) => `Brandenburg Concerto No. 4 in G major, BWV 1049: ${m}`;
+  const c = await catalogueWith(t, [
+    // One album has them out of order, another lacks one, which a third has.
+    album("a", "Bernstein", ["III. Scherzo", "I. Andante un poco maestoso", "IV. Allegro animato"].map(spring)),
+    album("b", "Compilation", [spring("II. Larghetto")]),
+    // One title spelled another way no longer leaves the others unplaced.
+    album("c", "Pollini", ["I. Danseuses de Delphes", "II. Voiles", "III. Le vent dans la plaine", "IV. Les sons et les parfums"].map(book), "Claude Debussy"),
+    album("d", "Michelangeli", ["Voiles", "Le vent dans la plaine", "Something else entirely"].map(book), "Claude Debussy"),
+    // The same tempo twice: the number decides.
+    album("e", "Karajan", ["II. Adagio", "III. Allegro"].map(brandenburg), "Johann Sebastian Bach"),
+    album("f", "Pinnock", [brandenburg("I. Allegro")], "Johann Sebastian Bach"),
+    album("g", "Richter", [suite("III. Allegro")], "Johann Sebastian Bach"),
+    album("h", "Savall", ["I. Allegro", "II. Adagio", "III. Allegro 2"].map(suite), "Johann Sebastian Bach"),
+    // An opera whose tracks each name their singer is one recording.
+    { id: "opera", album: "Opera", albumArtist: "Company", artist: "Company", titles: ["Act I: Arrival", "Act I: The Gate", "Act II: Departure"].map((m, i) => ({ ...by("Ann Example")(`Garden, ${m}`), artist: ["Soprano", "Tenor", "Bass"][i] })) },
+  ]);
+  for (const id of ["a", "b", "c", "d", "e", "f", "g", "h", "opera"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
+  const list = (id) => workMovementTitles(c, renderAlbumPresentation(c, id).groups[0].workId);
+  const numbers = (id) => renderAlbumPresentation(c, id).groups.flatMap((group) => group.items.map((item) => item.movementNumbers));
+  assert.deepEqual(list("a"), ["I. Andante un poco maestoso", "II. Larghetto", "III. Scherzo", "IV. Allegro animato"]);
+  assert.deepEqual([numbers("a"), numbers("b")], [[[3], [1], [4]], [[2]]]);
+  assert.deepEqual(numbers("d"), [[2], [3], []]);
+  assert.deepEqual(list("e"), ["I. Allegro", "II. Adagio", "III. Allegro"]);
+  assert.deepEqual(numbers("f"), [[1]]);
+  assert.deepEqual(list("h"), ["I. Allegro", "II. Adagio", "III. Allegro"]);
+  assert.deepEqual([numbers("g"), numbers("h")], [[[3]], [[1], [2], [3]]]);
+  assert.equal(renderAlbumPresentation(c, "opera").groups.length, 1);
+  assert.equal(list("opera").length, 3);
+  assert.equal(movementParts("Il segreto").index, null);
+  assert.equal(movementParts("L'Adoration de la terre").index, null);
+  assert.equal(movementParts("IL. Finale").index, null);
+  assert.equal(movementParts("XLIX. Finale").index, 49);
+  assert.equal(movementParts("III").index, 3);
+  for (const [title, work, part] of [
+    ["24 Caprices for Solo Violin, op. 1 no. 3 in E minor", "24 Caprices for Solo Violin, op. 1, MS 25", "No. 3 in E minor"],
+    ["12 Études, op. 10 no. 6 in E-flat minor", "Études, op. 10", "No. 6 in E-flat minor"],
+    ["Cello Sonata, op. 5 no. 2", "Cello Sonata, op. 5 no. 2", "Cello Sonata, op. 5 no. 2"],
+    ["Má vlast, JB 1:112: No. 2, Vltava", "Má vlast, JB 1:112", "No. 2, Vltava"],
+    ["Cello Concerto in C major, Hob.VIIb:1: II. Adagio", "Cello Concerto in C major, Hob.VIIb:1", "II. Adagio"],
+  ])
+    assert.equal(stripWorkPrefix(title, work), part);
+  assert.equal(movementParts("I").index, null);
+  for (const [title, work, part] of [
+    ["Symphony No. 10: III", "Symphony No. 10", true],
+    ["Préludes, Op. 28: No. 15 in D-flat major", "Préludes, Op. 28", true],
+    ["Scherzo No. 3 in C-sharp minor, Op. 39: No. 3 en do sostenido menor, Op. 39", "Scherzo No. 3 in C-sharp minor, Op. 39", false],
+    ["Sonata in D minor, K. 9: Allegro moderato", "Sonata in D minor, K. 9", false],
+    ["Nocturne", "Nocturne", false],
+  ])
+    assert.equal(numberedPart(title, work), part, title);
 });

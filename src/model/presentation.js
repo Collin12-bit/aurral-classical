@@ -1,6 +1,6 @@
 import path from "node:path";
 import { transaction } from "./database.js";
-import { NUMBERED_SET, looseHead, numberedPiece, movementTitle, splitTitle, withoutComposer } from "./auto-match.js";
+import { NUMBERED_SET, listHasGaps, looseHead, namesWhole, numberedPiece, movementTitle, partOf, splitTitle, withoutComposer } from "./auto-match.js";
 import { catalogueNumber, foldedCatalogue } from "../works.js";
 import { composersOf } from "./credits.js";
 import { groupRecordings, ownedRecordings, reissueState } from "../search/engine.js";
@@ -508,6 +508,12 @@ function recordingEntry(c, metadata, workId, movements, id, entries, fact, relea
       entityValue(metadata, workId, "title", ""),
     ),
   );
+  // One track titled with the work alone has all of it, though other
+  // recordings divide it; one titled with a part has not.
+  const workTitle = entityValue(metadata, workId, "title", "");
+  const named = entries.map((entry) => evidenceOf(entry).hints || {});
+  const whole = entries.length === 1 && !present.size && namesWhole(named[0], workTitle);
+  const partial = entries.length === 1 && /^(?:[IVXLC]+|\d+)[.)]\s/.test(partOf(withoutComposer(named[0].title || "", composersOf(named[0])), workTitle, named[0].work));
   entries.forEach((entry, i) => (items[i].movementIds = entry.movement_ids.filter(Boolean)));
   return {
     id,
@@ -523,8 +529,10 @@ function recordingEntry(c, metadata, workId, movements, id, entries, fact, relea
     parts: movements.map((movement) => ({ movementId: movement.id, durationMs: fact?.parts.get(movement.id) ?? null })),
     releases,
     items,
-    missing: movements.filter((movement) => !present.has(movement.id)),
-    complete: movements.length === 0 || movements.every((movement) => present.has(movement.id)),
+    missing: whole ? [] : movements.filter((movement) => !present.has(movement.id)),
+    // A list with numbers missing ("I., III., IV.") is only as much of the
+    // work as the Library has.
+    complete: whole || (movements.length === 0 ? !partial : !listHasGaps(movements) && movements.every((movement) => present.has(movement.id))),
   };
 }
 

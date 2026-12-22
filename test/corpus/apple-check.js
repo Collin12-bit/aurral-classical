@@ -9,6 +9,10 @@
 // Six "messy" albums have false joins that are not: Apple's own data gives one
 // movement of a symphony or quartet the whole title as its composer
 // ("J. Haydn: Symphony in E-Flat"), and so shows it apart from the rest.
+// "Rows read like Apple's" compares wording. Tracks filed on one movement all
+// show that movement's name, whichever album gave it ("VI. Gigue" for "Gigue",
+// "Mild und leise" without its singer), so filing more of them can lower it;
+// check that every changed row still names the same movement before saving.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
