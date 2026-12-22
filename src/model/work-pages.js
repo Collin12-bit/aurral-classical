@@ -93,7 +93,7 @@ const part = (credit) => {
     : ROLES[credit.role] || "";
 };
 export const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-export const words = (value) =>
+const words = (value) =>
   String(value || "")
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
@@ -595,7 +595,7 @@ function fitBytes(page, sectionId) {
 
 // The start of a description: its first paragraph, cut at a sentence.
 const EXCERPT = 280;
-function excerpt(text) {
+export function excerpt(text) {
   const first = String(text || "")
     .trim()
     .split(/\n\s*\n/)[0]

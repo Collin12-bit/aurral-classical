@@ -14,7 +14,8 @@ import { albumGroups } from "../src/model/album-groups.js";
 import { runModelJobs } from "../src/model/runtime.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
-import { byCatalogue, composerOfArtist } from "../src/model/composers.js";
+import { byCatalogue, composerOfArtist, listedAs, withoutComposers } from "../src/model/composers.js";
+import { aboutArtist, withoutPronunciation } from "../src/model/composer-pages.js";
 import { lifeOf, lifeText, undatedComposers } from "../src/model/composer-dates.js";
 
 const manifest = JSON.parse(await fs.readFile(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -109,21 +110,31 @@ test("a composer's page: your favourites, then their works, most recordings firs
   });
   const page = await open(`composers/${composer}`);
   assert.deepEqual(pageProblems(page), []);
-  assert.deepEqual(page.header, { title: "Ludwig van Beethoven", detail: "2 works", destination: { type: "artist", mbid: BEETHOVEN } }, "no dates until they're known");
-  assert.deepEqual(page.sections.map((section) => section.title), ["Your favourites", "Works"]);
+  assert.deepEqual(page.header, { title: "Ludwig van Beethoven", label: "Composer", detail: "2 works", destination: { type: "artist", mbid: BEETHOVEN } }, "no dates until they're known");
+  assert.deepEqual(page.sections.map((section) => section.title), ["Your favourites", "Works", "Albums"]);
   assert.deepEqual(sectionOf(page, "favourites").items.map((item) => item.id), [für], "yours alone");
   assert.deepEqual(
-    sectionOf(page, "works").items.map((item) => [item.title, item.meta, item.destination.page]),
+    sectionOf(page, "works").items.map((item) => [item.title, item.detail, item.meta, item.destination.page]),
     [
-      ["Symphony No. 5 in C minor, Op. 67", "2 recordings", `works/${work}`],
-      ["Für Elise, WoO 59", "1 recording", `works/${für}`],
+      ["Symphony No. 5 in C minor", "Op. 67", "2 recordings", `works/${work}`],
+      ["Für Elise", "WoO 59", "1 recording", `works/${für}`],
     ],
   );
+  const albums = sectionOf(page, "albums");
+  assert.equal(albums.type, "cards");
+  assert.deepEqual(
+    albums.items.map((item) => [item.title, item.detail, item.destination]),
+    [
+      ["Beethoven: Symphony No. 5", "Berliner Philharmoniker", { type: "album", albumId: 801 }],
+      ["Beethoven: Symphony No. 5", "Wiener Philharmoniker", { type: "album", albumId: 802 }],
+    ],
+  );
+  assert.equal(albums.more, undefined);
   assert.ok(!JSON.stringify(page).includes(unowned), "a work not in the Library is left out");
   assert.equal(sectionOf(page, "works").more, undefined, "all of them are here");
   // Someone with no favourites sees no such section.
   const other = await open(`composers/${composer}`, { user: { id: 5, role: "user" } });
-  assert.deepEqual(other.sections.map((section) => section.id), ["works"]);
+  assert.deepEqual(other.sections.map((section) => section.id), ["works", "albums"]);
 });
 
 test("a composer's page is only for a composer with music in the Library", async (t) => {
@@ -150,7 +161,7 @@ test("all of a big composer's works: 50 a page by catalogue number, every one re
   const main = await open(`composers/${composer}`);
   assert.deepEqual(pageProblems(main), []);
   const works = sectionOf(main, "works");
-  assert.equal(works.items.length, 50);
+  assert.equal(works.items.length, 5);
   assert.equal(works.items[0].meta, "2 recordings");
   assert.deepEqual(works.more, { label: "See all 120", destination: { type: "page", page: `composers/${composer}/works/1` } });
   const seen = [];
@@ -161,7 +172,7 @@ test("all of a big composer's works: 50 a page by catalogue number, every one re
     assert.deepEqual(pageProblems(page), []);
     assert.deepEqual(page.header.destination, { type: "page", page: `composers/${composer}` });
     headers.push(page.header.detail);
-    seen.push(...sectionOf(page, "works").items.map((item) => Number(item.title.match(/op\. (\d+)/i)[1])));
+    seen.push(...sectionOf(page, "works").items.map((item) => Number(item.detail.match(/op\. (\d+)/i)[1])));
     next = sectionOf(page, "pages").items.find((item) => item.id === "next")?.destination.page;
   }
   assert.deepEqual(seen, Array.from({ length: 120 }, (_, i) => i + 1));
@@ -243,12 +254,13 @@ test("which composer an artist is: one alone has the name, by the spelling rules
   });
 });
 
-test("a composer without a MusicBrainz ID gets the portrait and link of the Library's artist, however it spells them", async (t) => {
+test("a composer without a MusicBrainz ID gets what Aurral knows of the Library's artist, however it spells them", async (t) => {
   const CHOPIN = "09ff1fe8-d61c-4b98-bb82-18487c74d7b7";
   const PORTRAIT = "https://assets.fanart.tv/fanart/chopin.jpg";
   const COVER = "f36c2cfa-e6f0-4e9b-9d0b-3c4d1f2a5b6c";
   let chopin;
-  const { open } = await setup(t, (c, ids) => {
+  const { composer, open } = await setup(t, (c, ids) => {
+    identify(c, ids.composer, BEETHOVEN);
     chopin = person(c, "Frédéric Chopin");
     addWork(c, chopin, "Ballade, op. 23", ids.work);
   });
@@ -256,6 +268,7 @@ test("a composer without a MusicBrainz ID gets the portrait and link of the Libr
     const answers = {
       "/api/library/artists": [{ id: "7", name: "Fryderyk Chopin", mbid: CHOPIN }, { id: "8", name: "Frédéric Chopin; Ingrid Fliter", mbid: null }],
       [`/api/artists/${CHOPIN}/cover`]: { images: [{ image: PORTRAIT, front: true }] },
+      [`/api/artists/${CHOPIN}`]: { bio: `Frédéric François Chopin (Polish: [ʂɔˈpɛn(s)]; 1 March 1810 – 17 October 1849) was a Polish composer and virtuoso pianist. ${"He wrote primarily for solo piano. ".repeat(12)}\n\nHe left Warsaw.`, similar: [{ id: OTHER, name: "Martha Argerich" }, { id: CHOPIN, name: "Fryderyk Chopin" }, { id: BEETHOVEN, name: "Ludwig van Beethoven", image: PORTRAIT }] },
       "/api/library/albums/801": { releaseGroupMbid: COVER },
       "/api/library/albums/802": { releaseGroupMbid: COVER },
     };
@@ -264,11 +277,107 @@ test("a composer without a MusicBrainz ID gets the portrait and link of the Libr
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
-  const page = await open(`composers/${chopin}`, { api: { url: `http://127.0.0.1:${server.address().port}/api`, key: "k" } });
+  const api = { url: `http://127.0.0.1:${server.address().port}/api`, key: "k" };
+  const page = await open(`composers/${chopin}`, { api });
   assert.deepEqual(pageProblems(page), []);
   assert.equal(page.header.artworkUrl, PORTRAIT);
   assert.deepEqual(page.header.destination, { type: "artist", mbid: CHOPIN });
-  assert.match(sectionOf(page, "works").items[0].artworkUrl, new RegExp(COVER));
+  assert.match(sectionOf(page, "albums").items[0].artworkUrl, new RegExp(COVER));
+  // Aurral's biography, its start, with a page for the rest.
+  const about = sectionOf(page, "biography");
+  assert.match(about.body, /^Frédéric François Chopin was a Polish composer and virtuoso pianist\. He wrote .*piano\.$/);
+  assert.ok(about.body.length <= 280);
+  assert.deepEqual(about.more, { label: "More", destination: { type: "page", page: `composers/${chopin}/about` } });
+  // Of the artists Aurral finds similar, the composers in the Library.
+  const related = sectionOf(page, "related");
+  assert.equal(related.shape, "round");
+  assert.deepEqual(related.items, [{ id: composer, title: "Ludwig van Beethoven", artworkUrl: PORTRAIT, destination: { type: "page", page: `composers/${composer}` } }]);
+  const whole = await open(about.more.destination.page, { api });
+  assert.deepEqual(pageProblems(whole), []);
+  assert.match(whole.sections[0].body, /He left Warsaw\.$/);
+  assert.deepEqual(whole.header.destination, { type: "page", page: `composers/${chopin}` });
+});
+
+test("a biography: a slow one is left out and there on the next page; a failed one is asked for again", async () => {
+  const api = { url: "http://aurral.test/api", key: "k" };
+  const id = randomUUID();
+  let answer;
+  let calls = 0;
+  const slow = () => (calls++, new Promise((resolve) => (answer = resolve)));
+  assert.equal((await aboutArtist(api, id, { waitMs: 5, fetchImpl: slow })).bio, "");
+  answer(new Response(JSON.stringify({ bio: "A composer." })));
+  assert.equal((await aboutArtist(api, id, { fetchImpl: slow })).bio, "A composer.");
+  assert.equal(calls, 1);
+  const failed = randomUUID();
+  assert.equal((await aboutArtist(api, failed, { fetchImpl: async () => new Response("", { status: 500 }) })).bio, "");
+  assert.equal((await aboutArtist(api, failed, { fetchImpl: async () => new Response(JSON.stringify({ bio: "Back." })) })).bio, "Back.");
+  assert.equal((await aboutArtist(undefined, id)).bio, "", "without API access");
+});
+
+test("a work in a list: its number and nickname beneath its title", () => {
+  const read = (title, extra) => Object.values(listedAs({ title, ...extra }));
+  assert.deepEqual(read("Symphony no. 8 in B minor, D. 759 “Unfinished”"), ["Symphony no. 8 in B minor", "D. 759 · “Unfinished”"]);
+  assert.deepEqual(read("4 Impromptus, op. 90, D. 899"), ["4 Impromptus", "op. 90, D. 899"]);
+  assert.deepEqual(read("Piano Sonata No. 14 in C-sharp minor, Op. 27 No. 2", { nickname: "Moonlight" }), ["Piano Sonata No. 14 in C-sharp minor", "Op. 27 No. 2 · “Moonlight”"]);
+  assert.deepEqual(read("Swan Lake", { catalogue: ["Op. 20"] }), ["Swan Lake", "Op. 20"]);
+  // More after the number, or nothing before it: whole.
+  for (const title of ["4 Impromptus, D.899 no. 2 in E-flat major", "Fantasie (Wanderer), Op. 15 Franz Schubert {Instructiv-Ausgabe}, S565a", "Op. 118", "Swan Lake"]) assert.deepEqual(read(title), [title, ""]);
+});
+
+test("albums: newest first, live ones on a shelf of their own, all of them a page away", async (t) => {
+  const { composer, model, open } = await setup(t);
+  await model((c) => {
+    // The Fifth's first recording, as 14 albums would hold it.
+    const { id, evidence } = c.db.prepare("SELECT id,evidence FROM track_link WHERE CAST(json_extract(evidence,'$.albumId') AS TEXT)='801' LIMIT 1").get();
+    const row = c.db.prepare("SELECT * FROM track_link WHERE id=?").get(id);
+    const { work } = c.db.prepare("SELECT work_id AS work FROM realization LIMIT 1").get();
+    const insert = (table, values) => c.db.prepare(`INSERT INTO ${table}(${Object.keys(values)}) VALUES (${Object.keys(values).map(() => "?")})`).run(...Object.values(values));
+    for (let n = 1; n <= 12; n++) {
+      const data = JSON.parse(evidence);
+      data.albumId = 900 + n;
+      data.hints = { ...data.hints, album: n === 3 ? "Beethoven Live in Vienna" : `Album ${n}`, year: 2000 + n, recordingMbid: randomUUID() };
+      const target = randomUUID();
+      insert("track_link", { ...row, id: target, core_id: 9000 + n, file_id: `f${n}`, evidence: JSON.stringify(data) });
+      insert("metadata_target", { id: target, track_link_id: target });
+      insert("classification", { ...c.db.prepare("SELECT * FROM classification WHERE target_id=?").get(id), target_id: target });
+      const segment = randomUUID();
+      insert("segment", { ...c.db.prepare("SELECT * FROM segment WHERE track_link_id=?").get(id), id: segment, track_link_id: target });
+      const performance = c.createEntity("performance", {});
+      c.relate("performance_work", performance, work, { position: 1 });
+      const realization = randomUUID();
+      insert("realization", { id: realization, work_id: work, performance_work_id: c.db.prepare("SELECT id FROM relation WHERE source_id=? AND kind='performance_work'").get(performance).id });
+      insert("realization_item", { id: randomUUID(), realization_id: realization, segment_id: segment, sequence: 1, occurrence: 1 });
+    }
+  });
+  const page = await open(`composers/${composer}`);
+  assert.deepEqual(pageProblems(page), []);
+  const albums = sectionOf(page, "albums");
+  assert.equal(albums.items.length, 12);
+  assert.deepEqual(albums.items.slice(0, 2).map((item) => [item.title, item.meta]), [["Album 12", "2012"], ["Album 11", "2011"]]);
+  assert.deepEqual(sectionOf(page, "live").items.map((item) => item.title), ["Beethoven Live in Vienna"]);
+  assert.equal(albums.more.label, "See all 14");
+  const all = await open(albums.more.destination.page);
+  assert.deepEqual(pageProblems(all), []);
+  assert.equal(all.header.detail, "14 albums");
+  assert.equal(all.sections[0].items.length, 14);
+  assert.equal(await open(`composers/${composer}/albums/2`), null);
+});
+
+test("an album's performers leave out the composers on it", async (t) => {
+  const { model } = await setup(t);
+  const [album] = await model((c) => withoutComposers(c, [{ id: "801", performers: ["Ludwig van Beethoven", "Berliner Philharmoniker"] }]));
+  assert.deepEqual(album.performers, ["Berliner Philharmoniker"]);
+});
+
+test("a biography opens without its pronunciation and dates", () => {
+  for (const [bio, read] of [
+    ["Edvard Grieg ( GREEG; Norwegian: [ˈɛdvaʁd]; 15 June 1843 – 4 September 1907) was a Norwegian composer.", "Edvard Grieg was a Norwegian composer."],
+    ["Orazio Vecchi (6 December 1550 (baptized) in Modena – 19 February 1605) was an Italian composer.", "Orazio Vecchi was an Italian composer."],
+    ["The Mighty Handful (a circle of five) met in St Petersburg.", "The Mighty Handful (a circle of five) met in St Petersburg."],
+    ["Someone (born 1961", "Someone (born 1961"],
+    ["", ""],
+  ])
+    assert.equal(withoutPronunciation(bio), read);
 });
 
 test("life dates: asked of MusicBrainz once per composer, then shown", async (t) => {
@@ -283,8 +392,8 @@ test("life dates: asked of MusicBrainz once per composer, then shown", async (t)
   });
   await runModelJobs(ctx, { budgetMs: 60_000 });
   assert.deepEqual([...asked].sort(), [BEETHOVEN, OTHER].sort());
-  assert.equal((await open(`composers/${composer}`)).header.detail, "1770–1827 · 1 work");
-  assert.equal((await open(`composers/${unknown}`)).header.detail, "1 work", "one MusicBrainz doesn't have");
+  assert.equal((await open(`composers/${composer}`)).header.label, "Composer · 1770–1827");
+  assert.equal((await open(`composers/${unknown}`)).header.label, "Composer", "one MusicBrainz doesn't have");
   await runModelJobs(ctx, { budgetMs: 60_000 });
   assert.equal(asked.length, 2, "kept");
   // Another ID is another person: asked again.

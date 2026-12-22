@@ -162,6 +162,8 @@ test("page keys: a work, its recordings, one recording, its about page; nothing 
     `composers/${id}/works/01`,
     `composers/${id}/works/x`,
     `composers/${id}/more/1`,
+    `composers/${id}/albums`,
+    `composers/${id}/about/1`,
     "home",
     "",
     null,

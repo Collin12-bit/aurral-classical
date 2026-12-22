@@ -1,35 +1,52 @@
-// A composer's pages (`composers/<id>`, and `composers/<id>/works/<n>` for
-// all their works by catalogue number), and the works listed on their Aurral
-// artist page (`sections.artist`). Like the work pages, a call has 5 seconds
-// and only reads the catalogue.
+// A composer's pages, laid out as Apple Music Classical lays one out: who
+// they are and when they lived, a few of their works, the albums you have
+// them on, their biography, and related composers. All their works
+// (`composers/<id>/works/<n>`), albums (`…/albums/<n>`) and biography
+// (`…/about`) have pages of their own, and their Aurral artist page lists
+// some of their works (`sections.artist`). Like the work pages, a call has
+// 5 seconds and only reads the catalogue.
 import { openForPage } from "./album-groups.js";
 import { bareSurname, spellingsAgree } from "./auto-match.js";
 import { modelFolder } from "./album-scan.js";
 import { readTransaction } from "./database.js";
 import { lifeText } from "./composer-dates.js";
-import { composerOfArtist, mostRecorded, ownedWorks, readComposer, withRecordings } from "./composers.js";
-import { composerPageKey, composerWorksPageKey, hostHas, parsePageKey, workPageKey } from "./page-keys.js";
-import { LIMITS, SIZE, compact, fit, libraryArtists, listener, pagePictures, plural, words } from "./work-pages.js";
+import { composerFinder, composerOfArtist, listedAs, mostRecorded, ownedWorks, readComposer, withRecordings, withoutComposers } from "./composers.js";
+import { composerAboutPageKey, composerAlbumsPageKey, composerPageKey, composerWorksPageKey, hostHas, parsePageKey, workPageKey } from "./page-keys.js";
+import { LIMITS, SIZE, compact, excerpt, fit, libraryArtists, listener, pagePictures, plural } from "./work-pages.js";
 import { fold } from "../search/normalize.js";
 
 const PER_PAGE = LIMITS.items;
+const SHORT_LIST = 5;
+const SHELF = 12;
+const RELATED = 6;
 const ON_ARTIST_PAGE = 10;
 
 const toPage = (page) => (page ? { type: "page", page } : undefined);
 
-// A work as the work pages list one: a cover, its title, its nickname and a
-// catalogue number the title leaves out, and how many recordings you have.
-function row(work, covers, links = true) {
-  const number = work.catalogue.find((entry) => !` ${words(work.title)} `.includes(` ${words(entry)} `));
+// A work: its title, its number and nickname beneath, and how many
+// recordings of it you have beside the chevron.
+function row(work, links = true) {
+  const { title, detail } = listedAs(work);
   return compact({
     id: work.id,
-    title: fit(work.title, SIZE.itemTitle),
-    detail: fit([work.nickname && `“${work.nickname}”`, number].filter(Boolean).join(" · "), SIZE.itemDetail),
+    title: fit(title, SIZE.itemTitle),
+    detail: fit(detail, SIZE.itemDetail),
     meta: plural(work.recordings, "recording"),
-    artworkUrl: covers.get(String(work.albumId)) || undefined,
     destination: links ? toPage(workPageKey(work.id)) : undefined,
   });
 }
+
+// An album: its cover, title, who plays the composer's music on it, and year.
+const isAlbum = (album) => /^[1-9]\d*$/.test(album.id) && Number.isSafeInteger(Number(album.id));
+const card = (album, covers) =>
+  compact({
+    id: `album-${album.id}`,
+    title: fit(album.title, SIZE.itemTitle) || "Album",
+    detail: fit(album.performers.length > 3 ? "Various performers" : album.performers.join(", "), SIZE.itemDetail),
+    meta: album.year ? String(album.year) : undefined,
+    artworkUrl: covers.get(album.id) || undefined,
+    destination: { type: "album", albumId: Number(album.id) },
+  });
 
 // The catalogue as `read` sees it, or null when there is none to read.
 async function reading(input, read) {
@@ -42,72 +59,132 @@ async function reading(input, read) {
   }
 }
 
-const albumsOf = (works) => works.map((work) => work.albumId).filter((id) => /^[1-9]\d*$/.test(String(id ?? "")));
+// What Aurral's artist page knows of a composer: { bio, similar }. Aurral
+// takes up to a few seconds to gather it, so a page waits only so long and
+// goes without; the request goes on, and the next page has it.
+const ABOUT_WAIT_MS = 2000;
+const ABOUT_TTL_MS = 24 * 60 * 60 * 1000;
+const ABOUTS_KEPT = 300;
+const NOTHING = { bio: "", similar: [] };
+const abouts = new Map();
+export function aboutArtist(api, mbid, { waitMs = ABOUT_WAIT_MS, fetchImpl = fetch } = {}) {
+  if (!api?.url || !api?.key || !mbid) return Promise.resolve(NOTHING);
+  const known = abouts.get(mbid);
+  if (!known || Date.now() - known.at > ABOUT_TTL_MS) {
+    const loading = fetchImpl(`${api.url}/artists/${mbid}`, { headers: { "X-Api-Key": api.key }, signal: AbortSignal.timeout(30_000) })
+      .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+      .then((artist) => ({
+        bio: typeof artist?.bio === "string" ? artist.bio : "",
+        similar: (Array.isArray(artist?.similar) ? artist.similar : []).map((other) => ({ mbid: other?.id, name: other?.name, image: other?.image })),
+      }))
+      // Asked again by the next page.
+      .catch(() => (abouts.delete(mbid), NOTHING));
+    abouts.set(mbid, { at: Date.now(), loading });
+    if (abouts.size > ABOUTS_KEPT) abouts.delete(abouts.keys().next().value);
+  }
+  let timer;
+  const waited = new Promise((resolve) => (timer = setTimeout(resolve, waitMs, NOTHING)));
+  return Promise.race([abouts.get(mbid).loading, waited]).finally(() => clearTimeout(timer));
+}
+
+// A biography opens "Edvard Hagerup Grieg ( GREEG; Norwegian: […]; 15 June
+// 1843 – 4 September 1907) was…": how the name sounds, often with parts
+// missing, and the dates the page's header has. Those brackets are left out.
+export function withoutPronunciation(bio) {
+  const text = String(bio || "").trim();
+  const open = text.indexOf("(");
+  if (open < 1 || open > 120) return text;
+  let depth = 0;
+  for (let at = open; at < text.length; at++) {
+    if (text[at] === "(") depth++;
+    else if (text[at] === ")" && --depth === 0)
+      return /\d{4}/.test(text.slice(open, at)) ? `${text.slice(0, open).trimEnd()}${text.slice(at + 1)}` : text;
+  }
+  return text;
+}
 
 // Everything one of the composer's pages shows; null for a page past the last.
 function readPage(c, key, user) {
   const composer = readComposer(c, key.composerId);
   if (!composer) return null;
+  if (key.view === "composer-about") return { composer };
   const works = ownedWorks(c, composer.id, user);
+  const from = (key.number - 1) * PER_PAGE;
   if (key.view === "composer-works") {
-    const from = (key.number - 1) * PER_PAGE;
     const shown = works.slice(from, from + PER_PAGE);
-    return shown.length ? { composer, total: works.length, from, shown: withRecordings(c, shown) } : null;
+    return shown.length ? { composer, total: works.length, from, works: withRecordings(c, shown).works, albums: [] } : null;
   }
-  const counted = mostRecorded(withRecordings(c, works));
+  const all = withRecordings(c, works);
+  const albums = all.albums.filter(isAlbum);
+  if (key.view === "composer-albums") {
+    const shown = albums.slice(from, from + PER_PAGE);
+    return shown.length ? { composer, total: albums.length, from, albums: withoutComposers(c, shown) } : null;
+  }
+  const counted = mostRecorded(all.works);
+  // Live ones have a shelf of their own once there are too many for one.
+  const live = albums.length > SHELF ? albums.filter((album) => album.live) : [];
   return {
     composer,
     total: works.length,
-    shown: counted.slice(0, PER_PAGE),
+    works: counted.slice(0, SHORT_LIST),
     favourites: counted.filter((work) => work.favourite).slice(0, PER_PAGE),
+    albumTotal: albums.length,
+    albums: withoutComposers(c, albums.slice(0, SHELF)),
+    live: withoutComposers(c, live.slice(0, SHELF)),
   };
 }
 
-function buildComposerPage({ composer, total, shown, favourites }, { covers, portrait, artist }) {
-  const list = (id, title, works, extra = {}) => ({ type: "links", id, title, ...extra, items: works.map((work) => row(work, covers)) });
+const seeAll = (total, shown, page) => (total > shown ? { label: `See all ${total}`, destination: toPage(page) } : undefined);
+
+function buildComposerPage({ composer, total, works, favourites, albums, albumTotal, live }, { covers, portrait, artist, bio, related }) {
+  const { text, cut } = excerpt(withoutPronunciation(bio));
+  const sections = [
+    favourites.length && { type: "links", id: "favourites", title: "Your favourites", items: favourites.map((work) => row(work)) },
+    { type: "links", id: "works", title: "Works", items: works.map((work) => row(work)), more: seeAll(total, works.length, composerWorksPageKey(composer.id, 1)) },
+    albums.length && { type: "cards", id: "albums", title: "Albums", items: albums.map((album) => card(album, covers)), more: seeAll(albumTotal, albums.length, composerAlbumsPageKey(composer.id, 1)) },
+    live.length && { type: "cards", id: "live", title: "Live albums", items: live.map((album) => card(album, covers)) },
+    text && { type: "text", id: "biography", title: "Biography", body: text, more: cut ? { label: "More", destination: toPage(composerAboutPageKey(composer.id)) } : undefined },
+    related.length && {
+      type: "cards",
+      shape: "round",
+      id: "related",
+      title: "Related composers",
+      items: related.map(({ id, name, image }) => compact({ id, title: fit(name, SIZE.itemTitle), artworkUrl: image, destination: toPage(composerPageKey(id)) })),
+    },
+  ];
   return {
     header: compact({
       title: fit(composer.name, SIZE.headerTitle),
-      detail: [lifeText(composer.life), plural(total, "work")].filter(Boolean).join(" · "),
+      label: ["Composer", lifeText(composer.life)].filter(Boolean).join(" · "),
+      detail: plural(total, "work"),
       artworkUrl: portrait,
       destination: artist,
     }),
-    sections: [
-      ...(favourites.length ? [list("favourites", "Your favourites", favourites)] : []),
-      list(
-        "works",
-        "Works",
-        shown,
-        total > shown.length
-          ? { detail: `The ${shown.length} with the most recordings`, more: { label: `See all ${total}`, destination: toPage(composerWorksPageKey(composer.id, 1)) } }
-          : {},
-      ),
-    ],
+    sections: sections.filter(Boolean).map(compact),
   };
 }
 
-function buildWorksPage({ composer, total, from, shown }, number, { covers, portrait }) {
+// Page `number` of a long list, with the pages beside it.
+function buildListPage({ composer, total, from }, number, { portrait, section, what, pageKey }) {
   const last = Math.ceil(total / PER_PAGE);
-  const turn = (id, title, to) => ({
-    id,
-    title,
-    meta: `Works ${(to - 1) * PER_PAGE + 1}–${Math.min(to * PER_PAGE, total)}`,
-    destination: toPage(composerWorksPageKey(composer.id, to)),
-  });
+  const range = (page) => `${what} ${(page - 1) * PER_PAGE + 1}–${Math.min(page * PER_PAGE, total)}`;
+  const turn = (id, title, to) => ({ id, title, meta: range(to), destination: toPage(pageKey(composer.id, to)) });
   const turns = [...(number < last ? [turn("next", "Next page", number + 1)] : []), ...(number > 1 ? [turn("previous", "Previous page", number - 1)] : [])];
   return {
     header: compact({
       title: fit(composer.name, SIZE.headerTitle),
-      detail: last > 1 ? `Works ${from + 1}–${from + shown.length} of ${total}` : plural(total, "work"),
+      detail: last > 1 ? `${what} ${from + 1}–${from + section.items.length} of ${total}` : plural(total, what.slice(0, -1).toLowerCase()),
       artworkUrl: portrait,
       destination: toPage(composerPageKey(composer.id)),
     }),
-    sections: [
-      { type: "links", id: "works", title: "Works by catalogue number", items: shown.map((work) => row(work, covers)) },
-      ...(turns.length ? [{ type: "links", id: "pages", title: `Page ${number} of ${last}`, items: turns }] : []),
-    ],
+    sections: [section, ...(turns.length ? [{ type: "links", id: "pages", title: `Page ${number} of ${last}`, items: turns }] : [])],
   };
 }
+
+const buildAboutPage = ({ composer }, { portrait, bio }) => ({
+  header: compact({ title: fit(composer.name, SIZE.headerTitle), detail: lifeText(composer.life) || undefined, artworkUrl: portrait, destination: toPage(composerPageKey(composer.id)) }),
+  sections: [{ type: "text", id: "biography", title: "Biography", body: fit(withoutPronunciation(bio), SIZE.body) || "Aurral hasn't found a biography yet. Try again in a moment." }],
+});
 
 // The Library's artist a composer without a MusicBrainz ID is: the one of
 // that name, else the only one spelling it another way ("Fryderyk Chopin"),
@@ -122,20 +199,57 @@ async function libraryArtist(input, composer) {
   return theirs?.length === 1 ? theirs[0][1] : null;
 }
 
+// Composers in the Library among the artists Aurral finds similar, most
+// similar first.
+async function relatedComposers(input, composer, similar) {
+  if (!similar.length) return [];
+  return (
+    (await reading(input, (c) => {
+      const find = composerFinder(c);
+      const seen = new Set([composer.id]);
+      const related = [];
+      for (const artist of similar) {
+        const id = find(artist);
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        related.push({ id, name: readComposer(c, id).name, image: /^https:\/\//.test(artist.image || "") ? artist.image : undefined });
+        if (related.length === RELATED) break;
+      }
+      return related;
+    })) || []
+  );
+}
+
 // page({ page: "composers/…" }): null for a composer with no work in the
-// Library, or a page past their last.
+// Library, or a page past the last.
+const ANSWER_BY_MS = 4000;
 export async function composerPage(input) {
+  const started = Date.now();
   const key = parsePageKey(input?.page);
   if (!key?.composerId) return null;
   const data = await reading(input, (c) => readPage(c, key, listener(input.user)));
   if (!data) return null;
-  const { composer } = data;
+  const { composer, albums = [], live = [] } = data;
   const named = composer.mbid ? null : await libraryArtist(input, composer);
   const mbid = composer.mbid || named?.mbid || "";
   const artist = mbid ? { type: "artist", mbid } : named ? { type: "artist", artistId: named.id } : undefined;
-  const { covers, portraits } = await pagePictures(input.api, { albums: albumsOf([...data.shown, ...(data.favourites || [])]), composers: mbid ? [mbid] : [] });
-  const pictures = { covers, portrait: portraits.get(mbid) || undefined, artist };
-  return key.view === "composer" ? buildComposerPage(data, pictures) : buildWorksPage(data, key.number, pictures);
+  const main = key.view === "composer";
+  // What is left of the call's 5 seconds, less a margin.
+  const waitMs = Math.max(0, Math.min(main ? ABOUT_WAIT_MS : ANSWER_BY_MS, started + ANSWER_BY_MS - Date.now()));
+  const [{ covers, portraits }, about] = await Promise.all([
+    pagePictures(input.api, { albums: [...albums, ...live].map((album) => album.id), composers: mbid ? [mbid] : [] }),
+    main || key.view === "composer-about" ? aboutArtist(input.api, mbid, { waitMs }) : NOTHING,
+  ]);
+  const portrait = portraits.get(mbid) || undefined;
+  if (main) return buildComposerPage(data, { covers, portrait, artist, bio: about.bio, related: Date.now() < started + ANSWER_BY_MS ? await relatedComposers(input, composer, about.similar) : [] });
+  if (key.view === "composer-about") return buildAboutPage(data, { portrait, bio: about.bio });
+  return buildListPage(
+    data,
+    key.number,
+    key.view === "composer-works"
+      ? { portrait, what: "Works", pageKey: composerWorksPageKey, section: { type: "links", id: "works", title: "Works by catalogue number", items: data.works.map((work) => row(work)) } }
+      : { portrait, what: "Albums", pageKey: composerAlbumsPageKey, section: { type: "cards", id: "albums", title: "Albums, newest first", items: albums.map((album) => card(album, covers)) } },
+  );
 }
 
 // sections.artist({ artist }): the works of the composer this artist is, or
@@ -144,11 +258,10 @@ export async function artistSection(input) {
   const data = await reading(input, (c) => {
     const id = composerOfArtist(c, input?.artist);
     if (!id) return null;
-    const works = mostRecorded(withRecordings(c, ownedWorks(c, id, listener(input.user))));
+    const works = mostRecorded(withRecordings(c, ownedWorks(c, id, listener(input.user))).works);
     return { id, total: works.length, shown: works.slice(0, ON_ARTIST_PAGE) };
   });
   if (!data) return null;
-  const { covers } = await pagePictures(input.api, { albums: albumsOf(data.shown) });
   const links = hostHas(input, "pages");
   return {
     sections: [
@@ -156,7 +269,7 @@ export async function artistSection(input) {
         type: "links",
         id: "works",
         title: "Works",
-        items: data.shown.map((work) => row(work, covers, links)),
+        items: data.shown.map((work) => row(work, links)),
         more: links ? { label: data.total > data.shown.length ? `See all ${data.total}` : "See all", destination: toPage(composerPageKey(data.id)) } : undefined,
       }),
     ],

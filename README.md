@@ -310,8 +310,17 @@ their portrait, when they lived and how many of their works you have, and links 
 Aurral artist page.
 
 - **Your favourites**: their works you marked.
-- **Works**: up to 50, those with the most recordings first, each with how many you
-  have. With more than 50, **See all** lists every one by catalogue number, 50 a page.
+- **Works**: the five with the most recordings, each with its catalogue number and
+  nickname beneath and how many recordings you have. **See all** lists every one by
+  catalogue number, 50 a page.
+- **Albums**: the albums in your Library with their music, newest first, with who plays
+  it. **See all** lists the rest past 12.
+- **Live albums**: the live ones, when there are more than 12 albums in all.
+- **Biography**: the start of Aurral's biography of them; **More** opens the whole of it.
+- **Related composers**: up to six composers in your Library that Aurral finds similar.
+
+The biography and related composers need Aurral API access. The first time, Aurral can take
+longer to find them than the page waits; open the page again and they're there.
 
 A work counts when a recording of it is on a classical track in the Library now.
 

@@ -60,6 +60,25 @@ function compareNumbers(a, b) {
   return 0;
 }
 
+// How a list names a work: "Symphony No. 9 in D minor", with "Op. 125 ·
+// “Choral”" beneath. The catalogue number and nickname come off the end of
+// the title; a title with anything else after its number stays whole.
+export function listedAs({ title, catalogue = [], nickname = "" }) {
+  const quoted = (name) => name && `“${name}”`;
+  const keys = catalogueKeys(title);
+  if (keys.length) {
+    const [start, end] = [keys[0].start, keys.at(-1).end];
+    const head = title.slice(0, start).replace(/[\s,;:(–-]+$/u, "");
+    const between = keys.slice(1).map((key, i) => title.slice(keys[i].end, key.start)).join("");
+    const tail = title.slice(end).match(/^[\s,)]*(?:["“„'‘](.+)["”“'’])?[\s)]*$/u);
+    if (/\p{L}{3}/u.test(head) && tail && /^[\s,;/()]*$/.test(between))
+      return { title: head, detail: [title.slice(start, end), quoted(nickname || tail[1])].filter(Boolean).join(" · ") };
+  }
+  const known = fold(title);
+  const number = catalogue.find((entry) => !` ${known} `.includes(` ${fold(entry)} `));
+  return { title, detail: [number, nickname && !known.includes(fold(nickname)) && quoted(nickname)].filter(Boolean).join(" · ") };
+}
+
 // Works in catalogue-number order. A work with two numbers (Schubert's
 // "Op. 90, D 899") goes by the catalogue most of the composer's works are
 // in; catalogues follow one another, largest first, and works with no
@@ -110,19 +129,51 @@ export function ownedWorks(c, composerId, user) {
   );
 }
 
-// Adds each work's number of recordings, as its own page counts them (one
-// recording on two releases is one), and the album whose cover stands for
-// it: the first of its fullest recordings.
+// Each work with its number of recordings, as its own page counts them (one
+// recording on two releases is one), and the albums they are on: { id,
+// title, year, live, performers }, newest first, those with no year last.
 export function withRecordings(c, works) {
   const values = lazyValues(c);
   const state = reissueState(c);
-  return works.map((work) => {
-    const groups = groupRecordings(ownedRecordings(c, undefined, values, { workId: work.id }), state);
-    const fullest = Math.max(0, ...groups.map((group) => group.realizations[0].parts.size));
-    const lead = groups.find((group) => group.realizations[0].parts.size === fullest);
-    return { ...work, recordings: groups.length, albumId: lead?.realizations[0].albums[0] ?? null };
+  const albums = new Map();
+  const counted = works.map((work) => {
+    const recordings = ownedRecordings(c, undefined, values, { workId: work.id });
+    for (const recording of recordings)
+      for (const id of recording.albums) {
+        const album = albums.get(id) || { id, title: recording.album, year: null, live: false, performers: new Set() };
+        album.year ??= recording.year;
+        album.live ||= recording.live;
+        for (const name of recording.performerNames) album.performers.add(name);
+        albums.set(id, album);
+      }
+    return { ...work, recordings: groupRecordings(recordings, state).length };
+  });
+  return {
+    works: counted,
+    albums: [...albums.values()]
+      .map((album) => ({ ...album, performers: [...album.performers] }))
+      .sort((a, b) => (b.year || 0) - (a.year || 0) || a.title.localeCompare(b.title, "en") || Number(a.id) - Number(b.id)),
+  };
+}
+// Those albums without their composers among the performers: many files
+// list the composer as an artist ("Frédéric Chopin; Yunchan Lim").
+export function withoutComposers(c, albums) {
+  const composers = new Map();
+  for (const { album, id } of c.db
+    .prepare(
+      `SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album,k.contributor_id AS id
+       FROM track_link t JOIN segment s ON s.track_link_id=t.id JOIN realization_item i ON i.segment_id=s.id JOIN realization r ON r.id=i.realization_id
+       JOIN credit k ON k.target_id=r.work_id AND k.role='composer' AND k.state='active'
+       WHERE t.state='active' AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT) IN (SELECT value FROM json_each(?))`,
+    )
+    .all(JSON.stringify(albums.map((album) => String(album.id)))))
+    composers.set(album, [...(composers.get(album) || []), resolvedName(c, id, "name")].filter((name) => typeof name === "string"));
+  return albums.map((album) => {
+    const names = composers.get(String(album.id)) || [];
+    return { ...album, performers: album.performers.filter((name) => !names.some((composer) => fold(composer) === fold(name) || spellingsAgree(composer, name))) };
   });
 }
+
 export const mostRecorded = (works) =>
   works.map((work, index) => ({ work, index })).sort((a, b) => b.work.recordings - a.work.recordings || a.index - b.index).map(({ work }) => work);
 
@@ -136,36 +187,40 @@ const LIST_OF_NAMES = /[;,&/+]|\s(?:and|und|et|with|feat\.?)\s/i;
 // with another MusicBrainz ID than the composer's, or whom the catalogue
 // holds as someone else (Karl Böhm, beside the composer Carl Bohm), isn't
 // them, and a surname alone ("Glass") or a list of names is no spelling.
-export function composerOfArtist(c, artist) {
-  const mbid = String(artist?.mbid || "").toLowerCase();
-  const owned = (id) => (hasOwnedWork(c, id) ? id : null);
-  if (mbid) {
-    const known = c.db
+export function composerFinder(c) {
+  let people = null;
+  const everyone = () => {
+    const aliases = c.db.prepare("SELECT text FROM alias WHERE entity_id=?");
+    return (people ??= c.db
       .prepare(
-        `SELECT x.entity_id AS id FROM external_identity x JOIN entity e ON e.id=x.entity_id AND e.deleted_at IS NULL
-         WHERE x.provider='musicbrainz' AND x.record_kind='artist' AND x.state='active' AND x.record_id=?`,
+        `SELECT e.id,EXISTS(SELECT 1 FROM credit k WHERE k.contributor_id=e.id AND k.role='composer' AND k.state='active') AS composer
+         FROM entity e WHERE e.kind IN ('person','ensemble') AND e.deleted_at IS NULL`,
       )
-      .get(mbid);
-    if (known) return owned(known.id);
-  }
-  const name = String(artist?.name || "").trim();
-  const key = fold(name);
-  if (!key) return null;
-  const people = c.db
-    .prepare(
-      `SELECT e.id,EXISTS(SELECT 1 FROM credit k WHERE k.contributor_id=e.id AND k.role='composer' AND k.state='active') AS composer
-       FROM entity e WHERE e.kind IN ('person','ensemble') AND e.deleted_at IS NULL`,
-    )
-    .all();
-  const aliases = c.db.prepare("SELECT text FROM alias WHERE entity_id=?");
-  const named = people.map((person) => ({
-    ...person,
-    names: strings([resolvedName(c, person.id, "name"), ...strings(resolvedName(c, person.id, "aliases")), ...aliases.all(person.id).map((row) => row.text)]),
-  }));
-  let found = named.filter((person) => person.names.some((other) => fold(other) === key));
-  if (found.length) found = found.filter((person) => person.composer);
-  else if (!LIST_OF_NAMES.test(name) && !bareSurname(name)) found = named.filter((person) => person.composer && person.names.some((other) => !bareSurname(other) && spellingsAgree(other, name)));
-  if (found.length !== 1) return null;
-  const other = artistId(c, found[0].id);
-  return mbid && other && other !== mbid ? null : owned(found[0].id);
+      .all()
+      .map((person) => {
+        const names = strings([resolvedName(c, person.id, "name"), ...strings(resolvedName(c, person.id, "aliases")), ...aliases.all(person.id).map((row) => row.text)]);
+        return { ...person, names, keys: names.map(fold) };
+      }));
+  };
+  const known = c.db.prepare(
+    `SELECT x.entity_id AS id FROM external_identity x JOIN entity e ON e.id=x.entity_id AND e.deleted_at IS NULL
+     WHERE x.provider='musicbrainz' AND x.record_kind='artist' AND x.state='active' AND x.record_id=?`,
+  );
+  const owned = (id) => (hasOwnedWork(c, id) ? id : null);
+  return (artist) => {
+    const mbid = String(artist?.mbid || "").toLowerCase();
+    const identified = mbid && known.get(mbid);
+    if (identified) return owned(identified.id);
+    const name = String(artist?.name || "").trim();
+    const key = fold(name);
+    if (!key) return null;
+    let found = everyone().filter((person) => person.keys.includes(key));
+    if (found.length) found = found.filter((person) => person.composer);
+    else if (!LIST_OF_NAMES.test(name) && !bareSurname(name))
+      found = everyone().filter((person) => person.composer && person.names.some((other) => !bareSurname(other) && spellingsAgree(other, name)));
+    if (found.length !== 1) return null;
+    const other = artistId(c, found[0].id);
+    return mbid && other && other !== mbid ? null : owned(found[0].id);
+  };
 }
+export const composerOfArtist = (c, artist) => composerFinder(c)(artist);
