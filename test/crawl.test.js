@@ -11,6 +11,7 @@ import { renderAlbumPresentation } from "../src/model/presentation.js";
 import { runModelJobs } from "../src/model/runtime.js";
 import { albumGroups } from "../src/model/album-groups.js";
 import { ALBUM_LIST, CRAWL, requestModelSync } from "../src/model/crawl.js";
+import { migrations } from "../src/model/schema.js";
 import { requestAlbumListing } from "../src/model/album-scan.js";
 
 const API = "http://aurral.test/api";
@@ -48,6 +49,7 @@ function fakeAurral(library) {
           title: album.title,
           artistId: artist.id,
           artistName: artist.name,
+          addedAt: album.addedAt ?? null,
           statistics: { trackCount: album.tracks.length, trackFileCount: album.tracks.length, sizeOnDisk: album.tracks.reduce((n, track) => n + track.size, 0) },
         })),
       );
@@ -154,6 +156,24 @@ test("the crawl indexes every album before anyone opens it, from Aurral alone", 
   const answer = await albumGroups({ dataFolder: folders.dataFolder, album: page }, { startWorker: () => started.push(page.id) });
   assert.equal(answer.groups[0].tracks.length, 4);
   assert.deepEqual(started, []);
+});
+
+test("when Aurral added each album is kept, and a later crawl fills in what an upgrade left out", async (t) => {
+  const { library, aurral, run, read, fifthAlbum } = await setup(t);
+  fifthAlbum.addedAt = "2026-11-02T08:50:14.987Z";
+  await run();
+  const dates = () => read((c) => Object.fromEntries(c.db.prepare("SELECT album_id,added_at FROM album_source").all().map((row) => [row.album_id, row.added_at])));
+  assert.deepEqual(await dates(), { 11: Date.parse(fifthAlbum.addedAt), 12: null });
+  // As the upgrade to version 8 finds and leaves it.
+  await read((c) => {
+    c.db.exec("ALTER TABLE album_source DROP COLUMN added_at");
+    c.db.exec(migrations.find((migration) => migration.version === 8).sql);
+  });
+  aurral.routes.length = 0;
+  await run();
+  assert.deepEqual(await dates(), { 11: Date.parse(fifthAlbum.addedAt), 12: null });
+  assert.deepEqual(aurral.routes.filter((route) => /albums|tracks/.test(route)), ["/library/albums?artistId=1"], "only the artist with a classical album, and no track again");
+  assert.ok(library);
 });
 
 test("a second crawl asks only about what changed", async (t) => {

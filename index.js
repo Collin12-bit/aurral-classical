@@ -36597,11 +36597,22 @@ UPDATE crawl_artist SET listed_at=0
  WHERE EXISTS(SELECT 1 FROM json_each(crawl_artist.albums) j WHERE j.value IN (SELECT album_id FROM rescan));
 DROP TABLE rescan;
 `
+  },
+  // When Aurral added each album. The artists with classical albums are
+  // listed again by a crawl that is due at once, which fills it in.
+  {
+    version: 8,
+    sql: `
+ALTER TABLE album_source ADD COLUMN added_at INTEGER;
+UPDATE crawl_artist SET listed_at=0 WHERE EXISTS(SELECT 1 FROM json_each(crawl_artist.albums) j WHERE j.value IN (
+ SELECT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) FROM track_link t JOIN classification k ON k.target_id=t.id AND k.state='classical' WHERE t.state='active'));
+DELETE FROM model_job WHERE key='library_crawl' AND state='done';
+`
   }
 ];
 
 // src/model/database.js
-var SCHEMA_VERSION = 7;
+var SCHEMA_VERSION = 8;
 function validateDatabase(db) {
   if (db.prepare("PRAGMA integrity_check").get().integrity_check !== "ok" || db.prepare("PRAGMA foreign_key_check").all().length)
     throw new Error("Classical database integrity check failed");
@@ -46162,6 +46173,81 @@ function applyAdminMutation(c, change, user) {
   });
 }
 
+// src/model/forms.js
+var COMPOUND = "[a-z]*";
+var FORMS = [
+  ["symphony", "Symphonies", `symphon(?:y|ies|ien?)|sinfoni(?:a|as|e|en)|sinfonietta`],
+  ["symphonic-poem", "Symphonic poems", `(?:symphonic|tone) poems?|symphonische dichtung(?:en)?|tondichtung(?:en)?|poemes? symphoniques?`],
+  ["concerto", "Concertos", `concerto(?:s| grosso)?|concerti(?: grossi)?|concertinos?|conciertos?|${COMPOUND}konzerte?|konzertstucke?|concertstucke?`],
+  ["overture", "Overtures", `ouvertures?|overtures?|${COMPOUND}ouverturen?|obertura`],
+  ["suite", "Suites and partitas", `suites?|${COMPOUND}suiten?|partitas?|partiten`],
+  ["serenade", "Serenades", `serenad(?:e|es|en|a)|divertiment[oi]s?|cassations?`],
+  ["variations", "Variations", `variations?|variazioni|${COMPOUND}variationen`],
+  ["rhapsody", "Rhapsodies", `rhapsod(?:y|ies|ien?)|raps?odi(?:e|es|a|as)|rapszodia(?:k)?`],
+  ["fantasy", "Fantasies", `(?:f|ph)antas(?:y|ies|ias?|ien?)|fantaisies?`],
+  ["sonata", "Sonatas", `sonat(?:as?|es?|en|inas?|inen?)|${COMPOUND}sonaten?`],
+  ["string-quartet", "String quartets", `string quartets?|streichquartette?|quatuors? a cordes|quartett[oi] d archi`],
+  ["quartet", "Quartets", `quartets?|${COMPOUND}quartette?|quartett[oi]|quatuors?`],
+  ["trio", "Trios", `trios?|${COMPOUND}trios?`],
+  ["quintet", "Quintets", `quintets?|${COMPOUND}quintette?|quintett[oi]`],
+  ["ensemble", "Sextets, septets and octets", `(?:sex|sep|oc|no?n)tets?|(?:sex|sep|ok|no?n)tette?|septuors?|sextuors?|octuors?`],
+  ["prelude", "Preludes", `preludes?|preludios?|preludi(?:en)?|praludi(?:um|en)|${COMPOUND}vorspiele?`],
+  ["toccata", "Toccatas", `toccatas?|tokkaten?`],
+  ["fugue", "Fugues", `fugues?|fug(?:a|as|en?)`],
+  ["etude", "\xC9tudes", `etudes?|${COMPOUND}etuden?|stud(?:y|ies|ien|io|i)|estudios?`],
+  ["nocturne", "Nocturnes", `nocturnes?|nott?urn[oi]s?`],
+  ["ballade", "Ballades", `ballades?|balladen`],
+  ["impromptu", "Impromptus", `impromptus?`],
+  ["scherzo", "Scherzos", `scherz(?:os?|i)`],
+  ["rondo", "Rondos", `rondos?|rondino|rondeaux?`],
+  ["caprice", "Caprices", `caprices?|capricci(?:os?)?`],
+  ["bagatelle", "Bagatelles", `bagatelles?|bagatellen`],
+  ["waltz", "Waltzes", `waltz(?:es|er)?|${COMPOUND}walzern?|valses?|valzer`],
+  ["mazurka", "Mazurkas", `mazurkas?|mazurken|mazurek`],
+  ["polonaise", "Polonaises", `(?<!melodie )${COMPOUND}polonaisen?|polonaises`],
+  ["march", "Marches", `march(?:es?)?|${COMPOUND}marsch|marsche|marci[ae]`],
+  [
+    "dance",
+    "Dances",
+    `(?<!\\bwe )danc(?:e|es)|dans[ea]s?|danz(?:as?|e|on)|${COMPOUND}tanze?|tancok|csardas|${COMPOUND}polkas?|${COMPOUND}quadrilles?|minuets?|menuets?|menuett[eo]?|landler|gigues?|galops?|tarantell[ae]s?|tarentelles?|boleros?`
+  ],
+  ["album-leaf", "Album leaves", `album lea(?:f|ves)|albumblatt(?:er)?|feuilles? d album`],
+  ["songs", "Songs", `(?:(?:folk)?songs?|${COMPOUND}lieder|lied)(?! (?:without|ohne) )|lied(?:erkreis|erspiel)|gesange?|chansons?|canciones|canti`],
+  ["opera", "Operas", `operas?|operettas?|opern?|singspiel|zarzuelas?|dramma lirico`],
+  ["ballet", "Ballets", `ballets?|ballett|balletto`],
+  ["requiem", "Requiems", `(?:mess[ae] d[ae] |missa pro )?requiems?`],
+  ["mass", "Masses", `mass(?:es)?|missa|messa|${COMPOUND}messen?`],
+  ["oratorio", "Oratorios and passions", `oratori(?:os?|um|en)|${COMPOUND}passions?`],
+  ["cantata", "Cantatas", `cantat(?:as?|es?)|${COMPOUND}kantaten?`],
+  ["motet", "Motets", `motets?|motetten?|mottett[oi]`],
+  ["madrigal", "Madrigals", `madrigal[es]?s?|libro de(?: i)? madrigali`],
+  ["sacred", "Sacred choral works", `magnificat|te deum|stabat mater|gloria|vespers|vespro|vesperae|psalms?`]
+].map(([key, name, words6]) => ({ key, name, words: new RegExp(`(?<![a-z])(?:${words6})(?![a-z])`, "g") }));
+var byKey = new Map(FORMS.map((form) => [form.key, form]));
+var formName = (key) => byKey.get(key)?.name || "";
+var ABOUT = /(?<=\S )(?:for the|of|by|on|from|after|to|de|du|des|d|di|da|del|sur|pour|von|vom|aus|uber|nach|zu|zur|zum)(?= )/;
+var QUOTED = new RegExp(`["\u201C\u201E\xAB][^"\u201D\u201C\xBB]*["\u201D\u201C\xBB]|(?<![\\p{L}\\p{N}])['\u2018][^'\u2019]*(?:['\u2019](?=\\p{L})[^'\u2019]*)*['\u2019](?!\\p{L})|\\{[^}]*\\}|\\[[^\\]]*\\]`, "gu");
+var BRACKETED = /\(([^)]*)\)/g;
+var NOT_WHAT_IT_SAYS = [[/^sinfonia .*\bbwv (?:7[89]\d|80[01])\b/, ""], [/^les preludes\b/, "symphonic-poem"]];
+function formIn(text6) {
+  const whole = fold(text6);
+  const known = NOT_WHAT_IT_SAYS.find(([title]) => title.test(whole));
+  if (known) return known[1];
+  return text6.split(/[.:;,]\s/).map(formInPart).find(Boolean) || "";
+}
+function formInPart(text6) {
+  const folded = fold(text6.replaceAll("&", " and "));
+  const end = folded.search(ABOUT);
+  const named = FORMS.flatMap(({ key, words: words6 }) => [...folded.matchAll(words6)].map((match2) => ({ key, start: match2.index, end: match2.index + match2[0].length }))).filter((match2) => end < 0 || match2.start < end).sort((a, b) => a.start - b.start || b.end - a.end);
+  let found = named[0];
+  for (const next of named) if (found && next.start === found.end + 1) found = next;
+  return found?.key || "";
+}
+function formOf(title, stored2 = "") {
+  const text6 = String(title || "").replace(QUOTED, " ");
+  return stored2 && formIn(stored2) || formIn(text6.replace(BRACKETED, " ")) || [...text6.matchAll(BRACKETED)].map((part2) => formIn(part2[1])).find(Boolean) || "";
+}
+
 // src/model/composers.js
 var OWNED = `EXISTS (SELECT 1 FROM realization r JOIN realization_item i ON i.realization_id=r.id
   JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
@@ -46235,11 +46321,22 @@ function ownedWorks(c, composerId, user) {
     c.db.prepare(`SELECT DISTINCT w.id FROM ${OWNED_WORKS} AND x.contributor_id=?`).all(composerId).map(({ id }) => ({
       id,
       title: one(id, "title") || "Untitled work",
+      form: formOf(one(id, "title"), one(id, "form")),
       nickname: one(id, "nickname"),
       catalogue: strings(metadata.resolve(id, "catalogue").value),
       favourite: favourites.has(id)
     }))
   );
+}
+var GROUPED_FROM = 10;
+var MOST_FORMS = 8;
+function byForm(works) {
+  const groups = Map.groupBy(works, (work) => work.form);
+  const forms = [...groups].filter(([form, of]) => form && of.length > 1).sort((a, b) => b[1].length - a[1].length).slice(0, MOST_FORMS);
+  if (works.length < GROUPED_FROM || !forms.length) return [];
+  const listed = new Set(forms.map(([form]) => form));
+  const rest = works.filter((work) => !listed.has(work.form));
+  return [...forms.map(([form, of]) => ({ form, works: of })), ...rest.length ? [{ form: "", works: rest }] : []];
 }
 function withRecordings(c, works) {
   const values = lazyValues(c);
@@ -46616,7 +46713,7 @@ function relatedWorks(c, metadata, workId, credits2) {
   const form = c.db.prepare(
     "SELECT a.value FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id WHERE f.target_id=? AND f.field='form'"
   ).get(workId)?.value;
-  const byForm = form ? c.db.prepare(
+  const byForm2 = form ? c.db.prepare(
     `${owned} (SELECT f.target_id FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id WHERE f.field='form' AND a.value=?)
            ${composers.length ? `AND r.work_id NOT IN (SELECT target_id FROM credit WHERE role='composer' AND state='active' AND contributor_id IN (${composers.map(() => "?").join(",")}))` : ""}
            GROUP BY r.work_id ORDER BY n DESC,r.work_id LIMIT ${RELATED * 4}`
@@ -46649,7 +46746,7 @@ function relatedWorks(c, metadata, workId, credits2) {
     seen.add(key);
     return true;
   }).slice(0, RELATED);
-  return [...pick(byComposer), ...pick(byForm)];
+  return [...pick(byComposer), ...pick(byForm2)];
 }
 function context(data, user, actions) {
   const { work, recordings } = data;
@@ -47334,7 +47431,9 @@ function readPage(c, key, user) {
   const works = ownedWorks(c, composer.id, user);
   const from = (key.number - 1) * PER_PAGE;
   if (key.view === "composer-works") {
-    const shown = works.slice(from, from + PER_PAGE);
+    const groups = byForm(works);
+    const listed = groups.length ? groups.flatMap((group) => group.works.map((work) => ({ ...work, group: group.form }))) : works;
+    const shown = listed.slice(from, from + PER_PAGE);
     return shown.length ? { composer, total: works.length, from, works: withRecordings(c, shown).works, albums: [] } : null;
   }
   const all = withRecordings(c, works);
@@ -47383,30 +47482,43 @@ function buildComposerPage({ composer, total, works, favourites, albums, albumTo
     sections: sections.filter(Boolean).map(compact)
   };
 }
-function buildListPage({ composer, total, from }, number, { portrait: portrait2, section, what, pageKey }) {
+function pageOf(number, total, { what, one, pageKey }) {
   const last2 = Math.ceil(total / PER_PAGE);
   const range2 = (page) => `${what} ${(page - 1) * PER_PAGE + 1}\u2013${Math.min(page * PER_PAGE, total)}`;
-  const turn = (id, title, to) => ({ id, title, meta: range2(to), destination: toPage(pageKey(composer.id, to)) });
+  const turn = (id, title, to) => ({ id, title, meta: range2(to), destination: toPage(pageKey(to)) });
   const turns = [...number < last2 ? [turn("next", "Next page", number + 1)] : [], ...number > 1 ? [turn("previous", "Previous page", number - 1)] : []];
   return {
-    header: compact({
-      title: fit(composer.name, SIZE.headerTitle),
-      detail: last2 > 1 ? `${what} ${from + 1}\u2013${from + section.items.length} of ${total}` : plural(total, what.slice(0, -1).toLowerCase()),
-      artworkUrl: portrait2,
-      destination: toPage(composerPageKey(composer.id))
-    }),
-    sections: [section, ...turns.length ? [{ type: "links", id: "pages", title: `Page ${number} of ${last2}`, items: turns }] : []]
+    detail: last2 > 1 ? `${range2(number)} of ${total}` : plural(total, one),
+    turns: turns.length ? [{ type: "links", id: "pages", title: `Page ${number} of ${last2}`, items: turns }] : []
   };
+}
+function buildListPage({ composer, total }, number, { portrait: portrait2, sections, what, pageKey }) {
+  const { detail, turns } = pageOf(number, total, { what, one: what.slice(0, -1).toLowerCase(), pageKey: (to) => pageKey(composer.id, to) });
+  return {
+    header: compact({ title: fit(composer.name, SIZE.headerTitle), detail, artworkUrl: portrait2, destination: toPage(composerPageKey(composer.id)) }),
+    sections: [...sections, ...turns]
+  };
+}
+function worksByForm(works) {
+  if (works[0].group === void 0) return [{ type: "links", id: "works", title: "Works by catalogue number", items: works.map((work) => row(work)) }];
+  return [...Map.groupBy(works, (work) => work.group)].map(([form, of]) => ({
+    type: "links",
+    id: `works-${form || "other"}`,
+    title: formName(form) || "Other works",
+    items: of.map((work) => row(work))
+  }));
 }
 var buildAboutPage2 = ({ composer }, { portrait: portrait2, bio }) => ({
   header: compact({ title: fit(composer.name, SIZE.headerTitle), detail: lifeText(composer.life) || void 0, artworkUrl: portrait2, destination: toPage(composerPageKey(composer.id)) }),
   sections: [{ type: "text", id: "biography", title: "Biography", body: fit(withoutPronunciation(bio), SIZE.body) || "Aurral hasn't found a biography yet. Try again in a moment." }]
 });
+function artistsNamed(artists2, name) {
+  const same4 = artists2.get(fold(name));
+  return same4 ? [[fold(name), same4]] : [...artists2].filter(([other]) => !bareSurname(other) && spellingsAgree(other, name));
+}
 async function libraryArtist(input, composer) {
   if (!input.api?.url || !input.api?.key) return null;
-  const artists2 = await libraryArtists(input.api);
-  const same4 = artists2.get(fold(composer.name));
-  const spelled = same4 ? [[fold(composer.name), same4]] : [...artists2].filter(([name]) => !bareSurname(name) && spellingsAgree(name, composer.name));
+  const spelled = artistsNamed(await libraryArtists(input.api), composer.name);
   if (!spelled.length) return null;
   const theirs = await reading(input, (c) => spelled.filter(([name, artist]) => composerOfArtist(c, { name, mbid: artist.mbid }) === composer.id));
   return theirs?.length === 1 ? theirs[0][1] : null;
@@ -47450,7 +47562,7 @@ async function composerPage(input) {
   return buildListPage(
     data,
     key.number,
-    key.view === "composer-works" ? { portrait: portrait2, what: "Works", pageKey: composerWorksPageKey, section: { type: "links", id: "works", title: "Works by catalogue number", items: data.works.map((work) => row(work)) } } : { portrait: portrait2, what: "Albums", pageKey: composerAlbumsPageKey, section: { type: "cards", id: "albums", title: "Albums, newest first", items: albums.map((album) => card(album, covers)) } }
+    key.view === "composer-works" ? { portrait: portrait2, what: "Works", pageKey: composerWorksPageKey, sections: worksByForm(data.works) } : { portrait: portrait2, what: "Albums", pageKey: composerAlbumsPageKey, sections: [{ type: "cards", id: "albums", title: "Albums, newest first", items: albums.map((album) => card(album, covers)) }] }
   );
 }
 async function artistSection(input) {
@@ -47611,6 +47723,7 @@ async function get(ctx, route, deadline, progress) {
   return response.json();
 }
 var statsOf = (statistics) => JSON.stringify([statistics?.albumCount ?? null, statistics?.trackCount ?? null, statistics?.trackFileCount ?? null, statistics?.sizeOnDisk ?? null]);
+var addedAt = (album) => Date.parse(album.addedAt ?? "") || null;
 var textOr = (value, fallback = "") => typeof value === "string" ? value : fallback;
 async function trackFile(ctx, track, known, deadline, progress) {
   const size = Number(track.size) || 0;
@@ -47711,9 +47824,9 @@ async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 2e4 } =
           progress.albums++;
         }
         db.prepare(
-          `INSERT INTO album_source(album_id,stats,crawled_at) VALUES (?,?,?)
-           ON CONFLICT(album_id) DO UPDATE SET stats=excluded.stats,crawled_at=excluded.crawled_at`
-        ).run(albumId, stats, startedAt);
+          `INSERT INTO album_source(album_id,stats,crawled_at,added_at) VALUES (?,?,?,?)
+           ON CONFLICT(album_id) DO UPDATE SET stats=excluded.stats,crawled_at=excluded.crawled_at,added_at=coalesce(excluded.added_at,added_at)`
+        ).run(albumId, stats, startedAt, addedAt(album));
       }
       db.prepare(
         `INSERT INTO crawl_artist VALUES (?,?,?,?,?) ON CONFLICT(artist_id) DO UPDATE SET

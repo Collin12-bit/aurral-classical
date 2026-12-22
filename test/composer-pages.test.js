@@ -182,6 +182,20 @@ test("all of a big composer's works: 50 a page by catalogue number, every one re
   assert.equal(await open(`composers/${composer}/works/4`), null);
 });
 
+test("ten works or more are listed by form, the largest first and what is left last", async (t) => {
+  const { composer, open } = await setup(t, (c, ids) => {
+    for (const title of ["Bagatelle, op. 33", "Egmont, op. 84", "Mass, op. 86", ...[3, 1, 2].map((n) => `Symphony No. ${n}, op. ${n}`), ...[9, 8, 7, 6, 5].map((n) => `Sonata, op. ${n}`)]) addWork(c, ids.composer, title, ids.work);
+  });
+  const page = await open(`composers/${composer}/works/1`);
+  assert.deepEqual(pageProblems(page), []);
+  assert.equal(page.header.detail, "12 works");
+  assert.deepEqual(page.sections.map((section) => [section.id, section.title, section.items.map((item) => item.detail.match(/\d+/)[0])]), [
+    ["works-sonata", "Sonatas", ["5", "6", "7", "8", "9"]],
+    ["works-symphony", "Symphonies", ["1", "2", "3", "67"]],
+    ["works-other", "Other works", ["33", "84", "86"]],
+  ]);
+});
+
 test("catalogue-number order: by number, in the catalogue most works share, unnumbered last", () => {
   const order = (...titles) => byCatalogue(titles.map((title, id) => ({ id: String(id), title, catalogue: [] }))).map((work) => work.title);
   assert.deepEqual(order("Sonata, Op. 10 No. 3", "Sonata, Op. 2/1", "Études, op. 10", "Sonata, Op. 10 No. 1"), ["Sonata, Op. 2/1", "Études, op. 10", "Sonata, Op. 10 No. 1", "Sonata, Op. 10 No. 3"]);

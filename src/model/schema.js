@@ -285,4 +285,15 @@ UPDATE crawl_artist SET listed_at=0
 DROP TABLE rescan;
 `,
   },
+  // When Aurral added each album. The artists with classical albums are
+  // listed again by a crawl that is due at once, which fills it in.
+  {
+    version: 8,
+    sql: `
+ALTER TABLE album_source ADD COLUMN added_at INTEGER;
+UPDATE crawl_artist SET listed_at=0 WHERE EXISTS(SELECT 1 FROM json_each(crawl_artist.albums) j WHERE j.value IN (
+ SELECT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) FROM track_link t JOIN classification k ON k.target_id=t.id AND k.state='classical' WHERE t.state='active'));
+DELETE FROM model_job WHERE key='library_crawl' AND state='done';
+`,
+  },
 ];

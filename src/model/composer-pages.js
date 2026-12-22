@@ -10,8 +10,9 @@ import { bareSurname, spellingsAgree } from "./auto-match.js";
 import { modelFolder } from "./album-scan.js";
 import { readTransaction } from "./database.js";
 import { lifeText } from "./composer-dates.js";
-import { composerFinder, composerOfArtist, listedAs, mostRecorded, ownedWorks, readComposer, withRecordings, withoutComposers } from "./composers.js";
+import { byForm, composerFinder, composerOfArtist, listedAs, mostRecorded, ownedWorks, readComposer, withRecordings, withoutComposers } from "./composers.js";
 import { composerAboutPageKey, composerAlbumsPageKey, composerPageKey, composerWorksPageKey, hostHas, parsePageKey, workPageKey } from "./page-keys.js";
+import { formName } from "./forms.js";
 import { LIMITS, SIZE, compact, excerpt, fit, libraryArtists, listener, pagePictures, plural } from "./work-pages.js";
 import { fold } from "../search/normalize.js";
 
@@ -111,7 +112,9 @@ function readPage(c, key, user) {
   const works = ownedWorks(c, composer.id, user);
   const from = (key.number - 1) * PER_PAGE;
   if (key.view === "composer-works") {
-    const shown = works.slice(from, from + PER_PAGE);
+    const groups = byForm(works);
+    const listed = groups.length ? groups.flatMap((group) => group.works.map((work) => ({ ...work, group: group.form }))) : works;
+    const shown = listed.slice(from, from + PER_PAGE);
     return shown.length ? { composer, total: works.length, from, works: withRecordings(c, shown).works, albums: [] } : null;
   }
   const all = withRecordings(c, works);
@@ -164,21 +167,37 @@ function buildComposerPage({ composer, total, works, favourites, albums, albumTo
   };
 }
 
-// Page `number` of a long list, with the pages beside it.
-function buildListPage({ composer, total, from }, number, { portrait, section, what, pageKey }) {
+// Where page `number` of a long list stands: its last page, "Works 51–100 of
+// 120" for its header, and links to the pages beside it, if any.
+export function pageOf(number, total, { what, one, pageKey }) {
   const last = Math.ceil(total / PER_PAGE);
   const range = (page) => `${what} ${(page - 1) * PER_PAGE + 1}–${Math.min(page * PER_PAGE, total)}`;
-  const turn = (id, title, to) => ({ id, title, meta: range(to), destination: toPage(pageKey(composer.id, to)) });
+  const turn = (id, title, to) => ({ id, title, meta: range(to), destination: toPage(pageKey(to)) });
   const turns = [...(number < last ? [turn("next", "Next page", number + 1)] : []), ...(number > 1 ? [turn("previous", "Previous page", number - 1)] : [])];
   return {
-    header: compact({
-      title: fit(composer.name, SIZE.headerTitle),
-      detail: last > 1 ? `${what} ${from + 1}–${from + section.items.length} of ${total}` : plural(total, what.slice(0, -1).toLowerCase()),
-      artworkUrl: portrait,
-      destination: toPage(composerPageKey(composer.id)),
-    }),
-    sections: [section, ...(turns.length ? [{ type: "links", id: "pages", title: `Page ${number} of ${last}`, items: turns }] : [])],
+    detail: last > 1 ? `${range(number)} of ${total}` : plural(total, one),
+    turns: turns.length ? [{ type: "links", id: "pages", title: `Page ${number} of ${last}`, items: turns }] : [],
   };
+}
+
+// Page `number` of the composer's works or albums, with the pages beside it.
+function buildListPage({ composer, total }, number, { portrait, sections, what, pageKey }) {
+  const { detail, turns } = pageOf(number, total, { what, one: what.slice(0, -1).toLowerCase(), pageKey: (to) => pageKey(composer.id, to) });
+  return {
+    header: compact({ title: fit(composer.name, SIZE.headerTitle), detail, artworkUrl: portrait, destination: toPage(composerPageKey(composer.id)) }),
+    sections: [...sections, ...turns],
+  };
+}
+
+// Their works by form, each by catalogue number; a short list is just that.
+function worksByForm(works) {
+  if (works[0].group === undefined) return [{ type: "links", id: "works", title: "Works by catalogue number", items: works.map((work) => row(work)) }];
+  return [...Map.groupBy(works, (work) => work.group)].map(([form, of]) => ({
+    type: "links",
+    id: `works-${form || "other"}`,
+    title: formName(form) || "Other works",
+    items: of.map((work) => row(work)),
+  }));
 }
 
 const buildAboutPage = ({ composer }, { portrait, bio }) => ({
@@ -186,14 +205,18 @@ const buildAboutPage = ({ composer }, { portrait, bio }) => ({
   sections: [{ type: "text", id: "biography", title: "Biography", body: fit(withoutPronunciation(bio), SIZE.body) || "Aurral hasn't found a biography yet. Try again in a moment." }],
 });
 
-// The Library's artist a composer without a MusicBrainz ID is: the one of
-// that name, else the only one spelling it another way ("Fryderyk Chopin"),
-// where that artist's page would show this composer's works.
+// The Library's artists a composer without a MusicBrainz ID may be, as
+// [folded name, artist]: the one of that name, else those spelling it
+// another way ("Fryderyk Chopin").
+export function artistsNamed(artists, name) {
+  const same = artists.get(fold(name));
+  return same ? [[fold(name), same]] : [...artists].filter(([other]) => !bareSurname(other) && spellingsAgree(other, name));
+}
+
+// The one of them whose page would show this composer's works.
 async function libraryArtist(input, composer) {
   if (!input.api?.url || !input.api?.key) return null;
-  const artists = await libraryArtists(input.api);
-  const same = artists.get(fold(composer.name));
-  const spelled = same ? [[fold(composer.name), same]] : [...artists].filter(([name]) => !bareSurname(name) && spellingsAgree(name, composer.name));
+  const spelled = artistsNamed(await libraryArtists(input.api), composer.name);
   if (!spelled.length) return null;
   const theirs = await reading(input, (c) => spelled.filter(([name, artist]) => composerOfArtist(c, { name, mbid: artist.mbid }) === composer.id));
   return theirs?.length === 1 ? theirs[0][1] : null;
@@ -247,8 +270,8 @@ export async function composerPage(input) {
     data,
     key.number,
     key.view === "composer-works"
-      ? { portrait, what: "Works", pageKey: composerWorksPageKey, section: { type: "links", id: "works", title: "Works by catalogue number", items: data.works.map((work) => row(work)) } }
-      : { portrait, what: "Albums", pageKey: composerAlbumsPageKey, section: { type: "cards", id: "albums", title: "Albums, newest first", items: albums.map((album) => card(album, covers)) } },
+      ? { portrait, what: "Works", pageKey: composerWorksPageKey, sections: worksByForm(data.works) }
+      : { portrait, what: "Albums", pageKey: composerAlbumsPageKey, sections: [{ type: "cards", id: "albums", title: "Albums, newest first", items: albums.map((album) => card(album, covers)) }] },
   );
 }
 

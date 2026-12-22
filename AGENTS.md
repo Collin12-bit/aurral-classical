@@ -20,6 +20,7 @@ rules a change must keep.
 | `src/model/album-groups.js` | The **By work** tab: reads the catalogue (never writes it) and answers Aurral's `albumGroups` call |
 | `src/model/work-pages.js`, `src/model/page-keys.js` | Work pages (`page`: a work, all its recordings, one recording, its About), their favourite and pick buttons, and the page keys |
 | `src/model/composer-pages.js`, `src/model/composers.js` | Composer pages (`page: "composers/…"`) and the works on a composer's artist page (`sections.artist`); which composers and works are in the Library, and which composer an artist is |
+| `src/model/forms.js` | A work's form, from its title unless the catalogue has one |
 | `src/model/search.js`, `src/search/engine.js`, `src/search/normalize.js` | Aurral's search (`search`): works and composers from an index the model worker rebuilds; a search only reads it, and reads what a result says from the catalogue |
 | `src/model/composer-dates.js` | The background lookup of when each composer lived |
 | `src/model/admin-page.js`, `src/model/admin-changes.js` | The admin page (`page: "admin"`, admins only) and the changes its buttons make |

@@ -91,6 +91,8 @@ async function get(ctx, route, deadline, progress) {
 }
 const statsOf = (statistics) =>
   JSON.stringify([statistics?.albumCount ?? null, statistics?.trackCount ?? null, statistics?.trackFileCount ?? null, statistics?.sizeOnDisk ?? null]);
+// When Aurral added an album, in ms; null when it doesn't say.
+const addedAt = (album) => Date.parse(album.addedAt ?? "") || null;
 const textOr = (value, fallback = "") => (typeof value === "string" ? value : fallback);
 
 // A track's file for this album. Aurral lists a track's files without
@@ -219,9 +221,9 @@ export async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 
           progress.albums++;
         }
         db.prepare(
-          `INSERT INTO album_source(album_id,stats,crawled_at) VALUES (?,?,?)
-           ON CONFLICT(album_id) DO UPDATE SET stats=excluded.stats,crawled_at=excluded.crawled_at`,
-        ).run(albumId, stats, startedAt);
+          `INSERT INTO album_source(album_id,stats,crawled_at,added_at) VALUES (?,?,?,?)
+           ON CONFLICT(album_id) DO UPDATE SET stats=excluded.stats,crawled_at=excluded.crawled_at,added_at=coalesce(excluded.added_at,added_at)`,
+        ).run(albumId, stats, startedAt, addedAt(album));
       }
       db.prepare(
         `INSERT INTO crawl_artist VALUES (?,?,?,?,?) ON CONFLICT(artist_id) DO UPDATE SET

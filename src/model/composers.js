@@ -2,6 +2,7 @@
 // those works, and which composer an Aurral artist is. Reads only.
 import { groupRecordings, lazyValues, ownedRecordings, reissueState } from "../search/engine.js";
 import { catalogueKeys, fold } from "../search/normalize.js";
+import { formOf } from "./forms.js";
 import { bareSurname, resolvedName, spellingsAgree } from "./auto-match.js";
 import { DisplayValues } from "./presentation.js";
 
@@ -106,7 +107,7 @@ export function byCatalogue(works) {
 }
 
 // The composer's works in the Library, in catalogue-number order:
-// { id, title, nickname, catalogue, favourite }.
+// { id, title, nickname, catalogue, form, favourite }.
 export function ownedWorks(c, composerId, user) {
   const metadata = new DisplayValues(c);
   const one = (id, field) => strings(metadata.resolve(id, field).value)[0]?.trim() || "";
@@ -123,11 +124,26 @@ export function ownedWorks(c, composerId, user) {
       .map(({ id }) => ({
         id,
         title: one(id, "title") || "Untitled work",
+        form: formOf(one(id, "title"), one(id, "form")),
         nickname: one(id, "nickname"),
         catalogue: strings(metadata.resolve(id, "catalogue").value),
         favourite: favourites.has(id),
       })),
   );
+}
+
+// A list long enough to want it, by form: the forms with most works first,
+// what is left last, each in the order it had. A form with a single work,
+// or past the eighth, is with the rest. [] for a list that stays as it is.
+const GROUPED_FROM = 10;
+const MOST_FORMS = 8;
+export function byForm(works) {
+  const groups = Map.groupBy(works, (work) => work.form);
+  const forms = [...groups].filter(([form, of]) => form && of.length > 1).sort((a, b) => b[1].length - a[1].length).slice(0, MOST_FORMS);
+  if (works.length < GROUPED_FROM || !forms.length) return [];
+  const listed = new Set(forms.map(([form]) => form));
+  const rest = works.filter((work) => !listed.has(work.form));
+  return [...forms.map(([form, of]) => ({ form, works: of })), ...(rest.length ? [{ form: "", works: rest }] : [])];
 }
 
 // Each work with its number of recordings, as its own page counts them (one
