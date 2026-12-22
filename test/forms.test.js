@@ -22,15 +22,16 @@ const cases = {
   mass: ["Missa Papae Marcelli", "Mass in D major"],
   oratorio: ["St Matthew Passion, Part I"],
   "symphonic-poem": ["Les Préludes, S. 97", "Mazeppa, Symphonic Poem No. 6"],
+  piece: ["Song Without Words, op. 109", "Klavierstück, S193", "6 Pieces, op. 19", "3 Romanzen, op. 94", "Zweite Elegie, S197", "6 Moments musicaux, D. 780", "3 Intermezzi, op. 117", "Trois Morceaux suisses, S156a"],
+  sacred: ["Ave Maria, D. 839", "Litanies de Marie, S171e", "Miserere"],
+  transcription: ["Réminiscences de l'opéra Norma", "Gaudeamus igitur. Paraphrase, S240ii"],
   ballet: ["The Sleeping Beauty Ballet, Op. 66"],
   "": [
     "La Mer",
     "Swan Lake, Op. 20",
-    "Song Without Words, op. 109",
     "Sinfonia no. 12 in A major, BWV 798",
     // What a piece is for or from isn't what it is.
     "Cadenza for the 1st movement of Beethoven's Piano Concerto No 3",
-    "Réminiscences de l'opéra Norma",
     "Allegro maestoso 'Étude in F sharp major?'",
     "Shall We Dance",
     "",

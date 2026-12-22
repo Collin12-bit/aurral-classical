@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCorpus, trackId } from "./run.js";
+import { tidyName } from "../../src/works.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const baselineFile = path.join(here, "apple-baseline.json");
@@ -75,7 +76,10 @@ export function score(album, presentation) {
     const previous = ordered[index - 1];
     ours.push(!previous || !blockOf.has(id) || blockOf.get(id) !== blockOf.get(trackId(album, previous)));
     apple.push(!previous || track.apple.block !== previous.apple.block);
-    if (words(rowTitle.get(id) ?? track.title) === words(track.apple.part)) parts++;
+    // Apple's rows keep what the release adds ("(Live)"); ours are the
+    // work's own movements, without it.
+    const read = (title) => words(tidyName(title));
+    if (read(rowTitle.get(id) ?? track.title) === read(track.apple.part)) parts++;
   });
   const share = (n) => (ordered.length ? Math.round((n / ordered.length) * 1000) / 1000 : 1);
   return {

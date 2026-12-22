@@ -6,7 +6,7 @@ import { validateDatabase } from "./database.js";
 import { openCatalogue } from "./catalogue.js";
 import { Metadata } from "./metadata.js";
 import { ModelJobs } from "./jobs.js";
-import { autoMatchTaggedWorks, mergeDuplicateAutoWorks, mergeIntoOriginal, catalogueSubject, collectionTitle, isCollectionLike, joinCollection, namesCatalogueRange, splitTitle, titleHead, withoutComposer } from "./auto-match.js";
+import { autoMatchTaggedWorks, mergeDuplicateAutoWorks, mergeIntoOriginal, catalogueSubject, collectionTitle, isCollectionLike, joinCollection, namesCatalogueRange, resolvedName, splitTitle, titleHead, withoutComposer } from "./auto-match.js";
 import { originalVersion, topWork } from "../works.js";
 import { ClassicalResolver } from "../resolver.js";
 import { applyQueuedMutations } from "./work-pages.js";
@@ -14,6 +14,8 @@ import { ALBUM_SCAN, PRIORITY, ingestRequests, modelFolder, pendingRequests, run
 import { ALBUM_LIST, CRAWL, queueCrawlIfDue, runAlbumList, runCrawl } from "./crawl.js";
 import { IDENTIFY, RULES } from "./identify-queue.js";
 import { ensureSearchIndex } from "../search/engine.js";
+import { formOf } from "./forms.js";
+import { identifyComposers } from "./composer-ids.js";
 import { DATES, enqueueDatesIfIdle, runComposerDates } from "./composer-dates.js";
 import { PERFORMERS, enqueuePerformersIfIdle, runPerformerLookup } from "./performer-lookup.js";
 
@@ -169,7 +171,9 @@ const ENGLISH = "work_english";
 // files under a book of works joins it as a collection.
 // v4: a work whose MusicBrainz identity is a translation takes its
 // original's, or joins the work that holds it.
-const ENGLISH_VERSION = "v4";
+// v5: the entry also gives the work's form, where its title names none, and
+// its composers' MusicBrainz IDs.
+const ENGLISH_VERSION = "v5";
 const UNCHECKED_WORKS = `SELECT e.id FROM entity e JOIN metadata_target m ON m.entity_id=e.id JOIN field_resolution f ON f.target_id=m.id AND f.field='title'
   JOIN assertion a ON a.id=f.assertion_id AND a.source='derived'
   WHERE e.kind='work' AND e.deleted_at IS NULL AND coalesce(json_extract(e.data,'$.englishChecked'),'')!=?`;
@@ -273,6 +277,11 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
           if (english && same && english !== title) {
             metadata.derived(work, "title", english);
             progress.renamed++;
+          }
+          if (entry && same) {
+            const form = formOf("", entry.type);
+            if (form && !formOf(english || title) && typeof resolvedName(catalogue, work, "form") !== "string") metadata.derived(work, "form", entry.type);
+            progress.composers = (progress.composers || 0) + identifyComposers(catalogue, work, entry, "model-english");
           }
           // The book above it, as identification would have found it: a
           // range or collection of works, over a work with parts of its own.
@@ -456,7 +465,7 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
       // didn't answer for wait for the next run rather than spin this one.
       if (english && enqueueEnglishNamesIfIdle(catalogue)) english = false;
       // Then when each composer lived: one request each.
-      if (dates && typeof ctx.resolver?.getArtist === "function" && enqueueDatesIfIdle(catalogue)) dates = false;
+      if (dates && typeof ctx.resolver?.getArtist === "function" && enqueueDatesIfIdle(catalogue, { search: typeof ctx.mb?.query === "function" })) dates = false;
       // Then who plays each recording, as MusicBrainz credits it.
       if (performers && typeof ctx.resolver?.getRecording === "function" && enqueuePerformersIfIdle(catalogue)) performers = false;
       const job = jobs.claim(owner, { leaseMs: 60_000, minPriority });

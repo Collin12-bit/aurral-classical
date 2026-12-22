@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { Metadata } from "./metadata.js";
 import { prepared as prepareOnce, transaction } from "./database.js";
-import { catalogueNumber, catalogueOwner, catalogueOwners, cataloguePiece, foldedCatalogue } from "../works.js";
+import { catalogueNumber, catalogueOwner, catalogueOwners, cataloguePiece, foldedCatalogue, tidyName, wholeWorkName } from "../works.js";
 import { artistCredits, composersOf } from "./credits.js";
-import { artistIds, contributorIndex, deriveCredits, performerNames } from "./contributors.js";
+import { artistIds, contributorIndex, deriveCredits, contributorKey, joinTwinNames, performerNames } from "./contributors.js";
 import { linkReissues } from "./reissues.js";
 import { fold, skeleton } from "../search/normalize.js";
 
@@ -592,6 +592,7 @@ function candidates(
           ...(provider.standalone && { standalone: true }),
         }
       : proposedWork(hints, allowStructuredTitles) || numberedRun(hints, numbered) || sharedWorkTag(row, hints) || (isSettled(row) && waiting.has(String(row.evidence.albumId)) ? sharedHeading(row) || (hints.composer?.length ? lastWord(hints.title, hints.work, (title) => knownWork(title, hints.composer)) : null) : null);
+    if (proposal) proposal.title = wholeWorkName(proposal.title);
     // "An die ferne Geliebte – Liederkreis von Beethoven, S469: I. …": the
     // number after the dash says whose transcription this is.
     if (proposal && !provider && !catalogueNumber(proposal.title) && transcribed(tagged, proposal.title)) {
@@ -4777,7 +4778,7 @@ function repairTagArtistIds(catalogue, { albumId = null, actor = null } = {}) {
     db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='musicbrainz' AND record_kind='artist' AND record_id=?").run(holder.id, mbid);
     catalogue.audit("person.artist_id_unpaired", holder.id, { mbid }, actor);
     index ??= contributorIndex(catalogue);
-    const name = words(resolvedName(catalogue, holder.id, "name") || "");
+    const name = contributorKey(resolvedName(catalogue, holder.id, "name") || "");
     const twins = (index[holder.kind].get(name) || []).filter((id) => id !== holder.id && db.prepare("SELECT 1 FROM entity WHERE id=? AND deleted_at IS NULL").get(id));
     const identified = db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND state='active'").get(holder.id);
     if (twins.length !== 1 || identified) continue;
@@ -4853,7 +4854,7 @@ function settleContributorReviews(catalogue, albumId, actor) {
     const live = db.prepare("SELECT kind FROM entity WHERE id=? AND deleted_at IS NULL").get(review.target_id);
     const albums = live ? db.prepare(REVIEW_ALBUMS).all(review.target_id, review.target_id, review.target_id).map((row) => row.album) : [];
     if (albumId != null && albums.length && !albums.includes(String(albumId))) continue;
-    const named = evidence.reason === "ambiguous-name" && live ? index[evidence.kind || "person"]?.get(words(evidence.name || "")) || [] : [];
+    const named = evidence.reason === "ambiguous-name" && live ? index[evidence.kind || "person"]?.get(contributorKey(evidence.name || "")) || [] : [];
     if (named.length === 1) {
       const role = evidence.role || "performer";
       const instrument = evidence.instrument ?? null;
@@ -5053,6 +5054,44 @@ function joinSplitAlbums(catalogue, albumId, actor) {
 //   recording doesn't line up; and where a numbered list lacks its number
 //   ("I., III., IV." and a track titled "II. Larghetto"), or only this release
 //   has the work, the work takes the movement.
+// Names an album gave a work and its movements, less what is the release's:
+// "(Live)", "(2004 Remastered)", the work's own name again ("Chansons
+// grises, 5. L'heure exquise"), and, where the Library has another
+// recording, whose arrangement one album plays.
+const ARRANGED_BY = /\s*(?:\s[-–—]\s*|[([]\s*)(?:arr\.|arranged|transcr\.|transcribed|\p{L}+ transcription)[^()[\]]*[)\]]?$/iu;
+function tidyTitles(catalogue, albumId) {
+  const { db } = catalogue;
+  const metadata = new Metadata(catalogue);
+  const works = db
+    .prepare(
+      `SELECT DISTINCT r.work_id AS id FROM track_link t CROSS JOIN segment s ON s.track_link_id=t.id CROSS JOIN realization_item i ON i.segment_id=s.id
+       CROSS JOIN realization r ON r.id=i.realization_id JOIN entity e ON e.id=r.work_id AND e.deleted_at IS NULL
+       WHERE t.state='active' AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?`,
+    )
+    .all(String(albumId));
+  const recordings = db.prepare("SELECT count(DISTINCT realization_id) AS n FROM realization_item WHERE movement_id=?");
+  for (const { id } of works) {
+    const movements = workMovements(catalogue, id);
+    const title = resolvedName(catalogue, id, "title");
+    if (typeof title !== "string" || editedInEditor(catalogue, [id])) continue;
+    const name = wholeWorkName(title);
+    if (name !== title && !hasManualEdits(catalogue, [id])) metadata.derived(id, "title", name);
+    for (const movement of movements) {
+      const given = String(movement.title || "");
+      let part = tidyName(given);
+      // The work's name, a comma, and what the movement is called.
+      const own = name.split(/[,(:]/)[0].trim();
+      if (words(own).length > 5 && words(part).startsWith(`${words(own)} `)) {
+        const rest = part.slice(part.search(/[,:]/) + 1).replace(/^\s*(?:op\.?\s*\d+\w*|[A-Z][A-Za-z]{0,3}\.?\s*\d+\w*)\s*[,:]\s*/, "").trim();
+        if (/[,:]/.test(part) && words(part.slice(0, part.search(/[,:]/))) === words(own) && MOVEMENT_NAME.test(rest)) part = rest;
+      }
+      if (ARRANGED_BY.test(part) && recordings.get(movement.id).n > 1) part = tidyName(part.replace(ARRANGED_BY, ""));
+      if (part && part !== given && !hasManualEdits(catalogue, [movement.id])) metadata.derived(movement.id, "title", part);
+    }
+  }
+}
+const MOVEMENT_NAME = /^(?:\d+[.)]\s*)?\p{Lu}[\p{L}'’ ]{3}/u;
+
 function tidyMovements(catalogue, albumId, actor) {
   const db = catalogue.db;
   const works = db
@@ -5242,7 +5281,11 @@ export function autoMatchTaggedWorks(
   repairTagArtistIds(catalogue, { albumId, actor });
   deriveCredits(catalogue, { albumId });
   if (albumId != null) joinSplitAlbums(catalogue, albumId, actor);
-  if (albumId != null) tidyMovements(catalogue, albumId, actor);
+  if (albumId != null) {
+    tidyTitles(catalogue, albumId);
+    tidyMovements(catalogue, albumId, actor);
+  }
+  joinTwinNames(catalogue, actor);
   settleContributorReviews(catalogue, albumId, actor);
   // One performance on several releases, stored once its performers are known.
   linkReissues(catalogue, { albumId });

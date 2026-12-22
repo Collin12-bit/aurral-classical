@@ -8,7 +8,7 @@ import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, classify } from "../src/model/reconcile.js";
 import { autoMatchTaggedWorks } from "../src/model/auto-match.js";
-import { contributorFor, contributorIndex, deriveCredits, performerNames, trackCredits } from "../src/model/contributors.js";
+import { contributorFor, contributorIndex, deriveCredits, joinTwinNames, performerNames, trackCredits } from "../src/model/contributors.js";
 import { workData } from "../src/model/presentation.js";
 
 async function catalogueWith(t, albums) {
@@ -314,4 +314,31 @@ test("a work set by hand still leaves the tags' own composer out of who plays", 
   const hints = { artist: "Johannes Brahms — Mischa Maisky — Sergio Tiempo", composer: ["Felix Mendelssohn"], tagged: { composer: ["Johannes Brahms"] } };
   assert.deepEqual(performerNames(hints), ["Mischa Maisky", "Sergio Tiempo"]);
   assert.deepEqual(performerNames({ ...hints, tagged: undefined }), ["Johannes Brahms", "Mischa Maisky", "Sergio Tiempo"]);
+});
+
+test("one name for an ensemble, however the tags write it or whatever they take it for", async (t) => {
+  const c = await catalogueWith(t, []);
+  const metadata = new Metadata(c);
+  const make = (kind, name, mbid) => {
+    const id = c.createEntity(kind);
+    metadata.derived(id, "name", name);
+    if (mbid) c.externalIdentity(id, "musicbrainz", "artist", mbid, { evidence: {} });
+    return id;
+  };
+  const saint = make("ensemble", "Saint Louis Symphony Orchestra", "slso");
+  const twins = [make("ensemble", "St. Louis Symphony Orchestra"), make("person", "The Saint Louis Symphony Orchestra")];
+  const fretwork = [make("person", "Fretwork"), make("ensemble", "Fretwork")];
+  // Two IDs are two groups, and people who share a name stay two people.
+  const apart = [make("ensemble", "Concerto Ensemble", "one"), make("ensemble", "Concerto Ensemble", "two"), make("person", "John Adams"), make("person", "John Adams")];
+  const nobody = make("person", "[anonymous]");
+  assert.equal(joinTwinNames(c, "x"), 3);
+  assert.equal(joinTwinNames(c, "x"), 0);
+  const alive = (id) => Boolean(c.db.prepare("SELECT 1 FROM entity WHERE id=? AND deleted_at IS NULL").get(id));
+  assert.ok(alive(saint) && !twins.some(alive));
+  assert.deepEqual(fretwork.map(alive), [false, true]);
+  assert.ok(apart.every(alive));
+  assert.equal(metadata.resolve(nobody, "name").value, "Anonymous");
+  const index = contributorIndex(c);
+  assert.equal(contributorFor(c, index, "St Louis Symphony Orchestra", { kind: "person" }), saint);
+  assert.equal(contributorFor(c, index, "[anonymous]"), nobody);
 });

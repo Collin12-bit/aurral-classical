@@ -177,6 +177,13 @@ Each work the catalogue knows has a page (lklynet/aurral#3011). The **By work** 
   recordings of it you have. A work the catalogue holds twice under one title
   (under two spellings of its composer, say) is listed once.
 
+The year is when MusicBrainz has the recording first released, else the album's own. One
+performance on several releases is listed once, with the release that has most of it:
+the same MusicBrainz recordings, or the same performers and timings.
+
+A work's and a movement's names leave out what a release adds to them, such as "(Live)",
+"(2004 Remastered)" or the part an album holds ("Messiah, part II").
+
 Covers are each album's front cover from the Cover Art Archive, found by the
 MusicBrainz release group Aurral has for the album, and portraits are the ones
 Aurral's artist pages show. Aurral is asked once an hour for each; one it doesn't
@@ -333,9 +340,9 @@ The button on a work's cover plays it, as **Play** on its page does: your record
 the household pick, else the first complete one. A work with no complete recording has no
 button unless it has a pick. The title opens its page.
 
-A work's form comes from MusicBrainz or an edit, else from its title, in the languages
-titles usually come in ("Klavierkonzert", "Études"). A title that names none (*La Mer*) is
-listed under its composer only. Dates need Aurral API access; an album Aurral has no date
+A work's form comes from an edit, else from its title, in the languages titles usually
+come in ("Klavierkonzert", "Études"), else from MusicBrainz. A work with none of these
+(*La Mer*) is listed under its composer only. Dates need Aurral API access; an album Aurral has no date
 for isn't listed as recent.
 
 ## Composer pages

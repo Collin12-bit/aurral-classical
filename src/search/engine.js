@@ -108,6 +108,7 @@ export function classicalTracks(c, { workId = null } = {}) {
   return tracks;
 }
 
+const earliest = (values) => values.map(yearOf).filter(Boolean).sort()[0] ?? null;
 const yearOf = (value) => {
   const match = String(value || "").match(/\b(1[5-9]\d\d|20\d\d)\b/);
   return match ? Number(match[1]) : null;
@@ -137,8 +138,8 @@ export function ownedRecordings(c, tracks = undefined, values = undefined, { wor
   values ??= workId ? lazyValues(c) : resolvedValues(c);
   const rows = c.db
     .prepare(
-      `SELECT r.id AS realization,r.work_id,r.performance_work_id,pw.source_id AS performance_id,r.label,i.movement_id,i.sequence,s.track_link_id,s.start_ms,s.end_ms
-       FROM realization r JOIN relation pw ON pw.id=r.performance_work_id
+      `SELECT r.id AS realization,r.work_id,r.performance_work_id,pw.source_id AS performance_id,p.data AS performance_data,r.label,i.movement_id,i.sequence,s.track_link_id,s.start_ms,s.end_ms
+       FROM realization r JOIN relation pw ON pw.id=r.performance_work_id JOIN entity p ON p.id=pw.source_id
        JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
        JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL
        ${workId ? "WHERE r.work_id=?" : ""}
@@ -153,7 +154,7 @@ export function ownedRecordings(c, tracks = undefined, values = undefined, { wor
   for (const row of rows) {
     const track = tracks.get(row.track_link_id);
     if (!track) continue;
-    if (!byRealization.has(row.realization)) byRealization.set(row.realization, { id: row.realization, workId: row.work_id, performanceWorkId: row.performance_work_id, performanceId: row.performance_id, label: row.label, items: [] });
+    if (!byRealization.has(row.realization)) byRealization.set(row.realization, { id: row.realization, workId: row.work_id, performanceWorkId: row.performance_work_id, performanceId: row.performance_id, label: row.label, firstReleased: parse(row.performance_data, {}).firstReleased, items: [] });
     byRealization.get(row.realization).items.push({ movementId: row.movement_id, sequence: row.sequence, track, startMs: row.start_ms, endMs: row.end_ms });
   }
   const recordings = [];
@@ -187,7 +188,9 @@ export function ownedRecordings(c, tracks = undefined, values = undefined, { wor
       albums,
       album: text(recording.label) || text(first.hints.album),
       label: text(first.hints.label),
-      year: yearOf(first.hints.date) ?? yearOf(first.hints.year),
+      // A reissue's own year says nothing of when this was played: the year
+      // MusicBrainz has it first released goes first, when it is earlier.
+      year: earliest([recording.firstReleased, yearOf(first.hints.date) ?? first.hints.year]),
       mbids,
       parts,
       // A track holding several movements plays once.
@@ -199,24 +202,34 @@ export function ownedRecordings(c, tracks = undefined, values = undefined, { wor
 }
 
 // Two realizations are one recording on two releases when their tracks
-// carry the same MusicBrainz recordings, or, without them, the same
-// performers play the same parts on the same number of tracks, each within
-// two seconds. Never across
+// carry the same MusicBrainz recordings (all of them, or all that one release
+// has of it), or the same performers play the same parts on the same number
+// of tracks, each within two seconds or so. Never across
 // works, never when both sit on one album, never on names alone.
 export function sameRecording(a, b) {
   if (a.workId !== b.workId || a.id === b.id) return false;
   if (a.albums.some((album) => b.albums.includes(album))) return false;
-  if (a.mbids.length && b.mbids.length) return a.mbids.length === b.mbids.length && a.mbids.every((id, i) => id === b.mbids[i]);
-  const names = (r) => r.performerNames.map(fold).filter(Boolean).sort().join("|");
-  if (!names(a) || names(a) !== names(b)) return false;
+  const shared = a.mbids.filter((id) => b.mbids.includes(id)).length;
+  // All of one release's tracks among the other's: the same recording, or
+  // some of its movements on a compilation.
+  if (shared && [a, b].some((r) => shared === r.mbids.length && r.mbids.length === r.trackMs.length)) return true;
+  if (a.mbids.length && b.mbids.length && !shared) return false;
+  const names = (r) => new Set(r.performerNames.map(fold).filter(Boolean));
+  const [fewer, more] = [names(a), names(b)].sort((x, y) => x.size - y.size);
+  if (!fewer.size || ![...fewer].every((name) => more.has(name))) return false;
   if (a.parts.size !== b.parts.size || a.parts.size === 0) return false;
-  for (const [key, ms] of a.parts) {
-    const other = b.parts.get(key);
-    if (other == null || Math.abs(other - ms) > 2000) return false;
-  }
+  // One release naming only the soloist, where the other names everyone:
+  // three timings or more have to agree. So many leave room for a second or
+  // two more of silence on a long movement.
+  const many = a.parts.size > 2 && a.trackMs.length > 2;
+  if (fewer.size !== more.size && !many) return false;
+  const close = (ms, other) => other != null && Math.abs(other - ms) <= (many ? Math.max(2000, ms * 0.004) : 2000);
+  // One variation of 26 cut elsewhere doesn't make it another performance.
+  const off = [...a.parts].filter(([key, ms]) => !close(ms, b.parts.get(key)));
+  if (off.length > Math.floor(a.parts.size / 12) || off.some(([key, ms]) => !(Math.abs(ms - b.parts.get(key)) <= 5000))) return false;
   // The same tracks, too: one release's single track holding three
   // movements is a different cut from another's three tracks.
-  return a.trackMs.length === b.trackMs.length && a.trackMs.every((ms, i) => Math.abs(ms - b.trackMs[i]) <= 2000);
+  return a.trackMs.length === b.trackMs.length && a.trackMs.filter((ms, i) => !close(ms, b.trackMs[i])).length <= off.length;
 }
 
 const performancePair = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
@@ -251,6 +264,11 @@ export function groupRecordings(recordings, state = null) {
     const group = groups.find((g) => g.realizations.some((other) => same(recording, other)));
     if (group) group.realizations.push(recording);
     else groups.push({ key: recording.id, realizations: [recording] });
+  }
+  // The release with most of it speaks for the recording, not an excerpt.
+  for (const group of groups) {
+    group.realizations.sort((a, b) => b.parts.size - a.parts.size);
+    group.key = group.realizations[0].id;
   }
   return groups;
 }

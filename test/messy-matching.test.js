@@ -14,7 +14,7 @@ import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, reconcileAlbum, classify } from "../src/model/reconcile.js";
 import { renderAlbumPresentation, workData } from "../src/model/presentation.js";
-import { catalogueNumber } from "../src/works.js";
+import { catalogueNumber, wholeWorkName } from "../src/works.js";
 import path from "node:path";
 
 const decide = (hints) => classificationEvidence(hints).decision;
@@ -2205,4 +2205,23 @@ test("matching: a transcription numbered in its arranger's catalogue is theirs, 
   assert.deepEqual(groups.map(composers), [["Franz Liszt"], ["Franz Liszt"], ["Franz Liszt"], ["Ludwig van Beethoven"]]);
   const [original] = renderAlbumPresentation(c, "orchestra").groups;
   assert.ok(!groups.some((group) => group.workId === original.workId));
+});
+
+test("matching: what a release adds to a title is no part of a work's or movement's name", async (t) => {
+  const album = (id, titles, composer) => ({ id, album: `Album ${id}`, albumArtist: "Violinist", artist: "Violinist", titles: titles.map((title) => ({ title, composer: [composer], genres: ["Classical"] })) });
+  const c = await catalogueWith(t, [
+    album("live", ["I. Allegro (Live)", "II. Andante - Live", "III. Presto (Live at the Hall, London / 2001)"].map((m) => `Violin Concerto, Op. 14 (2004 Remastered): ${m}`), "Samuel Barber"),
+    album("studio", ["I. Allegro", "II. Andante - attacca:", "III. Presto"].map((m) => `Violin Concerto, Op. 14: ${m}`), "Samuel Barber"),
+    album("part", ["Adagio", "Aria"].map((m) => `Messiah, HWV 56, Part II: ${m}`), "George Frideric Handel"),
+  ]);
+  for (const id of ["live", "studio", "part", "live"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
+  const [[live], [studio], [part]] = ["live", "studio", "part"].map((id) => renderAlbumPresentation(c, id).groups);
+  assert.equal(live.workId, studio.workId);
+  assert.equal(live.title, "Violin Concerto, Op. 14");
+  assert.deepEqual(workMovementTitles(c, live.workId), ["I. Allegro", "II. Andante", "III. Presto"]);
+  assert.equal(part.title, "Messiah, HWV 56");
+  const same = ["Alive", "Dance with mandolins. Vivace", "Andante [with soloists and choir]", "Largo – Allegro", "Music in Twelve Parts, Part 1", "Préludes / Book 1, L. 117", "Mono no aware"];
+  assert.deepEqual(same.map(wholeWorkName), same);
+  const slips = { "The The Nutcracker Suite, op. 71a": "The Nutcracker Suite, op. 71a", "Marche héroïque, op. 34,": "Marche héroïque, op. 34", "Liebeslied {Widmung}, S566": "Liebeslied (Widmung), S566", "Schnitterchor (Pastorale, S507a": "Schnitterchor (Pastorale, S507a)", "XIII. The Swan (with Ivan Ivanov, Petr Petrov)": "XIII. The Swan" };
+  assert.deepEqual(Object.keys(slips).map(wholeWorkName), Object.values(slips));
 });

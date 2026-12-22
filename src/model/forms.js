@@ -44,8 +44,8 @@ const FORMS = [
     `(?<!\\bwe )danc(?:e|es)|dans[ea]s?|danz(?:as?|e|on)|${COMPOUND}tanze?|tancok|csardas|${COMPOUND}polkas?|${COMPOUND}quadrilles?|minuets?|menuets?|menuett[eo]?|landler|gigues?|galops?|tarantell[ae]s?|tarentelles?|boleros?`,
   ],
   ["album-leaf", "Album leaves", `album lea(?:f|ves)|albumblatt(?:er)?|feuilles? d album`],
-  ["songs", "Songs", `(?:(?:folk)?songs?|${COMPOUND}lieder|lied)(?! (?:without|ohne) )|lied(?:erkreis|erspiel)|gesange?|chansons?|canciones|canti`],
-  ["opera", "Operas", `operas?|operettas?|opern?|singspiel|zarzuelas?|dramma lirico`],
+  ["songs", "Songs", `(?:(?:folk)?songs?|${COMPOUND}lieder|lied)(?! (?:without|ohne) )|lied(?:erkreis|erspiel)|gesange?|chansons?|canciones|canti|melodies|ariette[sn]?|spirituals?`],
+  ["opera", "Operas", `operas?|operettas?|opern?|singspiel|zarzuelas?|dramma lirico|^musical$`],
   ["ballet", "Ballets", `ballets?|ballett|balletto`],
   ["requiem", "Requiems", `(?:mess[ae] d[ae] |missa pro )?requiems?`],
   ["mass", "Masses", `mass(?:es)?|missa|messa|${COMPOUND}messen?`],
@@ -53,7 +53,14 @@ const FORMS = [
   ["cantata", "Cantatas", `cantat(?:as?|es?)|${COMPOUND}kantaten?`],
   ["motet", "Motets", `motets?|motetten?|mottett[oi]`],
   ["madrigal", "Madrigals", `madrigal[es]?s?|libro de(?: i)? madrigali`],
-  ["sacred", "Sacred choral works", `magnificat|te deum|stabat mater|gloria|vespers|vespro|vesperae|psalms?`],
+  ["sacred", "Sacred choral works", `magnificat|te deum|stabat mater|gloria|vespers|vespro|vesperae|psalms?|ave (?:maria|verum(?: corpus)?|maris stella)|salve regina|miserere|litan(?:y|ies|ei|iae)|hymn(?:s|e|us|en)?|chorale?s?|chorale`],
+  ["transcription", "Paraphrases and transcriptions", `reminiscences?|paraphrases?|transcriptions?|transkriptionen?|illustrations? (?=d|a)`],
+  // Last, so any form above that starts at the same word goes first.
+  [
+    "piece",
+    "Character pieces",
+    `(?:${COMPOUND}klavier|orchester|fantasie|phantasie|charakter)?stucke?|(?:lyric |piano |short |easy )?pieces?|morceaux?|berceuses?|cradle songs?|wiegenlied|lullab(?:y|ies)|eleg(?:y|ies|ien?|ia)|barcarolles?|barkarole|romances?|romanzen?|romanza|intermezz[oi]|consolations?|(?:songs?|lieder|romances?) (?:without words|ohne worte|sans paroles)|humores(?:que|ke)s?|arabes(?:que|ke)s?|moments? musica(?:l|ux)|novelett(?:e|es|en)|legendes?|apparitions?|aquarell(?:e|en)|marchenbilder`,
+  ],
 ].map(([key, name, words]) => ({ key, name, words: new RegExp(`(?<![a-z])(?:${words})(?![a-z])`, "g") }));
 
 const byKey = new Map(FORMS.map((form) => [form.key, form]));

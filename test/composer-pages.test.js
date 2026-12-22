@@ -156,7 +156,7 @@ test("a composer's page is only for a composer with music in the Library", async
 
 test("all of a big composer's works: 50 a page by catalogue number, every one reachable", async (t) => {
   const { composer, open } = await setup(t, (c, ids) => {
-    for (let n = 120; n > 0; n--) if (n !== 67) addWork(c, ids.composer, `Piece, op. ${n}`, ids.work);
+    for (let n = 120; n > 0; n--) if (n !== 67) addWork(c, ids.composer, `Opus, op. ${n}`, ids.work);
   });
   const main = await open(`composers/${composer}`);
   assert.deepEqual(pageProblems(main), []);

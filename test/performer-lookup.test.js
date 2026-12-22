@@ -10,6 +10,7 @@ import { tagAlbum, fifth } from "./library-album.js";
 import { albumGroups } from "../src/model/album-groups.js";
 import { runModelJobs } from "../src/model/runtime.js";
 import { openCatalogue } from "../src/model/catalogue.js";
+import { ownedRecordings } from "../src/search/engine.js";
 import { recordingPerformers, uncheckedPerformances } from "../src/model/performer-lookup.js";
 
 const RECORDING = "00000000-0000-4000-8000-000000000001";
@@ -28,7 +29,7 @@ function fakeResolver({ relations }) {
         return null;
       }
       mb.lastResult = "ok";
-      return id === RECORDING ? { id, relations, "artist-credit": [] } : null;
+      return id === RECORDING ? { id, relations, "artist-credit": [], "first-release-date": "1975-06-01" } : null;
     },
     async person(artist) {
       return { id: artist.id, name: artist.name, sortName: artist.name };
@@ -95,6 +96,14 @@ test("a recording's tag credits give way to MusicBrainz's, asked once", async (t
     ],
   );
   assert.equal(await unchecked(), 0);
+  // And when it was first out, over the album's own year (a reissue's).
+  const c = await openCatalogue(path.join(ctx.dataFolder, "model"));
+  c.db.prepare("UPDATE track_link SET evidence=json_set(evidence,'$.hints.year',2003)").run();
+  const years = () => ownedRecordings(c).map((recording) => recording.year);
+  assert.deepEqual(years(), [1975]);
+  c.db.prepare("UPDATE entity SET data=json_remove(data,'$.firstReleased')").run();
+  assert.deepEqual(years(), [2003]);
+  c.close();
   // Stored: later runs don't ask again.
   const asked = resolver.calls;
   await runModelJobs(ctx, { budgetMs: 60_000 });

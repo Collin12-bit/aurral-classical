@@ -18,7 +18,8 @@ import { PERFORMING_ROLES, contributorFor, contributorIndex } from "./contributo
 import { ENSEMBLE } from "./credits.js";
 
 export const PERFORMERS = "performer_lookup";
-export const LOOKUP_VERSION = "p1";
+// p2: also when the recording was first released.
+export const LOOKUP_VERSION = "p2";
 export const PERFORMERS_PRIORITY = -1;
 const RETRY_MS = 60 * 60 * 1000;
 
@@ -142,8 +143,10 @@ export function replacePerformers(catalogue, performance, performers, { index = 
   });
 }
 
-const markChecked = (catalogue, performance, recording) =>
-  catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.performersChecked',?) WHERE id=?").run(`${LOOKUP_VERSION}:${recording}`, performance);
+const markChecked = (catalogue, performance, recording, released = null) =>
+  catalogue.db
+    .prepare("UPDATE entity SET data=json_set(data,'$.performersChecked',?,'$.firstReleased',?) WHERE id=?")
+    .run(`${LOOKUP_VERSION}:${recording}`, String(released || "").match(/^\d{4}/)?.[0] ?? null, performance);
 
 // The work's composers' MusicBrainz IDs, left out of an artist credit.
 function composerIdsOf(catalogue, performance) {
@@ -183,7 +186,7 @@ export async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, in
         }
         index ??= contributorIndex(catalogue);
         progress.credited += replacePerformers(catalogue, performance, performers, { index });
-        markChecked(catalogue, performance, recording);
+        markChecked(catalogue, performance, recording, found?.["first-release-date"]);
         failures = 0;
       } catch (error) {
         progress.unanswered = (progress.unanswered || 0) + 1;

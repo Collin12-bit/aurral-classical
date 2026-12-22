@@ -9,6 +9,7 @@ import { tempFolders } from "./helpers.js";
 import { tagAlbum } from "./library-album.js";
 import { writeTags } from "../src/tags.js";
 import { albumGroups } from "../src/model/album-groups.js";
+import { openCatalogue } from "../src/model/catalogue.js";
 import { modelStatus, runModelJobs } from "../src/model/runtime.js";
 
 const GERMAN = "Zwei Konzertetüden, S. 145";
@@ -18,7 +19,7 @@ const LEAVES = ["bbbbbbbb-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000
 
 function fakeMb() {
   const works = {
-    [PARENT]: { id: PARENT, title: GERMAN, aliases: [{ name: ENGLISH, locale: "en", primary: true, type: "Work name" }], relations: [] },
+    [PARENT]: { id: PARENT, title: GERMAN, aliases: [{ name: ENGLISH, locale: "en", primary: true, type: "Work name" }], relations: [{ type: "composer", artist: { id: "liszt", name: "Franz Liszt" } }] },
     ...Object.fromEntries(
       LEAVES.map((id, i) => [id, { id, title: ["Waldesrauschen", "Gnomenreigen"][i], aliases: [], relations: [{ type: "parts", direction: "backward", work: { id: PARENT, title: GERMAN } }] }]),
     ),
@@ -64,6 +65,9 @@ test("a work grouped from foreign-language tags takes its English name in the ba
   // The background run, with nothing else waiting, looks it up.
   await runModelJobs(ctx, { budgetMs: 60_000 });
   assert.deepEqual(await titles(), [ENGLISH]);
+  const c = await openCatalogue(path.join(ctx.dataFolder, "model"));
+  assert.deepEqual(c.db.prepare("SELECT record_id AS id FROM external_identity WHERE record_kind='artist'").all().map((row) => row.id), ["liszt"], "and its composer who they are");
+  c.close();
   assert.equal((await modelStatus(ctx)).englishUnchecked, 0);
   // Checked: the next runs don't ask MusicBrainz about it again.
   const asked = mb.calls.length;

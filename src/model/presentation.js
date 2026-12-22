@@ -451,8 +451,8 @@ export function workData(c, workId, user) {
 // Owned recordings of a work, one per performance: the same recording on
 // several releases is one entry listing every release (search's rule:
 // same MusicBrainz recordings, or the same performers with every part
-// within two seconds; never two on one album). It plays from its first
-// release; picks keep naming that realization.
+// within two seconds; never two on one album). It plays from the
+// release with most of it, else the first; picks keep naming that realization.
 function recordingsOf(c, metadata, workId, movements, byRealization) {
   const facts = new Map(ownedRecordings(c, undefined, undefined, { workId }).map((r) => [r.id, r]));
   const groups = groupRecordings([...byRealization.keys()].map((id) => facts.get(id)).filter(Boolean), reissueState(c));
@@ -463,10 +463,14 @@ function recordingsOf(c, metadata, workId, movements, byRealization) {
     const group = grouped.get(id);
     if (group && seen.has(group.key)) continue;
     if (group) seen.add(group.key);
+    const lead = group?.key ?? id;
     const releases = (group?.realizations ?? [facts.get(id)].filter(Boolean)).flatMap((r) =>
       r.albums.map((albumId) => ({ albumId: String(albumId), album: r.album || "", realizationId: r.id })),
     );
-    out.push(recordingEntry(c, metadata, workId, movements, id, entries, facts.get(id), releases, out.length));
+    const entry = recordingEntry(c, metadata, workId, movements, lead, byRealization.get(lead) || entries, facts.get(lead), releases, out.length);
+    // When it was first out, whichever release plays.
+    const years = (group?.realizations ?? []).map((r) => r.year).filter(Boolean);
+    out.push(years.length ? { ...entry, year: Math.min(...years) } : entry);
   }
   // The most complete first: every movement, then tracks that name none
   // (the whole work, or a movement of it), then partial ones by how many

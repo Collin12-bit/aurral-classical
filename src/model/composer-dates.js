@@ -6,6 +6,7 @@
 // DATES_VERSION) changes.
 import { ModelJobs } from "./jobs.js";
 import { OWNED_WORKS } from "./composers.js";
+import { findComposer, giveArtistId, markNamed, unidentifiedComposers } from "./composer-ids.js";
 
 export const DATES = "composer_dates";
 export const DATES_VERSION = "d1";
@@ -22,12 +23,12 @@ const UNCHECKED = `SELECT e.id AS composer,a.record_id AS mbid FROM entity e
 export const undatedComposers = (catalogue) => catalogue.db.prepare(`${UNCHECKED} ORDER BY e.id`).all(DATES_VERSION);
 
 // Queued when no other job waits and a composer is left to ask about.
-export function enqueueDatesIfIdle(catalogue) {
+export function enqueueDatesIfIdle(catalogue, { search = false } = {}) {
   const db = catalogue.db;
   if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
   // Composers MusicBrainz didn't answer for are asked again an hour later.
   if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(DATES, Date.now() - RETRY_MS)) return false;
-  if (!db.prepare(`${UNCHECKED} LIMIT 1`).get(DATES_VERSION)) return false;
+  if (!db.prepare(`${UNCHECKED} LIMIT 1`).get(DATES_VERSION) && !(search && unidentifiedComposers(catalogue).length)) return false;
   db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(DATES);
   new ModelJobs(catalogue).enqueue(DATES, `${DATES}:${DATES_VERSION}:${Date.now()}`, { priority: DATES_PRIORITY }, { maxAttempts: 5 });
   return true;
@@ -55,9 +56,28 @@ export async function runComposerDates(ctx, catalogue, jobs, job, deadline, inte
     const save = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.life',json(?)) WHERE id=?");
     const progress = { asked: 0, unanswered: 0, ...job.progress };
     let failures = 0;
+    // First who they are, for those no work's entry named: then they have
+    // dates to ask for.
+    for (const { id, name } of typeof ctx.mb?.query === "function" ? unidentifiedComposers(catalogue) : []) {
+      if (Date.now() >= deadline || (await interrupt())) {
+        jobs.checkpoint(job, progress, { leaseMs: 60_000 });
+        jobs.yield(job);
+        return;
+      }
+      const mbid = await findComposer(ctx.mb, name);
+      if (mbid !== undefined) {
+        markNamed(catalogue, id, name);
+        if (mbid && giveArtistId(catalogue, id, mbid, "model-names", { source: "name" })) progress.named = (progress.named || 0) + 1;
+        failures = 0;
+      } else {
+        progress.unanswered++;
+        if (++failures >= 3) break;
+      }
+      jobs.checkpoint(job, progress, { leaseMs: 60_000 });
+    }
     // Those already answered have left the list, so a run that was stopped
     // goes on from here.
-    for (const { composer, mbid } of undatedComposers(catalogue)) {
+    for (const { composer, mbid } of failures >= 3 ? [] : undatedComposers(catalogue)) {
       if (Date.now() >= deadline || (await interrupt())) {
         jobs.checkpoint(job, progress, { leaseMs: 60_000 });
         jobs.yield(job);

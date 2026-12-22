@@ -82,7 +82,7 @@ export const levit = album("levit-beethoven-9", {
     groups: [
       [les, ["I. Das Lebewohl. Adagio - Allegro", "II. Abwesenheit. Andante espressivo. In gehender Bewegung, doch mit Ausdruck", "III. Das Wiedersehen. Vivacissimamente. Im lebhaftesten Zeitmaße - Poco Andante - Tempo I"]],
       [op90, ["I. Mit Lebhaftigkeit und durchaus mit Empfindung und Ausdruck", "II. Nicht zu geschwind und sehr singbar vorgetragen"]],
-      [op101, ["I. Etwas lebhaft und mit der innigsten Empfindung. Allegretto ma non troppo", "II. Lebhaft. Marschmäßig. Vivace alla marcia", "III. Langsam und sehnsuchtsvoll. Adagio, ma non troppo, con affetto - Zeitmaß des ersten Stückes. Tempo del primo pezzo - Presto - attacca", "IV. Geschwinde, doch nicht zu sehr, und mit Entschlossenheit. Allegro"]],
+      [op101, ["I. Etwas lebhaft und mit der innigsten Empfindung. Allegretto ma non troppo", "II. Lebhaft. Marschmäßig. Vivace alla marcia", "III. Langsam und sehnsuchtsvoll. Adagio, ma non troppo, con affetto - Zeitmaß des ersten Stückes. Tempo del primo pezzo - Presto", "IV. Geschwinde, doch nicht zu sehr, und mit Entschlossenheit. Allegro"]],
       [hammer, ["I. Allegro", "II. Scherzo. Assai vivace", "III. Adagio sostenuto. Appassionato e con molto sentimento", "IV. Largo - Allegro risoluto"]],
     ],
   },

@@ -152,3 +152,36 @@ export function releaseYear(date) {
   const year = Number(String(date || "").slice(0, 4));
   return Number.isInteger(year) && year > 0 ? year : null;
 }
+
+// What a release adds to a work's or movement's name, and typing slips in
+// it: "Violin Concerto, Op. 14 (2004 Remastered)" and "II. Largo - Live" are
+// the concerto and its Largo, "Adagio - attacca:" and "op. 34," end early,
+// "The The Nutcracker Suite" stutters, and Hyperion's braces are brackets.
+const RELEASE_NOTE =
+  /\s*(?:\s[-–—]\s*|[([]\s*)(?:(?:[Rr]ecorded\s+)?[Ll]ive(?:\s*(?:\/|at|in|from|on|version|recording)(?=\s|\/)[^()[\]]*)?|(?:(?:19|20)\d\d\s+)?(?:[Dd]igital(?:ly)?\s+|[Nn]ewly\s+)?[Rr]e-?[Mm]aster(?:ed|ing)?(?:\s+(?:[Vv]ersion|[Ee]dition|in|(?:19|20)\d\d))*|[Mm]ono(?:\s+[Vv]ersion)?|[Ss]tereo(?:\s+[Vv]ersion)?|[Bb]onus\s+[Tt]rack|(?:with|feat\.?|featuring)\s+\p{Lu}[\p{L}.'’‐-]+(?:\s+\p{Lu}[\p{L}.'’‐-]+)+(?:(?:\s*[,&;]\s*|\s+and\s+)\p{Lu}[^()[\]]*)?)\s*[)\]]?\s*$/u;
+const count = (text, sign) => text.split(sign).length - 1;
+export function tidyName(name) {
+  const given = String(name || "").trim();
+  let text = given.replaceAll("{", "(").replaceAll("}", ")");
+  for (let before = null; before !== text; ) {
+    before = text;
+    text = text
+      .replace(RELEASE_NOTE, "")
+      .replace(/(?<=\p{L}{3}\P{L}(?:.*\P{L})?|\p{L}{3}\P{L}*)(?:[-–—,:;]+\s*)?attacca\s*:?$/iu, "")
+      .replace(/(?<=\S)(?:\s*[,;:]|\s+[-–—]+)+$/, "")
+      .trim();
+  }
+  text = text.replace(/^(the|an?|l[ae]|les|die|der|das)\s+\1\s+/i, "$1 ");
+  // A bracket cut off with what followed it, or left from what came before.
+  if (count(text, "(") === count(text, ")") + 1) text += ")";
+  else if (count(text, ")") === count(text, "(") + 1 && text.endsWith(")")) text = text.slice(0, -1).trim();
+  return /[\p{L}\p{N}]/u.test(text) ? text : given;
+}
+// A work's name less the act or part of it an album holds: "Messiah, HWV 56,
+// part II". A work divided into named parts keeps them ("Music in Twelve
+// Parts, Part 1").
+export function wholeWorkName(name) {
+  const text = tidyName(name);
+  const whole = text.replace(/\s*[,:;.]\s*(?:act|part|pt\.?|akt|atto|acte|teil)\s+(?:[IVX]+|\d+|one|two|three|four)$/i, "");
+  return whole !== text && /\p{L}{3}/u.test(whole) && !/\b(?:parts|teile|acts)\b/i.test(whole) ? whole : text;
+}

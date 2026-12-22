@@ -6,11 +6,14 @@
 import { ENSEMBLE, LIST } from "./credits.js";
 import { creditParts } from "./own-credit.js";
 import { catalogueOwner } from "../works.js";
-import { resolvedName } from "./auto-match.js";
+import { mergeContributor, resolvedName } from "./auto-match.js";
 import { Metadata } from "./metadata.js";
 
 const words = (value) =>
   String(value || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// One name for "St. Louis" and "Saint Louis", and for "The Philadelphia
+// Orchestra" with and without its article.
+export const contributorKey = (value) => words(value).replace(/\b(?:st|ste)\b/g, "saint").replace(/^the (?=\S+ )/, "");
 const text = (value) => (typeof value === "string" ? value.trim() : "");
 const list = (value) => (Array.isArray(value) ? value : value ? [value] : []).map(text).filter(Boolean);
 
@@ -129,6 +132,37 @@ export function trackCredits(hints = {}) {
   return credits;
 }
 
+// "[anonymous]", as MusicBrainz writes who has no name, reads "Anonymous".
+export const unbracketed = (name) => String(name).trim().replace(/^\[(\p{L})(\p{L}[^\]]*)\]$/u, (all, first, rest) => first.toUpperCase() + rest);
+
+// Records the names above make one: an ensemble the tags also listed as a
+// person, and one under two spellings. Of several, the one with a
+// MusicBrainz ID is kept; two IDs are two groups, and namesakes who are
+// people stay apart.
+export function joinTwinNames(c, actor) {
+  const people = c.db
+    .prepare("SELECT id,kind FROM entity WHERE kind IN ('person','ensemble') AND deleted_at IS NULL ORDER BY created_at,id")
+    .all()
+    .map((row) => ({ ...row, name: String(resolvedName(c, row.id, "name") ?? "") }));
+  const edited = c.db.prepare("SELECT 1 FROM audit_event WHERE target_id=? AND (action='metadata.manual' OR action LIKE 'editor.%') LIMIT 1");
+  const metadata = new Metadata(c);
+  let joined = 0;
+  for (const person of people) if (unbracketed(person.name) !== person.name && !edited.get(person.id)) metadata.derived(person.id, "name", unbracketed(person.name));
+  for (const twins of Map.groupBy(people, (person) => contributorKey(person.name)).values()) {
+    if (twins.length < 2 || !twins.some((twin) => twin.kind === "ensemble") || !contributorKey(twins[0].name)) continue;
+    const identified = twins.filter((twin) => artistIdOf(c, twin.id));
+    if (identified.length > 1) continue;
+    const keep = identified[0] ?? twins.find((twin) => twin.kind === "ensemble");
+    if (keep.kind !== "ensemble") continue;
+    for (const twin of twins) {
+      if (twin === keep || edited.get(twin.id)) continue;
+      mergeContributor(c, keep.id, twin.id, actor);
+      joined++;
+    }
+  }
+  return joined;
+}
+
 // Everyone of a kind by folded name and alias, for reuse.
 export function contributorIndex(c) {
   const byName = { person: new Map(), ensemble: new Map() };
@@ -136,7 +170,7 @@ export function contributorIndex(c) {
     const other = resolvedName(c, id, "aliases");
     const names = [resolvedName(c, id, "name"), ...(Array.isArray(other) ? other : []), ...c.db.prepare("SELECT text FROM alias WHERE entity_id=?").all(id).map((row) => row.text)];
     for (const name of names) {
-      const key = words(String(name ?? ""));
+      const key = contributorKey(String(name ?? ""));
       if (key) byName[kind].set(key, [...new Set([...(byName[kind].get(key) || []), id])]);
     }
   }
@@ -157,8 +191,10 @@ const artistIdOf = (c, id) =>
 //     ambiguous: null, so nothing is credited to either;
 //   - otherwise a new, unreviewed record.
 export function contributorFor(c, index, name, { mbid = null, kind = "person", metadata = new Metadata(c) } = {}) {
-  const key = words(name);
+  const key = contributorKey(name);
   if (!key) return null;
+  // The ensemble of that name, for a tag that doesn't say it is one.
+  if (kind === "person" && !mbid && !index.person.get(key)?.length && index.ensemble.get(key)?.length === 1) kind = "ensemble";
   const existing = index[kind].get(key) || [];
   if (mbid) {
     const known = c.db
@@ -176,7 +212,7 @@ export function contributorFor(c, index, name, { mbid = null, kind = "person", m
   } else if (existing.length > 1) return null;
   else if (existing.length === 1) return existing[0];
   const id = c.createEntity(kind, { unreviewed: true });
-  metadata.derived(id, "name", name);
+  metadata.derived(id, "name", unbracketed(name));
   if (mbid) c.externalIdentity(id, "musicbrainz", "artist", mbid, { evidence: { source: "tags" } });
   index[kind].set(key, [...existing, id]);
   return id;
