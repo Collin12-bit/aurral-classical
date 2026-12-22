@@ -268,6 +268,15 @@ already splits into several recordings, its tracks following one another with no
 movement twice, is joined into one recording at the next scan, keeping the work and
 its MusicBrainz link, unless someone picked, favourited or edited any of it.
 
+Once MusicBrainz has been asked about an album, or for a track it has no ID to ask
+with, the last word is what the title plainly says. One movement alone ("Symphony
+No. 5: I. Allegro con brio" on a compilation) is a recording of its work, and the album
+isn't called short of the rest. A title that names a piece ("Sleigh Ride") is a work;
+one made only of a tempo, a form and a key ("Prelude in E minor") isn't. Tracks under one
+heading are one work when an act, a number, the album's title, a third track or a work
+the catalogue has says so; a genre word ("Motets: …") or a range of numbers is no work,
+and neither is a title whose WORK tag says it is part of something else.
+
 A translation that MusicBrainz links to its original (La traviata with English lyrics)
 counts as the original, and a work already identified that way joins it once the
 background worker has looked at it. Anything MusicBrainz keeps as a different work

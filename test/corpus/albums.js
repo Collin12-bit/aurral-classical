@@ -331,7 +331,16 @@ export const compilation = album("classical-essentials", {
     [1, 4, "Suite bergamasque, L. 75: III. Clair de lune", min(5, 2), { composer: ["Claude Debussy"], artist: "Seong-Jin Cho" }],
     [1, 5, "Gymnopédie No. 1", min(3, 18), { composer: ["Erik Satie"], artist: "Jean-Yves Thibaudet" }],
   ],
-  expect: null,
+  // Each movement under its own work, with nothing called missing.
+  expect: {
+    groups: [
+      ["Symphony No. 5 in C Minor, Op. 67", ["I. Allegro con brio"]],
+      ["Piano Concerto No. 21 in C Major, K. 467", ["II. Andante"]],
+      ["The Four Seasons, Violin Concerto in E Major, RV 269 \"Spring\"", ["I. Allegro"]],
+      ["Suite bergamasque, L. 75", ["III. Clair de lune"]],
+      ["Gymnopédie No. 1", ["Gymnopédie No. 1"]],
+    ],
+  },
 });
 
 // Not classical at all: nothing should happen.
@@ -418,7 +427,13 @@ export const groupingCompilation = album("grouping-compilation", {
     [1, 2, "Piano Concerto no. 1 in B-flat minor, op. 23: I. Allegro non troppo", min(20, 0), { composer: ["Pyotr Ilyich Tchaikovsky"], grouping: "Romantic Concerto Highlights" }],
     [1, 3, "Piano Concerto in A minor, op. 16: II. Adagio", min(6, 0), { composer: ["Edvard Grieg"], grouping: "Romantic Concerto Highlights" }],
   ],
-  expect: null,
+  expect: {
+    groups: [
+      ["Piano Concerto no. 2 in C minor, op. 18", ["II. Adagio sostenuto"]],
+      ["Piano Concerto no. 1 in B-flat minor, op. 23", ["I. Allegro non troppo"]],
+      ["Piano Concerto in A minor, op. 16", ["II. Adagio"]],
+    ],
+  },
 });
 
 // A recital whose WORK tags name a set with no form or catalogue number.

@@ -189,19 +189,19 @@ export function contributorFor(c, index, name, { mbid = null, kind = "person", m
 export function deriveCredits(c, { albumId = null } = {}) {
   const performances = c.db
     .prepare(
-      `SELECT DISTINCT pw.source_id AS performance FROM realization r
-       JOIN relation pw ON pw.id=r.performance_work_id
-       JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
-       JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+      // From the album's own tracks, not from every recording there is.
+      `SELECT DISTINCT pw.source_id AS performance FROM track_link t
+       CROSS JOIN segment s ON s.track_link_id=t.id CROSS JOIN realization_item i ON i.segment_id=s.id
+       CROSS JOIN realization r ON r.id=i.realization_id CROSS JOIN relation pw ON pw.id=r.performance_work_id
        JOIN entity p ON p.id=pw.source_id AND p.deleted_at IS NULL
-       ${albumId == null ? "" : "WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?"}`,
+       WHERE t.state='active' ${albumId == null ? "" : "AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?"}`,
     )
     .all(...(albumId == null ? [] : [String(albumId)]))
     .map((row) => row.performance);
   const credited = c.db.prepare(`SELECT 1 FROM credit WHERE target_id=? AND role IN (${[...PERFORMING_ROLES].map(() => "?").join(",")}) LIMIT 1`);
   const tracksOf = c.db.prepare(
-    `SELECT DISTINCT t.id,t.evidence FROM relation pw JOIN realization r ON r.performance_work_id=pw.id
-     JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
+    `SELECT DISTINCT t.id,t.evidence FROM relation pw CROSS JOIN realization r ON r.performance_work_id=pw.id
+     CROSS JOIN realization_item i ON i.realization_id=r.id CROSS JOIN segment s ON s.id=i.segment_id
      JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
      WHERE pw.kind='performance_work' AND pw.source_id=? ORDER BY t.id`,
   );

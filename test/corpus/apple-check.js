@@ -6,6 +6,9 @@
 // while as many tracks are in a work as before: an unmatched album's rows show
 // its own titles, so matching it can change how they read. To save an
 // improvement, update test/corpus/apple-baseline.json by hand.
+// Six "messy" albums have false joins that are not: Apple's own data gives one
+// movement of a symphony or quartet the whole title as its composer
+// ("J. Haydn: Symphony in E-Flat"), and so shows it apart from the rest.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";

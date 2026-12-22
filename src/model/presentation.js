@@ -1,6 +1,6 @@
 import path from "node:path";
 import { transaction } from "./database.js";
-import { NUMBERED_SET, numberedPiece, movementTitle, splitTitle, withoutComposer } from "./auto-match.js";
+import { NUMBERED_SET, looseHead, numberedPiece, movementTitle, splitTitle, withoutComposer } from "./auto-match.js";
 import { catalogueNumber, foldedCatalogue } from "../works.js";
 import { composersOf } from "./credits.js";
 import { groupRecordings, ownedRecordings, reissueState } from "../search/engine.js";
@@ -207,12 +207,6 @@ function sameCredits(last, heading, names) {
 // Classical tracks outside every work become pieces, as Apple Music
 // Classical shows a recital: neighbouring tracks of one set share a block
 // headed by the set ("Études, Book 1"), and a lone piece heads itself.
-const LOOSE_HEAD = /^(?:motets?|motetten|chansons?|madrigals?|madrigali|canzonas?|canzoni|songs?|lieder|dances?|airs?|ayres|carols?|hymns?|anthems?|psalms?|villancicos?)$/iu;
-// "Music for Recorders" gathers anonymous pieces, but "Music for 18
-// Musicians" and "Music for Strings, Percussion and Celesta" are works: only
-// without a composer is it a collection.
-const MUSIC_FOR = /^(?:music|works|pieces)\s+for\s+\S/iu;
-const looseHead = (head, composers) => LOOSE_HEAD.test(head) || (!composers.length && MUSIC_FOR.test(head));
 function pieceGroups(c, album, following) {
   const rows = c.db
     .prepare(
@@ -351,7 +345,9 @@ export function renderAlbumPresentation(c, albumId) {
     // Not when the title says it already ("Préludes, Livre I" in "Préludes").
     const title = book && !` ${words(name)} `.includes(` ${words(book)} `) ? `${name} · “${book}”` : name;
     // Nor is one excerpt (an overture, an aria) a recording of the rest.
+    // And one movement alone, on a compilation, is what the album has of it.
     const excerpts =
+      (held.length === 1 && rows.length === 1) ||
       (NUMBERED_SET.test(name) && present.size * 2 < movements.length) ||
       Boolean(
         c.db

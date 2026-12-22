@@ -298,9 +298,11 @@ DELETE FROM model_job WHERE key='library_crawl' AND state='done';
   },
   // Every classical album is scanned again for the rules that now place its
   // tracks, and its artists listed again so that the crawl finds it due.
+  // A performance's recordings are looked up for every track matched.
   {
     version: 9,
     sql: `
+CREATE INDEX realization_performance ON realization(performance_work_id);
 CREATE TEMP TABLE rescan AS SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album_id
  FROM track_link t JOIN classification k ON k.target_id=t.id AND k.state='classical' WHERE t.state='active';
 UPDATE album_source SET signature=NULL,scanned_at=NULL WHERE album_id IN (SELECT album_id FROM rescan);

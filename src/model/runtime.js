@@ -369,6 +369,7 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
       actor: "model-identify",
       allowStructuredTitles: true,
       providerMatches: new Map(progress.matches),
+      settled: true,
     });
     await englishWorkTitles(ctx, catalogue, albumId);
     jobs.checkpoint(job, { cursor: progress.cursor, identified: progress.matches.length, matched: result.created, errors: progress.errors }, { done: true, leaseMs: 60_000 });
@@ -642,6 +643,7 @@ export async function autoMatchWorks(ctx, actor, albumId = null) {
       actor: String(actor.id),
       allowStructuredTitles: true,
       providerMatches,
+      settled: true,
     });
     return {
       created: local.created + provider.created,

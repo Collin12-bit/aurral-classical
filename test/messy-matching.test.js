@@ -390,13 +390,14 @@ test("album page: numbered pieces of a set head as the set; single numbered piec
   assert.deepEqual(blocks("glass"), [["Études", ["No. 9", "No. 2"], null]]);
   // Field's nocturnes are pieces of their own: no set, so no work view.
   assert.equal(blocks("field"), null);
-  // A set with its own opus and a piece with its own opus are works; a set
-  // without a number, a piece within an opus and Field's nocturnes are not.
+  // A set with its own opus, a piece with its own and, once MusicBrainz has
+  // no more to say, a piece within one are works; a set without a number and
+  // Field's nocturnes are not.
   autoMatchTaggedWorks(c, { actor: "admin", allowStructuredTitles: true });
   const works = (albumId) => renderAlbumPresentation(c, albumId)?.groups.map((group) => [group.title, Boolean(group.workId)]) ?? null;
   assert.deepEqual(works("argerich"), [
     ["24 Préludes, op. 28", true],
-    ["Études in G-flat major, Op. 10 No. 5 \"Black Keys\"", false],
+    ["Études in G-flat major, Op. 10 No. 5 \"Black Keys\"", true],
     ["Prelude in C-sharp minor, Op. 45", true],
   ]);
   assert.deepEqual(works("glass"), [["Études", false]]);
@@ -1110,8 +1111,9 @@ test("matching: one piece of a set on an album is matched to the set; its other 
   assert.deepEqual(groups("poemes"), [
     ["2 Poèmes, Op. 69", true, ["no. 1, Allegretto"], 0],
     ["3 Morceaux, Op. 45", true, ["no. 1, Feuillet d'album"], 0],
-    // One movement of a sonata stays unmatched.
-    ["Piano Sonata no. 3, op. 23", false, ["I. Drammatico"], 0],
+    // One movement of a sonata is a recording of that sonata, and the album
+    // isn't missing the rest.
+    ["Piano Sonata no. 3, op. 23", true, ["I. Drammatico"], 0],
   ]);
   const [[, matched, rows, missing]] = groups("recital");
   assert.deepEqual([matched, rows, missing], [true, ["No. 12"], 0]);
@@ -1695,9 +1697,10 @@ test("matching: excerpts of an opera, then the whole opera, are one work; and th
   assert.deepEqual(blocks("boheme").map(([id, rows]) => [id, rows.length]), [[opera, 3]]);
   assert.deepEqual(itemsOf("aria"), [workMovementTitles(c, opera, true)[0]]);
   // Liszt's transcription, which MusicBrainz files under Wagner's opera,
-  // has a number of its own: it stays a track of its own.
+  // has a number of its own: it is a piece of its own, not in the opera.
   autoMatchTaggedWorks(c, { albumId: "liszt", actor: "admin", allowStructuredTitles: true, providerMatches: new Map(ids("liszt").map((id) => [id, { workId: "mb-tristan", work: "Tristan und Isolde, WWV 90", movement: null, leafWorkId: "mb-liebestod", aliases: [], composers: ["Richard Wagner"], composerIds: {} }])) });
-  assert.deepEqual(itemsOf("liszt"), []);
+  assert.equal(itemsOf("liszt").length, 1);
+  assert.ok(blocks("liszt").every(([id]) => id && !c.db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_id='mb-tristan'").get(id)));
   assert.equal(c.db.prepare("SELECT COUNT(*) AS n FROM review_item WHERE status='open' AND json_extract(evidence,'$.reason')='movement-mismatch'").get().n, 0);
 });
 
@@ -1747,13 +1750,18 @@ test("matching: counted song sets with numbers, Ravel's numbers, numbered runs; 
   assert.deepEqual(blocks("sonatine"), [["Sonatine, M. 40", true, 3]]);
   assert.deepEqual(blocks("liszt"), [["Zwölf Lieder von Fr. Schubert, S558bis", true, 3]]);
   // Ravel's numbers are read: the two "À la manière" pieces, M. 63/1 and
-  // M. 63/2, stay two pieces; a lone movement of a sonata stays out.
+  // M. 63/2, stay two pieces; a lone movement of a sonata is of that sonata.
   const ravel = blocks("ravel");
-  assert.ok(!ravel.some(([title, matched]) => matched && /M\. 63/.test(title)));
-  assert.ok(ravel.every(([, matched, rows]) => !matched || rows === 1));
+  assert.deepEqual(ravel, [
+    ["Boléro, M 81", true, 1],
+    ["À la manière de Borodine, M. 63/1", true, 1],
+    ["À la manière de Chabrier, M. 63/2", true, 1],
+    ["Piano Sonata no. 1, op. 2", true, 1],
+  ]);
   assert.deepEqual(blocks("chain"), [["Chain 3", true, 3]]);
-  // A heading naming a part is not a work of its own.
-  assert.ok(blocks("rite").every(([, matched]) => !matched));
+  // A heading naming a part is not a work of its own: the work is what it
+  // is a part of.
+  assert.deepEqual(blocks("rite"), [["Le Sacre du Printemps", true, 3]]);
 
   // A work matching made under a range of numbers, holding two different
   // preludes and fugues as one: its recordings are let go, the work too.
@@ -2025,4 +2033,48 @@ test("matching: files Aurral took in again rejoin their album's recording", asyn
   assert.deepEqual(recordings("two"), ["1 2 3 4", "5 6 7 8"]);
   assert.deepEqual(recordings("bells"), ["1 2 3 4"]);
   assert.deepEqual(recordings("takes").sort(), ["1", "2"]);
+});
+
+// From the 4.0 audit: 400 classical tracks on no work, 92 now.
+test("matching: the last word files what MusicBrainz leaves, by what the titles plainly say", async (t) => {
+  const by = (composer) => (title) => ({ title, composer: composer ? [composer] : [], genres: ["Classical"] });
+  const album = (id, name, titles) => ({ id, album: name, albumArtist: "Orchestra", artist: "Orchestra", titles });
+  const c = await catalogueWith(t, [
+    album("opera", "Opera", ["Garden, Act 1, Scene 1: Arrival", "Garden, Act 1, Scene 2: The Gate", "Garden, Act 2, Scene 1: Departure"].map(by("Ann Example"))),
+    album("twice", "Debussy", ["La mer, CD 111 : Debussy: La mer, CD 111: I. De l'aube à midi", "La mer, CD 111 : Debussy: La mer, CD 111: II. Jeux de vagues"].map(by("Claude Debussy"))),
+    album("short", "Pieces", ["Blue Tango", "Sleigh Ride", "Allegro", "Prelude in E minor", "Applause"].map(by("Leroy Anderson"))),
+    album("dash", "Liszt", ["Der Asra – Lied von Anton Rubinstein, S554/2", "Excelsior! – Preludio, S500"].map(by("Franz Liszt"))),
+    album("named", "Rachmaninoff: Symphonies", ["Symphony No. 1 in D Minor, Op. 13: I. Grave", "Symphony No. 1 in D Minor, Op. 13: II. Allegro animato"].map(by(null))),
+    album("loose", "Medieval", ["Motets: Nuper rosarum flores", "Motets: Ecclesie militantis", "Dreams in the Pleasure Garden: Chansons: Tant doucement", "Dreams in the Pleasure Garden: Chansons: Je puis trop bien", "Well-Tempered, BWV 846-869: 1. Prelude BWV 847", "Well-Tempered, BWV 846-869: 2. Fugue BWV 847"].map(by("Guillaume Dufay"))),
+    album("rach", "Rachmaninoff", ["Symphony No. 2 in E Minor, Op. 27: I. Largo", "Symphony No. 2 in E Minor, Op. 27: II. Allegro molto", "Symphony No. 2 in E Minor, Op. 27: III. Adagio"].map(by("Sergei Rachmaninoff"))),
+    album("lone", "Dreaming", ["Symphony No. 2 in E Minor, Op. 27: III. Adagio"].map(by("Sergei Rachmaninoff"))),
+  ]);
+  const blocks = (id) => renderAlbumPresentation(c, id)?.groups.map((group) => [group.title, Boolean(group.workId), group.items.map((item) => item.title), group.missing.length]) ?? [];
+  const matched = (id) => blocks(id).filter(([, work]) => work).map(([title, , rows]) => [title, rows.length]);
+  for (const id of ["rach", "opera", "twice", "short", "dash", "named", "loose", "lone"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
+  assert.deepEqual(matched("opera"), [["Garden", 3]]);
+  assert.deepEqual(blocks("twice"), [["La mer, CD 111", true, ["I. De l'aube à midi", "II. Jeux de vagues"], 0]]);
+  // A tempo, a form with a key, or applause names no piece.
+  assert.deepEqual(matched("short"), [["Blue Tango", 1], ["Sleigh Ride", 1]]);
+  // A number after the subtitle is the whole title's.
+  assert.deepEqual(matched("dash").map(([, rows]) => rows), [1, 1]);
+  // An album named for a composer the Library knows says who wrote it.
+  assert.deepEqual(matched("named"), [["Symphony No. 1 in D Minor, Op. 13", 2]]);
+  // Genre words, a CD's name and a range of numbers are no work.
+  assert.deepEqual(matched("loose"), []);
+  // One movement is on its movement, and the album isn't missing the rest.
+  const [[title, , rows, missing]] = blocks("lone");
+  assert.deepEqual([title, rows, missing], ["Symphony No. 2 in E Minor, Op. 27", ["III. Adagio"], 0]);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization_item WHERE movement_id IS NULL").get().n, 0 + matched("short").length + matched("dash").length);
+  const count = () => c.db.prepare("SELECT count(*) AS n FROM entity WHERE kind='work' AND deleted_at IS NULL").get().n;
+  const before = count();
+  for (const id of ["opera", "twice", "short", "dash", "lone"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
+  assert.equal(count(), before, "a second pass makes nothing new");
+});
+
+test("matching: a track MusicBrainz can still name waits for it", async (t) => {
+  const c = await catalogueWith(t, [{ id: "wait", album: "Pieces", albumArtist: "Orchestra", artist: "Orchestra", titles: [{ title: "Blue Tango", composer: ["Leroy Anderson"], genres: ["Classical"], recordingMbid: "3f0d5e1b-bddb-4fe3-8b6e-ff11fb5c10a3" }] }]);
+  const run = (settled) => autoMatchTaggedWorks(c, { albumId: "wait", actor: "admin", allowStructuredTitles: true, settled }).created;
+  assert.equal(run(false), 0);
+  assert.equal(run(true), 1);
 });

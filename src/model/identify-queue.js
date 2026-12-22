@@ -11,7 +11,7 @@ import { ModelJobs } from "./jobs.js";
 export const IDENTIFY = "album_identify";
 // The identification rules' version is part of every key: when the rules
 // change, an album's next scan looks it up again.
-export const RULES = "r3";
+export const RULES = "r4";
 
 function pendingIdentification(catalogue, albumId) {
   const tracks = catalogue.db
