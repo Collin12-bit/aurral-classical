@@ -574,6 +574,40 @@ test("covers: each recording's album art, from the release group Aurral has for 
   assert.ok(work);
 });
 
+test("a recording known to be complete is listed before tracks that name no movement", async (t) => {
+  const { folders, page } = await setup(t);
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(
+    path.join(folders.dataFolder, "model", "classical.sqlite"),
+  );
+  t.after(() => db.close());
+  const realizationOf = (album) =>
+    db
+      .prepare(
+        "SELECT DISTINCT i.realization_id AS id FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?",
+      )
+      .get(album).id;
+  // Vienna's tracks as a box set titles them, all with the symphony's name.
+  // Equals are listed by ID, so give it the lowest.
+  const vienna = realizationOf("702");
+  const lowest = "00000000-0000-4000-8000-000000000000";
+  db.exec("PRAGMA foreign_keys=OFF");
+  db.prepare("UPDATE realization SET id=? WHERE id=?").run(lowest, vienna);
+  db.prepare(
+    "UPDATE realization_item SET movement_id=NULL,realization_id=? WHERE realization_id=?",
+  ).run(lowest, vienna);
+  const answer = await plugin.page(page());
+  const { meta, destination } = recordingsOf(answer)[1];
+  assert.doesNotMatch(meta, /movement/, "none is known to be missing");
+  const own = await plugin.page(page(LISTENER, { page: destination.page }));
+  assert.doesNotMatch(JSON.stringify(own), /Missing/);
+  assert.deepEqual(
+    recordingsOf(answer).map((row) => row.title),
+    ["Berliner Philharmoniker", "Wiener Philharmoniker"],
+  );
+  assert.equal(answer.header.trackIds.length, 4, "Play plays the complete one");
+});
+
 test("a description: its first paragraph under the header, all of it with the facts on About", async (t) => {
   const { page, work, folders } = await setup(t);
   const first =

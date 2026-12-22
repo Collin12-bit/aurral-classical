@@ -244,6 +244,18 @@ export async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 
         // Never scanned, so nothing to remove: only the crawl's own record.
         else db.prepare("DELETE FROM album_source WHERE album_id=? AND scanned_at IS NULL").run(albumId);
       }
+      // Tracks of an album with no record at all were written before the
+      // crawl kept one. Had Aurral listed it, this crawl would have made
+      // the record, so its tracks are leftovers, often of an album that
+      // now has another ID.
+      for (const { album_id: albumId } of db
+        .prepare(
+          `SELECT DISTINCT CAST(json_extract(evidence,'$.albumId') AS TEXT) AS album_id FROM track_link
+           WHERE state!='missing' AND updated_at<? AND json_extract(evidence,'$.albumId') IS NOT NULL
+             AND CAST(json_extract(evidence,'$.albumId') AS TEXT) NOT IN (SELECT album_id FROM album_source)`,
+        )
+        .all(startedAt))
+        if (enqueueAlbumScan(catalogue, { albumId, files: [], remove: true, force: true, priority: PRIORITY.crawl })) progress.removed++;
     });
     // The finished crawl keeps its counts only.
     const { artists, ...summary } = progress;

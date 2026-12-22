@@ -41848,8 +41848,12 @@ function recordingsOf(c, metadata, workId, movements, byRealization) {
     );
     out.push(recordingEntry(c, metadata, workId, movements, id, entries, facts.get(id), releases, out.length));
   }
-  const have = (recording) => recording.complete || recording.items.every((item) => !item.movementIds.length) ? Infinity : movements.length - recording.missing.length;
-  return out.map((recording, index) => ({ recording, index, have: have(recording) })).sort((a, b) => b.have - a.have || a.index - b.index).map(({ recording }) => recording);
+  const have = (recording) => {
+    if (recording.complete) return Infinity;
+    const untitled = recording.items.every((item) => !item.movementIds.length);
+    return untitled ? movements.length : movements.length - recording.missing.length;
+  };
+  return out.map((recording, index) => ({ recording, index, have: have(recording) })).sort((a, b) => a.have === b.have ? a.index - b.index : b.have - a.have).map(({ recording }) => recording);
 }
 function recordingEntry(c, metadata, workId, movements, id, entries, fact, releases, index) {
   const present = new Set(entries.flatMap((entry) => entry.movement_ids).filter(Boolean));
@@ -46558,6 +46562,7 @@ function trackIdsOf(recording, positions) {
     )
   ];
 }
+var lacking = (recording) => recording.items.every((item) => item.movementIds?.length) ? recording.missing : [];
 function readWork(c, workId, user) {
   if (!c.db.prepare(
     "SELECT 1 FROM entity WHERE id=? AND kind='work' AND deleted_at IS NULL"
@@ -46863,8 +46868,9 @@ function context(data, user, actions) {
   ].slice(0, LIMITS.rowActions);
   const movements = work.movements.length;
   const partial = (recording) => {
-    const present = movements - recording.missing.length;
-    return !recording.complete && movements > 1 && present > 0 ? `${present} of ${plural(movements, "movement")}` : void 0;
+    const missing = lacking(recording).length;
+    const present = movements - missing;
+    return missing && movements > 1 && present > 0 ? `${present} of ${plural(movements, "movement")}` : void 0;
   };
   const rowMeta = (recording) => {
     const tracks = recording.items.length;
@@ -47133,8 +47139,9 @@ function buildRecordingPage(data, user, recordingId, { actions = /* @__PURE__ */
       trackIds: [Number(entry.trackId)]
     })
   );
-  const missing = recording.missing.length ? fit(
-    `Missing ${recording.missing.map((movement) => movement.title).join(", ")}`,
+  const lacks = lacking(recording);
+  const missing = lacks.length ? fit(
+    `Missing ${lacks.map((movement) => movement.title).join(", ")}`,
     SIZE.sectionDetail
   ) : void 0;
   const ms = items.reduce(
@@ -47614,6 +47621,12 @@ async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 2e4 } =
         if (enqueueAlbumScan(catalogue, { albumId, files: [], remove: true, priority: PRIORITY.crawl })) progress.removed++;
         else db.prepare("DELETE FROM album_source WHERE album_id=? AND scanned_at IS NULL").run(albumId);
       }
+      for (const { album_id: albumId } of db.prepare(
+        `SELECT DISTINCT CAST(json_extract(evidence,'$.albumId') AS TEXT) AS album_id FROM track_link
+           WHERE state!='missing' AND updated_at<? AND json_extract(evidence,'$.albumId') IS NOT NULL
+             AND CAST(json_extract(evidence,'$.albumId') AS TEXT) NOT IN (SELECT album_id FROM album_source)`
+      ).all(startedAt))
+        if (enqueueAlbumScan(catalogue, { albumId, files: [], remove: true, force: true, priority: PRIORITY.crawl })) progress.removed++;
     });
     const { artists: artists2, ...summary } = progress;
     jobs.checkpoint(job, { ...summary, phase: "done", artists: artists2.length }, { done: true, leaseMs: 6e4 });

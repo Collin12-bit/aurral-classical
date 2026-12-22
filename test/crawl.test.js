@@ -221,6 +221,33 @@ test("an album Aurral no longer lists is removed once a crawl has read every art
   });
 });
 
+test("tracks an album left before the crawl kept records are removed once a crawl has read every artist", async (t) => {
+  const { library, ctx, run, read } = await setup(t);
+  await run();
+  // As an early version left them: numeric album IDs, no album_source row.
+  const age = (c, album) => {
+    c.db.prepare("DELETE FROM album_source WHERE album_id=?").run(album);
+    c.db.prepare("UPDATE track_link SET updated_at=1,evidence=json_set(evidence,'$.albumId',CAST(? AS INTEGER)) WHERE CAST(json_extract(evidence,'$.albumId') AS TEXT)=?").run(album, album);
+  };
+  const states = (c, album) => c.db.prepare("SELECT DISTINCT state FROM track_link WHERE CAST(json_extract(evidence,'$.albumId') AS TEXT)=?").all(album).map((row) => row.state);
+  // Aurral still lists 12, under an artist whose counts changed; not 11.
+  await read((c) => ["11", "12"].forEach((album) => age(c, album)));
+  library.artists[0].albums = [];
+  await read((c) => c.db.prepare("UPDATE crawl_artist SET stats='old'").run());
+  await requestModelSync(ctx);
+  await run();
+  await read((c) => {
+    assert.equal(crawlState(c).removed, 1);
+    assert.deepEqual(states(c, "11"), ["missing"]);
+    assert.equal(renderAlbumPresentation(c, "11"), null);
+    assert.deepEqual(states(c, "12"), ["active"]);
+  });
+  // Once is enough.
+  await requestModelSync(ctx);
+  await run();
+  await read((c) => assert.equal(crawlState(c).removed, 0));
+});
+
 test("a crawl stopped by an error resumes where it stopped", async (t) => {
   const { aurral, ctx, run, read } = await setup(t);
   let failing = true;

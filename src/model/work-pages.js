@@ -124,6 +124,13 @@ function trackIdsOf(recording, positions) {
   ];
 }
 
+// The movements a recording lacks. A track on no movement may be any of
+// them, so with one of those nothing is said to be missing.
+const lacking = (recording) =>
+  recording.items.every((item) => item.movementIds?.length)
+    ? recording.missing
+    : [];
+
 // The page's own copy of a work: everything its pages show, uncut.
 export function readWork(c, workId, user) {
   if (
@@ -553,8 +560,9 @@ function context(data, user, actions) {
     ].slice(0, LIMITS.rowActions);
   const movements = work.movements.length;
   const partial = (recording) => {
-    const present = movements - recording.missing.length;
-    return !recording.complete && movements > 1 && present > 0
+    const missing = lacking(recording).length;
+    const present = movements - missing;
+    return missing && movements > 1 && present > 0
       ? `${present} of ${plural(movements, "movement")}`
       : undefined;
   };
@@ -915,9 +923,10 @@ export function buildRecordingPage(
       trackIds: [Number(entry.trackId)],
     }),
   );
-  const missing = recording.missing.length
+  const lacks = lacking(recording);
+  const missing = lacks.length
     ? fit(
-        `Missing ${recording.missing.map((movement) => movement.title).join(", ")}`,
+        `Missing ${lacks.map((movement) => movement.title).join(", ")}`,
         SIZE.sectionDetail,
       )
     : undefined;

@@ -169,8 +169,8 @@ Each work the catalogue knows has a page (lklynet/aurral#3011). The **By work** 
   cover, who plays it, and its year, tracks and length ("2007 · 4 tracks · 26
   min"), "3 of 4 movements" when you have only part of one, and **See all** for
   the rest, up to 50, in the same rows, with your recording and the household
-  pick first and named. Complete recordings come first, then partial ones by how much of the
-  work they hold. Each opens its own page; **Play** on its row plays only this
+  pick first and named. Complete recordings come first, then tracks
+  that name no movement, then partial ones by how much of the work they hold. Each opens its own page; **Play** on its row plays only this
   work, in movement order.
 - **Related works**: the composer's other works you own, then works of the same
   form by others, each with its composer's portrait and how many
