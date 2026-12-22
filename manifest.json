@@ -175,5 +175,11 @@
   "sections": [
     "artist"
   ],
+  "search": {
+    "label": "Classical",
+    "kinds": [
+      "page"
+    ]
+  },
   "apiAccess": true
 }

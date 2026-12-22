@@ -9,6 +9,7 @@ and downloads classical albums from Soulseek through your slskd.
 - **By work**: a tab on classical albums that heads each work with its composer and lists its movements.
 - **Work pages**: a page for each work, with every recording of it in your Library, your favourites and your recording of each.
 - **Composer pages**: a page for each composer with music in your Library, and their works on their Aurral artist page.
+- **Search**: your classical works and their composers in Aurral's own search.
 - **Admin page**: what the classical catalogue holds, and what its rules decided or left out, with an admin's overrides.
 - **slskd download source**: finds the exact recording, never just the composer's name.
 
@@ -332,6 +333,19 @@ one composer has it. Anyone else's artist page shows nothing.
 When a composer lived comes from MusicBrainz: once nothing else waits, the background
 worker asks once for each composer whose MusicBrainz ID it knows. Until then, and for
 the others, the page leaves the dates out.
+
+## Search
+
+Aurral's search lists up to five classical results, each opening its page:
+
+- **Works** by title, nickname, catalogue number, composer or performer: `beethoven 5`,
+  `op 67`, `K. 466`, `moonlight`, `beethoven levit`. A movement's title finds its work
+  (`clair de lune`).
+- **Composers**, first when the search is their name.
+
+Accents, other spellings (Rachmaninov, Tschaikowsky) and a slip in a longer word don't
+matter. Only works in your Library are listed. The background worker keeps the index, so
+a new album is found a little after it is read. An admin or a listener can turn it off.
 
 ## Admin page
 

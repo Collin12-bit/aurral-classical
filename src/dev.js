@@ -482,6 +482,17 @@ export default {
       }
     },
 
+    // Searches as Aurral would, several at once, each timed.
+    async searches(input) {
+      const answers = [];
+      for (const query of input.queries || []) {
+        const started = performance.now();
+        const results = await plugin.search({ ...input, hostFeatures: ["pages"], query });
+        answers.push({ query, ms: Math.round(performance.now() - started), results: results.map((r) => `${r.title} | ${r.detail}`) });
+      }
+      return answers;
+    },
+
     // Looks composers' dates up now, ahead of every other job, for up to
     // budgetMs; a later call goes on from there.
     async composerDates(input) {

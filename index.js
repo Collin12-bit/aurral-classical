@@ -37901,10 +37901,31 @@ function catalogueKeys(text6) {
   }
   return found.sort((a, b) => a.start - b.start);
 }
+var keyMatches = (query, key) => key === query || key.startsWith(`${query}:`);
+var STOP = /* @__PURE__ */ new Set(["no", "nr", "num", "number", "in", "the", "a", "an", "of", "and", "de", "la", "le", "der", "die", "das", "von", "van", "op", "opus"]);
+function parseQuery(text6) {
+  let rest = String(text6 ?? "");
+  const keys = catalogueKeys(rest);
+  for (const item of [...keys].reverse()) rest = `${rest.slice(0, item.start)} ${rest.slice(item.end)}`;
+  const all = words2(rest);
+  return {
+    keys: [...new Set(keys.map((item) => item.key))],
+    words: [...new Set(all.filter((word) => !STOP.has(word)))],
+    optional: [...new Set(all.filter((word) => STOP.has(word)))]
+  };
+}
 
 // src/search/engine.js
 var FIELD = { primary: 0, secondary: 1, skeleton: 2, composerSkeleton: 3 };
 var KIND_BOOST = { work: 12, recording: 6, composer: 7, performer: 5, release: 3, movement: 1 };
+var SECTIONS = [
+  ["work", "Works"],
+  ["recording", "Recordings"],
+  ["composer", "Composers"],
+  ["performer", "Performers"],
+  ["release", "Albums"],
+  ["movement", "Movements"]
+];
 var FACETS = [
   ["composer", "Composer"],
   ["performer", "Performer"],
@@ -38392,6 +38413,153 @@ function dedupeFacets(facets) {
   const seen = /* @__PURE__ */ new Set();
   return facets.filter(([facet, value]) => !seen.has(`${facet}\0${value}`) && seen.add(`${facet}\0${value}`));
 }
+var PREFIX_END = "\u{10FFFF}";
+function wordMatches(c, word) {
+  const out = /* @__PURE__ */ new Map();
+  const better = (doc, weight) => out.set(doc, Math.max(out.get(doc) || 0, weight));
+  const rows = word.length >= 2 ? c.db.prepare("SELECT term,doc,field FROM search_term WHERE term>=? AND term<? AND field<2").all(word, word + PREFIX_END) : c.db.prepare("SELECT term,doc,field FROM search_term WHERE term=? AND field<2").all(word);
+  for (const row2 of rows) {
+    const exact = row2.term === word;
+    better(row2.doc, row2.field === FIELD.primary ? exact ? 10 : 6 : exact ? 4 : 2.5);
+  }
+  const skel = skeleton(word);
+  if (skel) for (const row2 of c.db.prepare("SELECT doc,field FROM search_term WHERE term=? AND field>=2").all(skel)) better(row2.doc, row2.field === FIELD.skeleton ? 5 : 3);
+  if (!out.size) for (const term of misspelled(c, word)) for (const row2 of c.db.prepare("SELECT doc,field FROM search_term WHERE term=? AND field<2").all(term)) better(row2.doc, row2.field === FIELD.primary ? 3 : 2);
+  return out;
+}
+function misspelled(c, word) {
+  if (word.length < 5 || /\d/.test(word)) return [];
+  const slips = slipsIn(word);
+  let best = slips + 1;
+  let found = [];
+  for (const { term } of c.db.prepare("SELECT DISTINCT term FROM search_term WHERE term>=? AND term<? AND field<2 AND length(term) BETWEEN ? AND ?").iterate(word[0], word[0] + PREFIX_END, word.length - slips, word.length + slips)) {
+    const distance2 = editDistance(word, term, slips);
+    if (distance2 < best) [best, found] = [distance2, []];
+    if (distance2 === best && distance2 <= slips) found.push(term);
+  }
+  return found;
+}
+var slipsIn = (word) => word.length < 5 ? 0 : word.length < 8 ? 1 : 2;
+function editDistance(a, b, most) {
+  let before = [];
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row2 = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row2[j] = Math.min(previous[j] + 1, row2[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row2[j] = Math.min(row2[j], before[j - 2] + 1);
+    }
+    if (Math.min(...row2) > most) return most + 1;
+    [before, previous] = [previous, row2];
+  }
+  return previous[b.length];
+}
+function keyMatchesDocs(c, key) {
+  const out = /* @__PURE__ */ new Map();
+  for (const row2 of c.db.prepare("SELECT key,doc FROM search_key WHERE key>=? AND key<?").all(key, key + PREFIX_END)) {
+    if (!keyMatches(key, row2.key)) continue;
+    out.set(row2.doc, Math.max(out.get(row2.doc) || 0, row2.key === key ? 40 : 18));
+  }
+  return out;
+}
+var intersect = (a, b) => {
+  const out = /* @__PURE__ */ new Map();
+  for (const [doc, weight] of a) if (b.has(doc)) out.set(doc, weight + b.get(doc));
+  return out;
+};
+function normalizeFilters(raw) {
+  const filters = {};
+  for (const [key, value] of Object.entries(raw || {})) {
+    if (!FACET_KEYS.has(key)) continue;
+    const values = [].concat(value).filter((v) => typeof v === "string" && v && v.length <= 200).slice(0, 10);
+    if (values.length) filters[key] = values;
+  }
+  return filters;
+}
+function searchCatalogue(c, { q = "", filters = {}, kinds: kinds2 = null, limit = 8, offset = 0, ensure = true, browse = false, accept = null, sort = "relevance", countFacets = true } = {}) {
+  const started = performance.now();
+  const index = ensure ? ensureSearchIndex(c) : { rebuilt: false, docs: c.db.prepare("SELECT docs FROM search_state WHERE id=1").get()?.docs ?? 0, ms: 0 };
+  const query = parseQuery(String(q).slice(0, 200));
+  const wanted = normalizeFilters(filters);
+  let scores = null;
+  for (const key of query.keys) scores = scores ? intersect(scores, keyMatchesDocs(c, key)) : keyMatchesDocs(c, key);
+  for (const word of query.words) {
+    if (scores && !scores.size) break;
+    const found = wordMatches(c, word);
+    scores = scores ? intersect(scores, found) : found;
+  }
+  if (scores) {
+    for (const word of query.optional) for (const [doc, weight] of wordMatches(c, word)) if (scores.has(doc)) scores.set(doc, scores.get(doc) + weight * 0.1);
+  }
+  if (!scores) {
+    const listing = browse && kinds2?.length;
+    if (!Object.keys(wanted).length && !listing) return emptyResult(q, index, started);
+    scores = new Map(
+      (listing ? c.db.prepare(`SELECT id FROM search_doc WHERE kind IN (${kinds2.map(() => "?").join(",")})`).all(...kinds2) : c.db.prepare("SELECT id FROM search_doc").all()).map((row2) => [row2.id, 0])
+    );
+  }
+  for (const [facet, values] of Object.entries(wanted)) {
+    const allowed = new Set(
+      c.db.prepare(`SELECT doc FROM search_facet WHERE facet=? AND value IN (${values.map(() => "?").join(",")})`).all(facet, ...values).map((row2) => row2.doc)
+    );
+    for (const doc of [...scores.keys()]) if (!allowed.has(doc)) scores.delete(doc);
+  }
+  const ids = [...scores.keys()];
+  const docs = /* @__PURE__ */ new Map();
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    for (const row2 of c.db.prepare(`SELECT * FROM search_doc WHERE id IN (${chunk.map(() => "?").join(",")})`).all(...chunk)) docs.set(row2.id, row2);
+  }
+  const folded = fold(q);
+  const numbers = query.words.filter((word) => /^\d{1,2}$/.test(word));
+  const ranked = [];
+  for (const [id, weight] of scores) {
+    const doc = docs.get(id);
+    if (!doc || kinds2 && !kinds2.includes(doc.kind)) continue;
+    const data = parse2(doc.data, {});
+    if (accept && !accept(doc, data)) continue;
+    const numbered = numbers.some((number) => new RegExp(`\\b(?:no|nr) ${number}\\b`).test(fold(doc.title))) ? /\b(?:symphon|sinfon)/.test(fold(doc.title)) ? 4 : 2 : 0;
+    const exact = (doc.kind !== "movement" || folded.includes(" ")) && folded && (fold(doc.title) === folded || fold(data.nickname) === folded) ? 25 : 0;
+    ranked.push({ doc, data, score: weight + doc.boost + exact + numbered + (doc.owned ? 2 : 0) });
+  }
+  const workDocs = new Set(ranked.filter((r) => r.doc.kind === "work").map((r) => r.doc.ref));
+  const lifted = /* @__PURE__ */ new Map();
+  for (const r of ranked) {
+    if (!["recording", "movement"].includes(r.doc.kind) || workDocs.has(r.doc.work_id)) continue;
+    const score = r.score - KIND_BOOST[r.doc.kind] + KIND_BOOST.work - 4;
+    if (!(lifted.get(r.doc.work_id)?.score >= score)) lifted.set(r.doc.work_id, { score, via: r.doc.kind });
+  }
+  if (lifted.size && (!kinds2 || kinds2.includes("work"))) {
+    const refs = [...lifted.keys()];
+    for (let i = 0; i < refs.length; i += 500) {
+      const chunk = refs.slice(i, i + 500);
+      for (const doc of c.db.prepare(`SELECT * FROM search_doc WHERE kind='work' AND ref IN (${chunk.map(() => "?").join(",")})`).all(...chunk))
+        ranked.push({ doc, data: parse2(doc.data, {}), ...lifted.get(doc.ref) });
+    }
+  }
+  ranked.sort((a, b) => b.score - a.score || (b.data.recordings || 0) - (a.data.recordings || 0) || a.doc.title.localeCompare(b.doc.title) || a.doc.id - b.doc.id);
+  if (SORTS[sort]) ranked.sort(SORTS[sort]);
+  const sections = [];
+  for (const [kind, title] of SECTIONS) {
+    const all = ranked.filter((r) => r.doc.kind === kind);
+    if (!all.length) continue;
+    sections.push({ id: kind, title, total: all.length, items: all.slice(offset, offset + limit).map(resultItem) });
+  }
+  const facets = !countFacets ? [] : facetCounts(c, ranked.map((r) => r.doc.id), wanted);
+  return {
+    version: 1,
+    query: String(q),
+    filters: wanted,
+    keys: query.keys,
+    total: ranked.length,
+    // The best match leads, whatever its kind: works rank first among equals.
+    best: ranked[0] ? resultItem(ranked[0]) : null,
+    sections,
+    facets,
+    index: { docs: index.docs, rebuilt: index.rebuilt, buildMs: Math.round(index.ms) },
+    ms: Math.round(performance.now() - started)
+  };
+}
 var last = (a, b) => a && b ? a.localeCompare(b) : a ? -1 : b ? 1 : 0;
 var natural = new Intl.Collator("en", { numeric: true });
 var byTitle = (a, b) => natural.compare(a.doc.sort_title, b.doc.sort_title) || natural.compare(a.doc.title, b.doc.title) || a.doc.id - b.doc.id;
@@ -38402,6 +38570,44 @@ var SORTS = {
   "date-desc": (a, b) => (a.doc.sort_date && b.doc.sort_date ? b.doc.sort_date.localeCompare(a.doc.sort_date) : last(a.doc.sort_date, b.doc.sort_date)) || byTitle(a, b)
 };
 var SORT_ORDERS = Object.keys(SORTS);
+function emptyResult(q, index, started) {
+  return { version: 1, query: String(q), filters: {}, keys: [], total: 0, best: null, sections: [], facets: [], index: { docs: index.docs, rebuilt: index.rebuilt, buildMs: Math.round(index.ms) }, ms: Math.round(performance.now() - started) };
+}
+function resultItem({ doc, data, via, score }) {
+  return {
+    score,
+    id: `${doc.kind}:${doc.ref}`,
+    kind: doc.kind,
+    ref: doc.ref,
+    workId: doc.work_id || null,
+    title: doc.title,
+    subtitle: doc.subtitle,
+    detail: via ? [doc.detail, `Matched through a ${via}`].filter(Boolean).join(" \xB7 ") : doc.detail,
+    owned: doc.owned === 1,
+    ...doc.kind === "recording" && { realizations: data.realizations || [], albums: data.albums || [] },
+    ...doc.kind === "release" && { albumId: doc.ref },
+    // Whether a contributor's page is a person's or an ensemble's.
+    ...(doc.kind === "performer" || doc.kind === "composer") && { entity: data.entity === "ensemble" ? "ensemble" : "person" }
+  };
+}
+function facetCounts(c, docIds, wanted) {
+  if (!docIds.length) return [];
+  const counts = /* @__PURE__ */ new Map();
+  for (let i = 0; i < docIds.length; i += 500) {
+    const chunk = docIds.slice(i, i + 500);
+    for (const row2 of c.db.prepare(`SELECT facet,value,label,count(*) AS n FROM search_facet WHERE doc IN (${chunk.map(() => "?").join(",")}) GROUP BY facet,value`).all(...chunk)) {
+      const key = `${row2.facet}\0${row2.value}`;
+      const prior = counts.get(key);
+      counts.set(key, { facet: row2.facet, value: row2.value, label: row2.label, count: (prior?.count || 0) + row2.n });
+    }
+  }
+  return FACETS.map(([key, label]) => ({
+    key,
+    label,
+    selected: wanted[key] || [],
+    options: [...counts.values()].filter((entry) => entry.facet === key).sort((a, b) => key === "year" ? Number(b.value) - Number(a.value) : b.count - a.count || a.label.localeCompare(b.label)).slice(0, 50).map(({ value, label: optionLabel, count }) => ({ value, label: optionLabel, count }))
+  })).filter((facet) => facet.options.length || facet.selected.length);
+}
 
 // src/model/reissues.js
 var pair = (a, b) => a < b ? `${a}|${b}` : `${b}|${a}`;
@@ -45971,6 +46177,7 @@ function readComposer(c, id) {
   return {
     id,
     name: typeof name === "string" && name.trim() ? name.trim() : "Unknown composer",
+    aliases: strings(resolvedName(c, id, "aliases")),
     mbid: artistId(c, id),
     life: JSON.parse(row2.data).life || null
   };
@@ -46072,6 +46279,17 @@ function withoutComposers(c, albums) {
     const names = composers.get(String(album.id)) || [];
     return { ...album, performers: [...new Set(album.performers.flatMap(eachName))].filter((name) => !names.some((composer) => fold(composer) === fold(name) || spellingsAgree(composer, name))) };
   });
+}
+function readOwnedWork(c, id) {
+  if (!c.db.prepare(`SELECT 1 FROM entity w WHERE w.id=? AND w.kind='work' AND w.deleted_at IS NULL AND ${OWNED}`).get(id)) return null;
+  const title = resolvedName(c, id, "title");
+  const [{ recordings }] = withRecordings(c, [{ id }]).works;
+  return {
+    id,
+    title: typeof title === "string" && title.trim() ? title.trim() : "Untitled work",
+    composers: c.db.prepare("SELECT DISTINCT contributor_id AS id FROM credit WHERE target_id=? AND role='composer' AND state='active' ORDER BY position,id").all(id).map((row2) => resolvedName(c, row2.id, "name")).filter((name) => typeof name === "string" && name),
+    recordings
+  };
 }
 var mostRecorded = (works) => works.map((work, index) => ({ work, index })).sort((a, b) => b.work.recordings - a.work.recordings || a.index - b.index).map(({ work }) => work);
 var LIST_OF_NAMES = /[;,&/+]|\s(?:and|und|et|with|feat\.?)\s/i;
@@ -47255,6 +47473,75 @@ async function artistSection(input) {
       })
     ]
   };
+}
+
+// src/model/search.js
+var RESULTS = 5;
+var LONGEST = 200;
+var LOOKED_AT = 20;
+function namedBy(query, names) {
+  const asked = words2(query);
+  const people = names.map(words2).filter((name) => name.length);
+  const same4 = (a, b) => a === b || skeleton(a) && skeleton(a) === skeleton(b) || slipsIn(a) > 0 && a[0] === b[0] && editDistance(a, b, slipsIn(a)) <= slipsIn(a);
+  if (people.some((name) => asked.every((word) => name.some((other) => same4(word, other))))) return "whole";
+  if (people.some((name) => asked.every((word) => name.some((other) => other.startsWith(word))))) return "start";
+  const surname2 = people[0]?.at(-1) || "";
+  return surname2.length > 2 && asked.some((word) => same4(word, surname2)) ? "part" : "";
+}
+function searchLibrary(c, query) {
+  const text6 = String(query ?? "").trim().slice(0, LONGEST);
+  if (fold(text6).length < 2 || !c.db.prepare("SELECT 1 FROM search_state WHERE id=1").get()) return [];
+  const { words: named } = parseQuery(text6);
+  const find = (q, kinds2, filters = {}) => {
+    const { sections } = searchCatalogue(c, { q, kinds: kinds2, filters, limit: LOOKED_AT, ensure: false, countFacets: false });
+    return Object.fromEntries(sections.map((section) => [section.id, section.items]));
+  };
+  const count = c.db.prepare(`SELECT count(DISTINCT w.id) AS n FROM ${OWNED_WORKS} AND x.contributor_id=?`);
+  const composers = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const q of /* @__PURE__ */ new Set([text6, ...named.filter((word) => word.length > 2)]))
+    for (const item of find(q, ["composer"]).composer || []) {
+      if (seen.has(item.ref)) continue;
+      seen.add(item.ref);
+      const composer = readComposer(c, item.ref);
+      const how = composer && namedBy(text6, [composer.name, ...composer.aliases]);
+      if (composer) composers.push({ ...composer, how, works: count.get(item.ref).n });
+    }
+  composers.sort((a, b) => b.works - a.works || a.name.localeCompare(b.name, "en"));
+  const whole = composers.filter((composer) => composer.how === "whole").slice(0, 3);
+  const owned = { owned: ["owned"] };
+  const matched = find(text6, ["work", "recording", "movement"], owned).work || [];
+  const theirs = whole.length ? find("", ["work"], { ...owned, composer: whole.map((composer) => composer.id) }).work || [] : [];
+  const titles = matched.filter((item) => fold(item.title) === fold(text6));
+  const works = [];
+  for (const { ref } of whole.length ? [...titles, ...theirs, ...matched] : matched) {
+    if (works.length === RESULTS) break;
+    const work = !works.some((other) => other.id === ref) && readOwnedWork(c, ref);
+    if (work) works.push(work);
+  }
+  const asWork = (work) => ({ type: "page", id: `work-${work.id}`, title: work.title, detail: [work.composers.join(", "), plural(work.recordings, "recording")].filter(Boolean).join(" \xB7 "), page: workPageKey(work.id) });
+  const asComposer = (composer) => ({ type: "page", id: `composer-${composer.id}`, title: composer.name, detail: `Composer \xB7 ${plural(composer.works, "work")}`, page: composerPageKey(composer.id) });
+  const titled = works[0] && fold(works[0].title) === fold(text6);
+  const start = whole.length ? [] : composers.filter((composer) => composer.how === "start").slice(0, 2);
+  const theirName = new Set(start.flatMap((composer) => words2(composer.name)));
+  const above = start.length && !works.some((work) => words2(work.title).some((word) => word.startsWith(words2(text6).at(-1)) && ![...theirName].some((name) => word.startsWith(name))));
+  const first = [...whole, ...above ? start : []];
+  const last2 = first.length ? [] : [...above ? [] : start, ...composers.filter((composer) => composer.how === "part")].slice(0, 1);
+  const listed = works.slice(0, RESULTS - first.length - last2.length).map(asWork);
+  const lead = first.map(asComposer);
+  return [...titled ? [...listed.slice(0, 1), ...lead, ...listed.slice(1)] : [...lead, ...listed], ...last2.map(asComposer)].map(
+    (result) => compact({ ...result, title: fit(result.title, SIZE.itemTitle), detail: fit(result.detail, SIZE.itemDetail) })
+  );
+}
+async function searchResults(input) {
+  if (!hostHas(input, "pages")) return [];
+  const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }), { busyTimeoutMs: 500 });
+  if (!c) return [];
+  try {
+    return readTransaction(c.db, () => searchLibrary(c, input.query));
+  } finally {
+    c.close();
+  }
 }
 
 // src/model/admin-page.js
@@ -48561,6 +48848,8 @@ var index_default = {
   },
   // A composer's works, on their Aurral artist page.
   sections: { artist: (input) => artistSection(input) },
+  // Works and composers in Aurral's search.
+  search: (input) => searchResults(input),
   // Works to suggest while Set classical work… is typed in.
   suggest: {
     "classical-set-work": (input) => suggestWorks(makeContext(input), input)

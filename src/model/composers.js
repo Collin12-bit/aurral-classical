@@ -23,7 +23,7 @@ const artistId = (c, id) =>
     .get(id)
     ?.record_id.toLowerCase() || "";
 
-// { id, name, mbid, life }, or null for anyone not a composer in your Library.
+// { id, name, aliases, mbid, life }, or null for anyone not a composer in your Library.
 export function readComposer(c, id) {
   const row = c.db.prepare("SELECT data FROM entity WHERE id=? AND kind IN ('person','ensemble') AND deleted_at IS NULL").get(id);
   if (!row || !hasOwnedWork(c, id)) return null;
@@ -31,6 +31,7 @@ export function readComposer(c, id) {
   return {
     id,
     name: typeof name === "string" && name.trim() ? name.trim() : "Unknown composer",
+    aliases: strings(resolvedName(c, id, "aliases")),
     mbid: artistId(c, id),
     life: JSON.parse(row.data).life || null,
   };
@@ -179,6 +180,23 @@ export function withoutComposers(c, albums) {
     const names = composers.get(String(album.id)) || [];
     return { ...album, performers: [...new Set(album.performers.flatMap(eachName))].filter((name) => !names.some((composer) => fold(composer) === fold(name) || spellingsAgree(composer, name))) };
   });
+}
+
+// A work in the Library: { id, title, composers, recordings }, or null.
+export function readOwnedWork(c, id) {
+  if (!c.db.prepare(`SELECT 1 FROM entity w WHERE w.id=? AND w.kind='work' AND w.deleted_at IS NULL AND ${OWNED}`).get(id)) return null;
+  const title = resolvedName(c, id, "title");
+  const [{ recordings }] = withRecordings(c, [{ id }]).works;
+  return {
+    id,
+    title: typeof title === "string" && title.trim() ? title.trim() : "Untitled work",
+    composers: c.db
+      .prepare("SELECT DISTINCT contributor_id AS id FROM credit WHERE target_id=? AND role='composer' AND state='active' ORDER BY position,id")
+      .all(id)
+      .map((row) => resolvedName(c, row.id, "name"))
+      .filter((name) => typeof name === "string" && name),
+    recordings,
+  };
 }
 
 export const mostRecorded = (works) =>

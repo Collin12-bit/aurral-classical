@@ -13,6 +13,7 @@ import { pruneCache } from "./store.js";
 import { albumGroups } from "./model/album-groups.js";
 import { workAction, workPage } from "./model/work-pages.js";
 import { artistSection, composerPage } from "./model/composer-pages.js";
+import { searchResults } from "./model/search.js";
 import { ADMIN_PAGE, adminAction, adminPage } from "./model/admin-page.js";
 import { hostHas, parsePageKey } from "./model/page-keys.js";
 import { PAGE_ACTIONS } from "./page-actions.js";
@@ -225,6 +226,9 @@ export default {
 
   // A composer's works, on their Aurral artist page.
   sections: { artist: (input) => artistSection(input) },
+
+  // Works and composers in Aurral's search.
+  search: (input) => searchResults(input),
 
   // Works to suggest while Set classical work… is typed in.
   suggest: {
