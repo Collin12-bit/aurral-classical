@@ -63,7 +63,18 @@ const FORMS = [
   ],
 ].map(([key, name, words]) => ({ key, name, words: new RegExp(`(?<![a-z])(?:${words})(?![a-z])`, "g") }));
 
-const byKey = new Map(FORMS.map((form) => [form.key, form]));
+// What a work without one of those is for, by who plays it (scoring.js).
+const BROAD = [
+  ["stage-works", "Stage works"],
+  ["orchestral-works", "Orchestral works"],
+  ["chamber-works", "Chamber works"],
+  ["piano-works", "Piano works"],
+  ["organ-works", "Organ works"],
+  ["vocal-works", "Vocal works"],
+  ["choral-works", "Choral works"],
+].map(([key, name]) => ({ key, name }));
+const byKey = new Map([...FORMS, ...BROAD].map((form) => [form.key, form]));
+export const isBroad = (key) => BROAD.some((form) => form.key === key);
 export const formName = (key) => byKey.get(key)?.name || "";
 export const isForm = (key) => byKey.has(key);
 

@@ -162,12 +162,14 @@ export function readAdmin(c) {
     .sort((a, b) => (b.classical > 0) - (a.classical > 0) || b.unsure - a.unsure || Number(a.albumId) - Number(b.albumId));
   const pinned = albumStates(c, "k.pinned=1").sort((a, b) => b.at - a.at);
 
-  // Classical tracks in no work, by album.
+  // Classical tracks in no work, by album. Applause is no work, and nothing
+  // to look into.
   const unplaced = c.db
     .prepare(
       `SELECT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS albumId, count(*) AS n
        FROM track_link t JOIN classification k ON k.target_id=t.id AND k.state='classical'
        WHERE t.state='active' AND NOT EXISTS (SELECT 1 FROM segment s JOIN realization_item i ON i.segment_id=s.id WHERE s.track_link_id=t.id)
+       AND lower(trim(coalesce(json_extract(t.evidence,'$.hints.title'),''),' []().')) NOT IN ('applause','applaus','applaudissements','aplausos','applausi','audience applause')
        GROUP BY albumId ORDER BY n DESC, CAST(albumId AS INTEGER)`,
     )
     .all()

@@ -14,8 +14,9 @@ import { albumGroups } from "../src/model/album-groups.js";
 import { runModelJobs } from "../src/model/runtime.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
-import { byCatalogue, composerOfArtist, listedAs, withoutComposers } from "../src/model/composers.js";
+import { byCatalogue, byForm, composerOfArtist, listedAs, withoutComposers } from "../src/model/composers.js";
 import { aboutArtist, withoutPronunciation } from "../src/model/composer-pages.js";
+import { scoringsOf } from "../src/model/scoring.js";
 import { lifeOf, lifeText, undatedComposers } from "../src/model/composer-dates.js";
 
 const manifest = JSON.parse(await fs.readFile(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -194,6 +195,34 @@ test("ten works or more are listed by form, the largest first and what is left l
     ["works-symphony", "Symphonies", ["1", "2", "3", "67"]],
     ["works-other", "Other works", ["33", "84", "86"]],
   ]);
+});
+
+test("a work whose title names no form is grouped by who plays it, after the forms", async (t) => {
+  let made;
+  await setup(t, (c, ids) => {
+    const [pianist, singer, maestro, orchestra, quartet] = ["Pia Nist", "Sol Prano", "Con Ductor", "Example Philharmonic Orchestra", "Example Quartet"].map((name) => person(c, name, { kind: /Orchestra|Quartet/.test(name) ? "ensemble" : "person" }));
+    const played = (title, credits) => {
+      const work = addWork(c, ids.composer, title, ids.work);
+      const { target } = c.db.prepare("SELECT p.source_id AS target FROM realization r JOIN relation p ON p.id=r.performance_work_id WHERE r.work_id=?").get(work);
+      credits.forEach(([id, role, instrument]) => c.credit(target, id, role, { instrument }));
+      return work;
+    };
+    const ids2 = {
+      "piano-works": played("La plus que lente", [[pianist, "performer", "piano"]]),
+      "orchestral-works": played("La Mer", [[maestro, "conductor"], [orchestra, "orchestra"]]),
+      "vocal-works": played("Clair de lune", [[singer, "performer", "soprano"], [pianist, "performer", "piano"]]),
+      "chamber-works": played("Quiet Evening", [[quartet, "ensemble"]]),
+      "": played("Unknown Hands", []),
+    };
+    // Credited without an instrument here, a pianist everywhere else.
+    ids2.usual = played("Estampe", [[pianist, "performer"]]);
+    made = { c, ids: ids2, groups: scoringsOf(c, Object.values(ids2)) };
+  });
+  for (const key of ["piano-works", "orchestral-works", "vocal-works", "chamber-works"]) assert.equal(made.groups.get(made.ids[key]), key);
+  assert.equal(made.groups.get(made.ids.usual), "piano-works");
+  assert.equal(made.groups.has(made.ids[""]), false);
+  const works = [...Array(5).fill("piano-works"), ...Array(3).fill("sonata"), ...Array(2).fill("")].map((form, id) => ({ id, form }));
+  assert.deepEqual(byForm(works).map((group) => group.form), ["sonata", "piano-works", ""]);
 });
 
 test("catalogue-number order: by number, in the catalogue most works share, unnumbered last", () => {

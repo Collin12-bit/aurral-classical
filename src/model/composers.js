@@ -2,7 +2,8 @@
 // those works, and which composer an Aurral artist is. Reads only.
 import { groupRecordings, lazyValues, ownedRecordings, reissueState } from "../search/engine.js";
 import { catalogueKeys, fold } from "../search/normalize.js";
-import { formOf } from "./forms.js";
+import { formOf, isBroad } from "./forms.js";
+import { withScoring } from "./scoring.js";
 import { bareSurname, resolvedName, spellingsAgree } from "./auto-match.js";
 import { DisplayValues } from "./presentation.js";
 
@@ -117,7 +118,7 @@ export function ownedWorks(c, composerId, user) {
       .all(user.id)
       .map((row) => row.work_id),
   );
-  return byCatalogue(
+  return withScoring(c, byCatalogue(
     c.db
       .prepare(`SELECT DISTINCT w.id FROM ${OWNED_WORKS} AND x.contributor_id=?`)
       .all(composerId)
@@ -129,7 +130,7 @@ export function ownedWorks(c, composerId, user) {
         catalogue: strings(metadata.resolve(id, "catalogue").value),
         favourite: favourites.has(id),
       })),
-  );
+  ));
 }
 
 // A list long enough to want it, by form: the forms with most works first,
@@ -139,7 +140,9 @@ const GROUPED_FROM = 10;
 const MOST_FORMS = 8;
 export function byForm(works) {
   const groups = Map.groupBy(works, (work) => work.form);
-  const forms = [...groups].filter(([form, of]) => form && of.length > 1).sort((a, b) => b[1].length - a[1].length).slice(0, MOST_FORMS);
+  const kept = [...groups].filter(([form, of]) => form && of.length > 1).sort((a, b) => b[1].length - a[1].length);
+  // The broad groups ("Piano works") after the forms, whatever their size.
+  const forms = [...kept.filter(([form]) => !isBroad(form)).slice(0, MOST_FORMS), ...kept.filter(([form]) => isBroad(form))];
   if (works.length < GROUPED_FROM || !forms.length) return [];
   const listed = new Set(forms.map(([form]) => form));
   const rest = works.filter((work) => !listed.has(work.form));

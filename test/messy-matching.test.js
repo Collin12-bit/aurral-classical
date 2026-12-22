@@ -2,6 +2,7 @@
 // fields, comma-separated movements, colon-before-quote titles and opera
 // headings with and without a catalogue number. Each test fails on the
 // source before these fixes.
+import { corrected, publishedOrder } from "../src/model/corrections.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs/promises";
@@ -9,7 +10,7 @@ import { createHash } from "node:crypto";
 import { tempFolders } from "./helpers.js";
 import { artistCredits, composersOf } from "../src/model/credits.js";
 import { classificationEvidence } from "../src/model/classify-evidence.js";
-import { fileCollectionsFromTags, releaseRangeWorks, recordTaggedLeaves, splitTitle, stripWorkPrefix, autoMatchTaggedWorks, withoutComposer, mapToMovements, movementParts, sectionTitles, catalogueSubject, workKey, mergeWork, mergeDuplicateAutoWorks, provablyDifferent, numberedPart, resolvedName } from "../src/model/auto-match.js";
+import { fileCollectionsFromTags, releaseRangeWorks, recordTaggedLeaves, splitTitle, stripWorkPrefix, autoMatchTaggedWorks, withoutComposer, mapToMovements, movementParts, sectionTitles, catalogueSubject, workKey, mergeWork, mergeDuplicateAutoWorks, provablyDifferent, numberedPart, resolvedName, movementTitle, besideTheirOriginals } from "../src/model/auto-match.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, reconcileAlbum, classify } from "../src/model/reconcile.js";
@@ -2035,7 +2036,7 @@ test("matching: files Aurral took in again rejoin their album's recording", asyn
   assert.deepEqual(recordings("takes").sort(), ["1", "2"]);
 });
 
-// From the 4.0 audit: 400 classical tracks on no work, 92 now.
+// From the 4.0 audit: 400 classical tracks on no work, 6 now.
 test("matching: the last word files what MusicBrainz leaves, by what the titles plainly say", async (t) => {
   const by = (composer) => (title) => ({ title, composer: composer ? [composer] : [], genres: ["Classical"] });
   const album = (id, name, titles) => ({ id, album: name, albumArtist: "Orchestra", artist: "Orchestra", titles });
@@ -2060,16 +2061,112 @@ test("matching: the last word files what MusicBrainz leaves, by what the titles 
   assert.deepEqual(matched("dash").map(([, rows]) => rows), [1, 1]);
   // An album named for a composer the Library knows says who wrote it.
   assert.deepEqual(matched("named"), [["Symphony No. 1 in D Minor, Op. 13", 2]]);
-  // Genre words, a CD's name and a range of numbers are no work.
-  assert.deepEqual(matched("loose"), []);
+  // Genre words, a CD's name and a range of numbers are no work: the piece
+  // after them is.
+  assert.deepEqual(matched("loose").map(([title]) => title), ["Nuper rosarum flores", "Ecclesie militantis", "Tant doucement", "Je puis trop bien"]);
   // One movement is on its movement, and the album isn't missing the rest.
   const [[title, , rows, missing]] = blocks("lone");
   assert.deepEqual([title, rows, missing], ["Symphony No. 2 in E Minor, Op. 27", ["III. Adagio"], 0]);
-  assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization_item WHERE movement_id IS NULL").get().n, 0 + matched("short").length + matched("dash").length);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization_item WHERE movement_id IS NULL").get().n, 0 + matched("short").length + matched("dash").length + matched("loose").length);
   const count = () => c.db.prepare("SELECT count(*) AS n FROM entity WHERE kind='work' AND deleted_at IS NULL").get().n;
   const before = count();
   for (const id of ["opera", "twice", "short", "dash", "lone"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
   assert.equal(count(), before, "a second pass makes nothing new");
+});
+
+test("matching: an album's own way of crediting composers reads the tracks it tags none on", async (t) => {
+  const track = (title, artist, composer) => ({ title, artist, composer: composer ? [composer] : [], genres: ["Classical"] });
+  const people = ["Ann Example", "Ben Sample", "Cy Test"];
+  const tagged = Array.from({ length: 12 }, (_, i) => track(`Piece Called ${"ABCDEFGHIJKL"[i]}lpha`, `${people[i % 3]} — Dee Player`, people[i % 3]));
+  const c = await catalogueWith(t, [
+    { id: "box", album: "A Box", albumArtist: "Various Artists", artist: "Various Artists", titles: [...tagged,
+      track("Music for Recorders: Bandera", "Francesco Bendusi"), track("Piva", "[unknown]"), track("Platée: Orage", "Jean-Philippe Rameau — Dee Player"),
+      track("Encore Song", "Dee Player"), track("Improvisation on Chopin: Nocturne", "Dee Player"), track("Applause", "Dee Player")] },
+    // One composer throughout, whom the artist field names after the players.
+    { id: "one", album: "Orchestral", albumArtist: "Orchestra", artist: "Orchestra", titles: [...["Blue Tango", "Sleigh Ride", "Bugler's Holiday"].map((title) => track(title, "Orchestra", "Leroy Anderson")), track("Plink Plank", "Orchestra; Leroy Anderson")] },
+    // An opera and a cycle whose composer only the artist field gives.
+    { id: "opera", album: "Verdi: La traviata", albumArtist: "Soprano", artist: "Soprano", titles: ["La traviata, Act I - Libiamo", "La traviata, Act I - Sempre libera", "La traviata, Act II - Lunge da lei"].map((title) => track(title, "Giuseppe Verdi; Soprano")) },
+    { id: "cycle", album: "Mahler: Lieder", albumArtist: "Baritone", artist: "Baritone", titles: ["Rückert-Lieder - Liebst du um Schönheit", "Rückert-Lieder - Um Mitternacht"].map((title) => track(title, "Gustav Mahler; Baritone")) },
+  ]);
+  for (const id of ["box", "one", "opera", "cycle"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
+  const filed = (id) => (renderAlbumPresentation(c, id)?.groups || []).filter((group) => group.workId).map((group) => [group.title, c.db.prepare("SELECT contributor_id AS id FROM credit WHERE target_id=? AND role='composer' AND state='active'").all(group.workId).map((row) => resolvedName(c, row.id, "name")).join()]);
+  // The player's encore isn't theirs; their improvisation is.
+  assert.deepEqual(filed("box").slice(12), [["Bandera", "Francesco Bendusi"], ["Piva", "Anonymous"], ["Platée", "Jean-Philippe Rameau"], ["Improvisation on Chopin: Nocturne", "Dee Player"]]);
+  assert.deepEqual(filed("one").at(-1), ["Plink Plank", "Leroy Anderson"]);
+  assert.deepEqual(filed("opera"), [["La traviata", "Giuseppe Verdi"]]);
+  assert.deepEqual(filed("cycle"), []);
+});
+
+test("matching: a correction stands in for one release's wrong tags, by recording", async (t) => {
+  const recordingMbid = "7b134d54-7689-45d1-b06e-70de7f988ac6";
+  const evidence = { hints: { title: "Gardanum: O magnum mysterium", composer: [], recordingMbid } };
+  assert.deepEqual(corrected(evidence).hints.composer, ["Tomás Luis de Victoria"]);
+  assert.equal(evidence.hints.title, "Gardanum: O magnum mysterium");
+  const other = { hints: { title: "Gardanum: O magnum mysterium", composer: [] } };
+  assert.equal(corrected(other), other);
+  const c = await catalogueWith(t, [{ id: "a", album: "Box", albumArtist: "Choir", artist: "Choir", titles: [{ ...evidence.hints, genres: ["Classical"] }] }]);
+  autoMatchTaggedWorks(c, { albumId: "a", actor: "admin", allowStructuredTitles: true, settled: true });
+  assert.equal(renderAlbumPresentation(c, "a").groups[0].title, "O magnum mysterium");
+});
+
+test("matching: movements find their place by position, name, version and correction", async (t) => {
+  const by = (composer) => (entry) => ({ composer: [composer], genres: ["Classical"], ...(typeof entry === "string" ? { title: entry } : entry) });
+  const album = (id, composer, titles) => ({ id, album: `Album ${id}`, albumArtist: "Orchestra", artist: "Orchestra", titles: titles.map(by(composer)) });
+  const symphony = "Symphony No. 2 in E Minor, Op. 27";
+  const organ = "Symphony No. 3 in C Minor, Op. 78";
+  const pictures = "Pictures at an Exhibition, IMM 50";
+  const c = await catalogueWith(t, [
+    album("whole", "Sergei Rachmaninoff", ["I. Largo", "II. Scherzo", "III. Adagio", "IV. Finale"].map((m) => `${symphony}: ${m}`)),
+    // The third is missing, from between two of its tracks.
+    album("run", "Sergei Rachmaninoff", [5, 6, 8].map((trackNumber) => ({ title: symphony, trackNumber }))),
+    album("four", "Camille Saint-Saëns", ["Ia. Adagio - Allegro moderato", "Ib. Poco adagio", "IIa. Allegro molto", "IIb. Maestoso"].map((m) => `${organ}: ${m}`)),
+    album("two", "Camille Saint-Saëns", ["I. Adagio – Allegro moderato – Poco adagio", "IIa. Allegro molto", "IIb. Maestoso"].map((m) => `${organ}: ${m}`)),
+    album("ten", "Modest Mussorgsky", ["I. Gnomus", "II. The Old Castle", "III. The Great Gate of Kiev"].map((m) => `${pictures}: ${m}`)),
+    album("other", "Modest Mussorgsky", [`${pictures}: XV. The Great Gate of Kiev`]),
+    album("opera", "Daniel Example", ["Prologue", "I Am Still", "The Village", "I Will Wait"].map((m) => `Shalimar, Act I: ${m}`)),
+  ]);
+  for (let pass = 0; pass < 2; pass++)
+    for (const albumId of ["whole", "run", "four", "two", "ten", "other", "opera"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true, settled: true });
+  const on = (albumId) =>
+    c.db
+      .prepare(
+        `SELECT m.position,i.movement_id FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+         LEFT JOIN relation m ON m.kind='movement' AND m.target_id=i.movement_id WHERE json_extract(t.evidence,'$.albumId')=? ORDER BY i.sequence`,
+      )
+      .all(albumId)
+      .map((row) => row.position);
+  assert.deepEqual(on("run"), [1, 2, 4]);
+  assert.deepEqual(on("two"), [1, 2, 3, 4]);
+  assert.deepEqual(on("other"), [3]);
+  assert.deepEqual(on("opera"), [1, 2, 3, 4]);
+});
+
+test("matching: a version of a movement stands beside its original", () => {
+  const order = (...titles) => besideTheirOriginals(titles.map((title) => ({ title, ...movementParts(title) })), (m) => m.index).map((m) => m.title);
+  assert.deepEqual(order("I. Étude in G minor", "II. Mut", "III. Étude in E major", "I. Second version: Étude in G minor", "III. Étude in E major (alternative text)"), ["I. Étude in G minor", "I. Second version: Étude in G minor", "II. Mut", "III. Étude in E major", "III. Étude in E major (alternative text)"]);
+  // The numbers start again in the second part, whatever the tempos share.
+  const parts = ["I. Lento", "II. Allegro", "III. Andante", "I. Lento", "II. Presto"];
+  assert.deepEqual(order(...parts), parts);
+});
+
+test("matching: a set numbered by volume follows its published order", () => {
+  const titles = ["gondoliera", "au lac de wallenstadt", "il penseroso", "les jeux d eau a la villa d este", "chapelle de guillaume tell"];
+  assert.deepEqual(publishedOrder("annees de pelerinage", titles), [16, 1, 10, 22, 0]);
+  assert.equal(publishedOrder("annees de pelerinage", [...titles, "something else"]), null);
+  assert.equal(publishedOrder("winterreise", titles), null);
+});
+
+test("matching: an opera track of two numbers keeps both", () => {
+  const part = (title, work) => movementTitle({ title, work: "" }, work);
+  assert.equal(part('Dido and Aeneas, Act 1 - "Whence Could So Much Virtue Spring?" - "Fear No Danger"', "Dido and Aeneas"), '"Whence Could So Much Virtue Spring?" - "Fear No Danger"');
+  assert.equal(part("La traviata, Act II - Avrem lieta di maschere la notte - Di Madride", "La traviata"), "Avrem lieta di maschere la notte - Di Madride");
+  assert.equal(part('Piano Sonata No. 29, Op. 106 - "Hammerklavier": Allegro', "Piano Sonata No. 29, Op. 106"), "Allegro");
+});
+
+test("matching: who transcribed a piece, as its title says, is not who wrote it", () => {
+  const credit = (title) => artistCredits({ title, artist: "Christian Petzold; Katya Kramer-Lapin", composer: [] });
+  assert.equal(credit("Menuet in G Major [Transcr. by Katya Kramer-Lapin]"), null);
+  assert.deepEqual(credit("Petzold: Menuet in G Major (Arr. for Piano by Katya Kramer-Lapin)").composers, ["Christian Petzold"]);
 });
 
 test("matching: a track MusicBrainz can still name waits for it", async (t) => {

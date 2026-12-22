@@ -128,13 +128,15 @@ test("classical tracks in no work are listed by album, with Rescan", async (t) =
   const { page, db, folders } = await setup(t);
   const write = db();
   write.exec("DELETE FROM realization_item");
+  // Applause is nothing to look into.
+  write.exec("UPDATE track_link SET evidence=json_set(evidence,'$.hints.title','[Applause]') WHERE id=(SELECT id FROM track_link WHERE state='active' LIMIT 1)");
   write.close();
   const answer = await plugin.page(page());
   const unplaced = sectionOf(answer, "unplaced");
-  assert.match(unplaced.detail, /^4 tracks on 1 album\./);
+  assert.match(unplaced.detail, /^3 tracks on 1 album\./);
   assert.deepEqual(
     unplaced.items.map((item) => [item.id, item.detail, item.actions.map((action) => [action.id, action.payload])]),
-    [["album-801", "4 tracks in no work", [["classical-album-rescan", { album: "801" }]]]],
+    [["album-801", "3 tracks in no work", [["classical-album-rescan", { album: "801" }]]]],
   );
   const started = [];
   const result = await plugin.actions["classical-album-rescan"]({ ...page(), payload: { album: "801" } });

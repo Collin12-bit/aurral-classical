@@ -10,6 +10,7 @@ import { OWNED_WORKS, byCatalogue, listedAs, withRecordings } from "./composers.
 import { artistsNamed, pageOf } from "./composer-pages.js";
 import { readTransaction } from "./database.js";
 import { formName, formOf } from "./forms.js";
+import { withScoring } from "./scoring.js";
 import { browseComposersPageKey, browseFormPageKey, composerPageKey, parsePageKey, workPageKey } from "./page-keys.js";
 import { LIMITS, SIZE, compact, fit, leadTrackIds, libraryArtists, listener, pagePictures, plural } from "./work-pages.js";
 import { fold } from "../search/normalize.js";
@@ -68,6 +69,7 @@ function readLibrary(c) {
     composers.get(composer).works.add(work);
     works.get(work).composers.push(composers.get(composer));
   }
+  for (const { id, form } of withScoring(c, [...works.values()])) works.get(id).form = form;
   return { works, composers: [...composers.values()] };
 }
 

@@ -3,6 +3,8 @@ import { Metadata } from "./metadata.js";
 import { prepared as prepareOnce, transaction } from "./database.js";
 import { catalogueNumber, catalogueOwner, catalogueOwners, cataloguePiece, foldedCatalogue, tidyName, wholeWorkName } from "../works.js";
 import { artistCredits, composersOf } from "./credits.js";
+import { corrected, publishedOrder } from "./corrections.js";
+import { creditParts } from "./own-credit.js";
 import { artistIds, contributorIndex, deriveCredits, contributorKey, joinTwinNames, performerNames } from "./contributors.js";
 import { linkReissues } from "./reissues.js";
 import { fold, skeleton } from "../search/normalize.js";
@@ -12,7 +14,8 @@ const MULTI_MOVEMENT =
 // Letter boundaries, not \b, which doesn't see "É" as part of a word.
 const COLLECTION_LIKE = /(?<!\p{L})(etudes?|études?|preludes?|préludes?|songs?|lieder)(?!\p{L})/iu;
 export const isCollectionLike = (value) => COLLECTION_LIKE.test(clean(value));
-const MOVEMENT_PREFIX = /^(?:[IVXLCDM]+|\d+)[.)\s:-]/i;
+// "Di Madridi" and "Mi chiamano Mimì" begin with words, not numerals.
+const MOVEMENT_PREFIX = /^(?:(?:[IVXLCDM]+|\d+)[.)\s:-]|[IVXLCDMivxlcdm]+[.):-])/;
 const clean = (value) => String(value || "").trim().replace(/\s+/g, " ");
 const normalized = (value) =>
   clean(value)
@@ -262,7 +265,7 @@ const LOOSE_HEAD = /^(?:motets?|motett[ei]n?|chansons?|madrigals?|madrigali|canz
 const MUSIC_FOR = /^(?:music|works|pieces)\s+for\s+\S/iu;
 export const looseHead = (head, composers = null) => LOOSE_HEAD.test(head) || (composers && !composers.length && MUSIC_FOR.test(head)) || false;
 const GATHERS = /(?<!\p{L})(?:complete|selected|favou?rite|best of|works|pieces|excerpts|highlights|selections?|arias|book|livre|libro|volume|vol|encores?|bonus)(?!\p{L})/iu;
-const PLACE = /[,.]?\s*(?<!\p{L})(?:act|akt|aufzug|atto|acte|part|pt\.?|teil|scene|szene|scena|scène|quadro|tableau)\s+(?:[ivxlc]+|\d+)(?:,\s+(?!op|no)\p{L}[^,:\d]*)?$/iu;
+const PLACE = /[,.]?\s*(?<!\p{L})(?:act|akt|aufzug|atto|acte|part|pt\.?|teil|scene|szene|scena|scène|quadro|tableau)\s+(?:[ivxlc]+|\d+)(?:,\s+(?!op|no)\p{L}[^,:\d]*)?$|,\s+(?:prologue?|prolog|epilogue?|epilog|prologo|epilogo)$/iu;
 const EXCERPTS = /\s*[([](?:excerpts?|highlights|selections?|auszüge|extraits)[)\]]$/iu;
 const NUMBERED_WORK = /\s(?:no|nr)\.?\s*\d+$/i;
 const NUMBERED_PART = /^(?:[IVXLC]+|\d+|(?:no|nr)\.?\s*\d+)(?:[.):\s]|$)/i;
@@ -271,7 +274,7 @@ function headingWork(title, known = () => false) {
   if (!head || !balanced(head)) return null;
   let work = clean(head.replace(EXCERPTS, ""));
   while (PLACE.test(work)) work = clean(work.replace(PLACE, ""));
-  const dashed = /^\s+[–—-]/.test(clean(title).slice(head.length)) && !NUMBERED_PART.test(tail);
+  const dashed = work === clean(head.replace(EXCERPTS, "")) && /^\s+[–—-]/.test(clean(title).slice(head.length)) && !NUMBERED_PART.test(tail);
   if (known(work)) return { work, tail, dashed: false };
   if (namesCatalogueRange(work) || (GATHERS.test(work) && !catalogueNumber(work)) || looseHead(work) || looseHead(splitTitle(tail).head || "")) return null;
   return work && /\p{L}{2}/u.test(work) ? { work: clean(work), tail, dashed } : null;
@@ -293,19 +296,39 @@ const namesNothing = (title) =>
 // "Symphony No. 2 \"Resurrection\", Mvt. 5 (excerpt)" is of the symphony.
 const NTH_MOVEMENT = /^(.+?)[,\s]*["”]?[,\s]+(?:mvt|movement|mov|satz)\.?\s*(?:[ivx]+|\d+)\b.*$/i;
 const YEAR_AFTER = /\s*\((?:1[6-9]|20)\d\d\)$/;
+// The piece after a heading that only gathers pieces: "Tant doucement" of
+// "Dreams in the Pleasure Garden: Chansons: Tant doucement", "Ch'io t'ami" of
+// "Quinto Libro dei Madrigali (1605): 9. Ch'io t'ami".
+const GENRE_BOOK = /(?<!\p{L})(?:(?:libro|book|livre)\s.*(?<!\p{L})(?:madrigal\p{L}*|motet\p{L}*|chansons?)|motetti\s+(?:de|del|della)\s.*|suite of dances)(?!\p{L})/iu;
+function gatheredPiece(title, composers) {
+  const parts = clean(title).split(/:\s+/);
+  const at = parts.slice(0, -1).findLastIndex((part) => looseHead(clean(part), composers) || (GENRE_BOOK.test(part) && !catalogueNumber(part)));
+  if (at < 0) return null;
+  const piece = clean(parts.slice(at + 1).join(": ").replace(/^(?:\d+|[IVXLC]+)\.\s+/, ""));
+  return /\p{L}{2}/u.test(piece) && !namesNothing(piece) && balanced(piece) ? piece : null;
+}
 // The work a track's own title names, a piece on one track unless the title
 // goes on to a part of it ("Porgy and Bess: Summertime").
-function lastWord(title, tag = "", known = () => false) {
+function lastWord(title, tag = "", known = () => false, { composers = null, styled = false } = {}) {
   // A bracket saying what a piece was made from holds that piece's number.
   const text = clean(clean(title).replace(YEAR_AFTER, "").replace(/\s*\([^()]*(?<!\p{L})(?:from|aus|after|d'après|nach)(?!\p{L})[^()]*\)/iu, (bracket) => (catalogueNumber(bracket) ? "" : bracket)));
   if (!/\p{L}{3}/u.test(text) || /^(?:[IVXLC]+|\d{1,2})[.):\s-]/i.test(text) || /^[[(]/.test(text)) return null;
   // A WORK tag that says the whole title says where the work ends.
   if (words(tag) && words(tag) === words(text)) return { title: text, evidence: "last-word", standalone: true };
+  // Or the title less what brackets add to it: "Galaxy's Edge Symphonic
+  // Suite (Music Inspired by …)".
+  if (words(tag) && words(tag) === words(text.replace(/\s*\([^()]*\)$/, ""))) return { title: clean(tag), evidence: "last-word", standalone: true };
   // One that says something else names what this is a part of, however
-  // loosely, and the title is that part.
-  if (words(tag)) return null;
+  // loosely, and the title is that part. One that says the part alone
+  // ("Summertime" of "Porgy and Bess: Summertime (Lullaby)") adds nothing.
+  if (words(tag) && words(tag) !== words(splitTitle(text).tail.replace(/\s*\([^()]*\)$/, ""))) return null;
+  // "Improvisation on Chopin: Nocturne in D-flat" is the player's own piece.
+  if (/^improvis/i.test(text)) return { title: text, evidence: "last-word", standalone: true };
+  const piece = gatheredPiece(text, composers);
+  if (piece) return { title: piece, evidence: "last-word", standalone: true };
   // "Études no. 9" is of a set: no piece by itself.
-  if (numberedPiece(text)) return null;
+  // "Les préludes. Poème symphonique No. 3, S511a" has a number of its own.
+  if (numberedPiece(text) && !catalogueOwners(text).length) return null;
   const nth = text.match(NTH_MOVEMENT);
   if (nth) return namesNothing(nth[1]) && !/\d/.test(nth[1]) ? null : { title: clean(nth[1].replace(/["“]([^"”]*)$/, "“$1”")), evidence: "last-word" };
   const heading = headingWork(text, known);
@@ -313,12 +336,13 @@ function lastWord(title, tag = "", known = () => false) {
   // subtitle: "Er ist gekommen – Lied von Robert Franz, S488".
   if (heading && !wholeInTwo(text) && !heading.dashed) {
     if (namesNothing(heading.work)) return null;
-    const surely = catalogueNumber(heading.work) || PLACE.test(splitTitle(text).head) || NUMBERED_PART.test(heading.tail) || NUMBERED_WORK.test(heading.work) || namesNothing(heading.tail) || known(heading.work);
+    const surely = catalogueNumber(heading.work) || PLACE.test(splitTitle(text).head) || NUMBERED_PART.test(heading.tail) || NUMBERED_WORK.test(heading.work) || namesNothing(heading.tail) || known(heading.work) || styled || Boolean(words(tag));
     return surely ? { title: heading.work, evidence: "last-word" } : null;
   }
   // A heading that names no work names none here either.
   if (!heading && !wholeInTwo(text) && splitTitle(text).head && balanced(splitTitle(text).head)) return null;
-  return namesNothing(text) ? null : { title: text, evidence: "last-word", standalone: true };
+  // "Theme (From \"Jurassic Park\")" is named by its bracket.
+  return namesNothing(text) && !/\(from\s+["“'‘]/i.test(text) ? null : { title: text, evidence: "last-word", standalone: true };
 }
 const wholeInTwo = (title) => {
   const { head, tail } = splitTitle(title);
@@ -327,6 +351,10 @@ const wholeInTwo = (title) => {
 // The composer an album is named for ("Rachmaninoff: Piano Concertos"), when
 // one composer the Library knows has that name.
 function albumComposer(album, people) {
+  // "Blue Tango: The Very Best of Leroy Anderson".
+  const best = clean(album).match(/\b(?:best|music|works|masterpieces) of ([^:–—(]{3,60})$/i)?.[1];
+  const whole = best && people.filter((name) => nameKey(name) === nameKey(best));
+  if (whole?.length === 1) return whole[0];
   const prefix = clean(album).match(/^([^:–—]{3,60}?)\s*(?::|\s[–—-]\s)/)?.[1];
   if (!prefix) return null;
   const wanted = nameKey(prefix);
@@ -362,6 +390,7 @@ function saidAgain(tracks) {
 // which MusicBrainz credits to the composer of each original with Liszt as
 // arranger. Only a name the track's own artist credits carry; null
 // otherwise, and when the tag already names the owner.
+const UNNAMED = /^\[?(?:unknown|anonymous|anon\.?)\]?$/i;
 const surnameOf = (name) => words(name).split(" ").at(-1) || "";
 function catalogueOwnerCredit(title, hints, composers) {
   // Any of its numbers: "Preludes and Fugues by J. S. Bach, S. 462: No. 2,
@@ -459,7 +488,7 @@ function candidates(
        ${albumId == null ? "" : "AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?"}`,
     )
     .all(...(albumId == null ? [] : [String(albumId)]))
-    .map((row) => ({ ...row, evidence: JSON.parse(row.evidence) }))
+    .map((row) => ({ ...row, evidence: corrected(JSON.parse(row.evidence)) }))
     .filter(
       (row) =>
         row.evidence.albumId != null &&
@@ -500,7 +529,10 @@ function candidates(
   };
   const sharedWorkTag = (row, hints) => {
     const head = workHead(hints);
-    if (!head || !hints.composer?.length || isCollectionLike(head) || namesComposer(head, hints.composer)) return null;
+    if (!head || !hints.composer?.length || namesComposer(head, hints.composer)) return null;
+    // "3 Preludes" on three tracks is the whole set, not a loose name.
+    const count = Number(head.match(/^(\d+)\s+\p{L}/u)?.[1]);
+    if (isCollectionLike(head) && !(count > 1 && isSettled(row) && sharedHeads.get(`${row.evidence.albumId}\u0000${words(head)}`) === count)) return null;
     return (sharedHeads.get(`${row.evidence.albumId}\u0000${words(head)}`) || 0) >= 2 ? { title: head, evidence: "work-tag" } : null;
   };
   // Whether MusicBrainz has nothing more to say of a track.
@@ -516,9 +548,37 @@ function candidates(
       ),
     ]);
   // An album named for its composer says who wrote what its tracks don't.
-  const composerOf = (hints) => {
-    const named = hints.composer?.length || artistCredits(hints, { knownComposers }) ? null : albumComposer(hints.album, composerNamesKnown());
+  const composerOf = (hints, albumId) => {
+    if (hints.composer?.length) return hints.composer;
+    const habit = habitOf(albumId);
+    const [first] = creditParts(hints.artist, ARTIST_PARTS);
+    if (habit.composerFirst && first && (!habit.performers.has(nameKey(first)) || /^improvis/i.test(hints.title || ""))) return [UNNAMED.test(first) ? "Anonymous" : first.replace(/^\[(.*)\]$/, "$1")];
+    const credit = artistCredits(hints, { knownComposers });
+    if (credit?.confidence !== "high" && habit.only && ` ${nameKey(`${hints.artist} ${hints.albumArtist} ${hints.album}`)} `.includes(` ${nameKey(habit.only)} `)) return [habit.only];
+    const named = credit ? null : albumComposer(hints.album, composerNamesKnown());
     return named ? [named] : hints.composer;
+  };
+  // How an album credits its composers where it tags them: always first in
+  // the artist ("Guillaume Dufay — Pomerium"), or one composer throughout.
+  // Its tracks with no composer tag are read the same way.
+  const ARTIST_PARTS = /\s*;\s*|\s+\/\s+|\s+[—–-]\s+/;
+  const habits = new Map();
+  const byAlbum = Map.groupBy(rows, (row) => String(row.evidence.albumId));
+  const habitOf = (albumId) => {
+    const key = String(albumId);
+    if (habits.has(key)) return habits.get(key);
+    const all = byAlbum.get(key) || [];
+    const tagged = all.map((row) => row.evidence.hints || {}).filter((hints) => hints.composer?.length);
+    const first = tagged.filter((hints) => hints.composer.some((name) => nameKey(name) === nameKey(creditParts(hints.artist, ARTIST_PARTS)[0] || "")));
+    const people = new Map(tagged.flatMap((hints) => hints.composer).map((name) => [nameKey(name), name]));
+    const habit = {
+      composerFirst: tagged.length >= 10 && people.size >= 3 && first.length >= tagged.length * 0.9,
+      // Who plays on tracks by others: named first, they are no composer.
+      performers: new Set(all.map((row) => row.evidence.hints || {}).flatMap((hints) => [hints.albumArtist, ...creditParts(hints.artist, ARTIST_PARTS).slice(1)]).map((name) => nameKey(name || ""))),
+      only: people.size === 1 && tagged.length >= 3 && tagged.length >= all.length * 0.7 ? [...people.values()][0] : null,
+    };
+    habits.set(key, habit);
+    return habit;
   };
   let workIndex = null;
   const knownWork = (title, composers) => Boolean((workIndex ??= catalogueIndex(catalogue)).works.get(workKey(title, composers))?.length);
@@ -526,9 +586,11 @@ function candidates(
   // though it names no form: "Shalimar the Clown, Act I", "Má vlast, JB 1:112".
   const headingOf = (row) => {
     const hints = row.evidence.hints || {};
-    const composer = composerOf(hints);
+    const named = composerOf(hints, row.evidence.albumId);
+    const composer = named?.length ? named : composersOf(hints, { knownComposers });
     if (!composer?.length || clean(hints.work)) return null;
     const title = withoutComposer(hints.title, composer);
+    if (gatheredPiece(title, hints.composer || [])) return null;
     const found = headingWork(title, (work) => knownWork(work, composer));
     if (!found || namesComposer(found.work, composer) || namesNothing(found.work)) return null;
     return isCollectionLike(found.work) && !catalogued(found.work) ? null : { ...found, title, composer, key: JSON.stringify([row.evidence.albumId, words(found.work), composer.map(words).sort()]) };
@@ -560,10 +622,26 @@ function candidates(
     const heading = waiting.has(String(row.evidence.albumId)) ? headingOf(row) : null;
     return heading && headings.get(heading.key).size > 1 && isWork(heading, row) ? { title: heading.work, evidence: "shared-title" } : null;
   };
+  // Tracks under one dashed heading ("Rückert-Lieder - Liebst du um
+  // Schönheit") are parts of something, if not surely of what: no pieces
+  // where even the composer is only read from the artist.
+  const dashedHead = (row) => {
+    const title = clean(row.evidence.hints?.title);
+    const { head } = splitTitle(title);
+    return head && /^\s+[–—-]/.test(title.slice(head.length)) ? `${row.evidence.albumId}\u0000${words(head)}` : null;
+  };
+  const dashedHeads = new Map();
+  for (const row of rows) if (waiting.size && dashedHead(row)) dashedHeads.set(dashedHead(row), (dashedHeads.get(dashedHead(row)) || 0) + 1);
+  const lastWordOf = (row, tagged, hints) => {
+    const names = hints.composer?.length ? hints.composer : composersOf(tagged, { knownComposers });
+    return names.length && (hints.composer?.length || !(dashedHeads.get(dashedHead(row)) > 1))
+      ? lastWord(withoutComposer(hints.title, names), hints.work, (title) => knownWork(title, names), { composers: tagged.composer || [], styled: habitOf(row.evidence.albumId).composerFirst })
+      : null;
+  };
   const prepared = [];
   for (const row of rows) {
     const tagged = row.evidence.hints || {};
-    const composer = composerOf(tagged);
+    const composer = composerOf(tagged, row.evidence.albumId);
     const hints = { ...tagged, composer, title: withoutComposer(tagged.title, composer) };
     // MusicBrainz naming a work whose number is provably another piece than
     // the one the track's own title names (an old merge's identity, or a
@@ -595,7 +673,7 @@ function candidates(
           identity: provider.workId,
           ...(provider.standalone && { standalone: true }),
         }
-      : proposedWork(hints, allowStructuredTitles) || numberedRun(hints, numbered) || sharedWorkTag(row, hints) || (isSettled(row) && waiting.has(String(row.evidence.albumId)) ? sharedHeading(row) || (hints.composer?.length ? lastWord(hints.title, hints.work, (title) => knownWork(title, hints.composer)) : null) : null);
+      : proposedWork(hints, allowStructuredTitles) || numberedRun(hints, numbered) || sharedWorkTag(row, hints) || (isSettled(row) && waiting.has(String(row.evidence.albumId)) ? sharedHeading(row) || lastWordOf(row, tagged, hints) : null);
     if (proposal) proposal.title = wholeWorkName(proposal.title);
     // "An die ferne Geliebte – Liederkreis von Beethoven, S469: I. …": the
     // number after the dash says whose transcription this is.
@@ -757,7 +835,7 @@ function candidates(
     // One movement alone, with nothing more to learn: a recording of its
     // work, on the movement it names where the work has it. A title that is
     // a piece in itself is that piece.
-    if (!group.standalone && !group.excerpt && group.tracks.length === 1 && group.tracks[0].settled && !group.tracks[0].attached && !catalogueSet(group.work) && !namesPerson(group.work, group.composers)) {
+    if (!group.standalone && !group.excerpt && group.tracks.length === 1 && group.tracks[0].settled && !group.tracks[0].attached && !catalogueSet(group.work) && (!namesPerson(group.work, group.composers) || wholeInTwo(group.tracks[0].parsedTitle))) {
       const [track] = group.tracks;
       if (group.evidence !== "work-tag" && (wholeInTwo(track.parsedTitle) || numberedElsewhere(track.parsedTitle, group.work))) {
         group.key = JSON.stringify([...JSON.parse(group.key).slice(0, 2), workKey(track.parsedTitle, group.composers), group.composers.map(normalized).sort(), "last-word", "standalone"]);
@@ -1099,9 +1177,12 @@ function romanValue(value) {
   }
   return total || null;
 }
+const I_AM = /^I(?:['’]|\s+(?:am|was|will|would|have|had|do|did|can|could|shall|should|must|may|know|think|want|love|see|saw|hear|heard|feel|dream|dreamt|dreamed|wish|hope|remember|never|always|only|still|got|said|wonder|wander|wandered|sing|sang|went|stood|told|believe|and)(?!\p{L}))/iu;
 // "II. Andante con moto" -> { index: 2, text: "andante con moto" }
 export function movementParts(title) {
   const text = words(title);
+  // "I Will Wait For You" is no first movement, as "I Intrada" is.
+  if (I_AM.test(clean(title))) return { index: null, text };
   // "I. Allegro", a set's "No. 6 in B minor", and a part of a movement
   // ("XVIa. Valse allemande") only with its punctuation, so "La Mer" is no
   // fiftieth movement.
@@ -1136,7 +1217,8 @@ export function movementTitle(track, workTitle) {
 }
 
 const SEPARATOR = /[:;]\s*|\s+[–—-]\s+/g;
-const NICKNAME = /^["“„«'‘][^"”»'’]+["”»'’]\s*(?:[:;]|\s[–—-])\s*(.+)$/;
+// Not the first of two arias on one track: "\"Eh bien?\" - \"Quelle maladresse\"".
+const NICKNAME = /^["“„«'‘][^"”»'’]+["”»'’]\s*(?:[:;]|\s[–—-])\s*(?!\s*["“„«])(.+)$/;
 // "Piano Sonata No. 29, Op. 106 - "Hammerklavier": Allegro" -> "Allegro".
 // A head names the work when it matches its words or catalogue number.
 export function stripWorkPrefix(title, workTitle, depth = 0) {
@@ -1889,6 +1971,11 @@ function extendRealization(catalogue, group, actor, people) {
        WHERE s.track_link_id IN (${attached.map(() => "?").join(",")})`,
     )
     .all(...attached.map((track) => track.id));
+  // The album has several recordings of it (scenes of the Ring by several
+  // casts): what is left is one of its own, once nothing more will be learned.
+  const rest = group.tracks.filter((track) => !track.attached && !trackUnassignedByAdmin(catalogue, track.id));
+  if (found.length > 1 && rest.length && rest.every((track) => track.settled))
+    return createGroup(catalogue, { ...group, key: JSON.stringify([...JSON.parse(group.key), "rest"]), legacyKey: null, spellingKeys: [], tracks: rest, lone: rest.length === 1 }, actor, people);
   if (found.length !== 1) return false;
   const [realization] = found;
   const metadata = new Metadata(catalogue);
@@ -2046,7 +2133,7 @@ export function numberedPart(title, workTitle, workTag) {
 // A track titled with the work and nothing more of it.
 export const namesWhole = (hints, workTitle) => {
   const title = withoutComposer(hints.title, hints.composer);
-  return Boolean(title) && !partOf(title, workTitle, hints.work) && !splitTitle(title).tail && (sharesWord(title, workTitle) || words(title) === words(workTitle));
+  return Boolean(title) && !partOf(title, workTitle, hints.work) && !splitTitle(title).head && (sharesWord(title, workTitle) || words(title) === words(workTitle));
 };
 // Movements all numbered, one number each, that skip some.
 export function listHasGaps(movements) {
@@ -2056,21 +2143,30 @@ export function listHasGaps(movements) {
   return Math.max(...distinct) !== distinct.size || (movements.length === 1 && !pieceTitle(movements[0].title));
 }
 const pieceTitle = (title) => /^no\b/i.test(clean(title));
+const OPENING = /^(?:introduction|introduzione|einleitung|prelude|preludio|vorspiel|prologue?|prologo)(?!\p{L})/iu;
 const THEME = /^(?:tema|thema|theme|th[eè]me)(?!\p{L})/iu;
 // The movement a track on its own names: by its words, or by its number and a
 // word they share. Null when the work has none that is surely it.
-function loneMovement(movements, track, setSubject, workTitle) {
+function loneMovement(movements, track, setSubject, workTitle, listed = movements) {
   const title = clean(track.movementTitle) || stripWorkPrefix(track.title, workTitle);
   // A number both give and disagree on says these are two: "I. Allegro" is no
   // "III. Allegro".
   const own = movementParts(title).index;
+  const all = movements;
   if (own) movements = movements.filter((m) => !m.index || m.index === own);
-  if (!movements.length || !title) return null;
+  if (!all.length || !title) return null;
   const named = namedMovement(movements, title, new Set(), setSubject);
   if (named) return named.id;
-  const themes = THEME.test(title) ? movements.filter((m) => THEME.test(m.title)) : [];
+  const nameOf = (value) => movementParts(value || "").text;
+  const themes = THEME.test(nameOf(title)) ? movements.filter((m) => THEME.test(nameOf(m.title))) : [];
   if (themes.length === 1) return themes[0].id;
-  const { index } = movementParts(title);
+  // "Introduction" is the first movement another release calls "Prelude".
+  if (OPENING.test(nameOf(title)) && movements[0] === listed[0] && OPENING.test(nameOf(movements[0]?.title)) && movements.filter((m) => OPENING.test(nameOf(m.title))).length === 1) return movements[0].id;
+  const { index, text } = movementParts(title);
+  // Its very name, counted another way: "XV. The Great Gate of Kiev" where the
+  // promenades have no number.
+  const elsewhere = text.split(" ").length > 2 && !namesNothing(text) ? all.filter((m) => m.text === text) : [];
+  if (elsewhere.length === 1) return elsewhere[0].id;
   const numbered = index ? movements.filter((m) => (m.index ?? m.position) === index && sharesWord(title, m.title)) : [];
   if (numbered.length === 1) return numbered[0].id;
   const within = movements.filter((m) => m.title && namesWithin(m.title, title, workTitle));
@@ -2415,7 +2511,7 @@ function createGroup(catalogue, group, actor, index) {
 // A track's recording and segment on its movements: one, or each section
 // it names in turn ("Theme / II. / III." on one track). The next sequence
 // in the realization; a movement it already has is its next part.
-function placeTrack(catalogue, realization, performanceWork, recording, segment, movement) {
+function placeTrack(catalogue, realization, performanceWork, recording, segment, movement, { more = false } = {}) {
   const db = catalogue.db;
   const list = Array.isArray(movement) ? movement : [movement];
   let sequence = db.prepare("SELECT coalesce(max(sequence),0) AS n FROM realization_item WHERE realization_id=?").get(realization).n;
@@ -2425,7 +2521,7 @@ function placeTrack(catalogue, realization, performanceWork, recording, segment,
     catalogue.segmentContent(segment, content);
     // Untitled tracks of one recording (no movement) count up the same way.
     const occurrence = db.prepare("SELECT count(*) AS n FROM realization_item WHERE realization_id=? AND movement_id IS ?").get(realization, id ?? null).n + 1;
-    catalogue.realizationItem(realization, segment, { movement: id, sequence: ++sequence, occurrence, intentionalOverlap: j > 0 });
+    catalogue.realizationItem(realization, segment, { movement: id, sequence: ++sequence, occurrence, intentionalOverlap: more || j > 0 });
   });
 }
 
@@ -5126,7 +5222,55 @@ function tidyTitles(catalogue, albumId) {
 }
 const MOVEMENT_NAME = /^(?:\d+[.)]\s*)?\p{Lu}[\p{L}'’ ]{3}/u;
 
+// Another version of a movement ("VIII. Ihr Bild" twice, "IV. A major
+// (alternative text)" after "VIII.") goes right after the one it is a version
+// of, where that leaves the whole list in order. Movements that count from one
+// again (a ballet's acts) stay as they are.
+const VERSION_WORDS = /(?<!\p{L})(?:(?:first|second|third|alternative|other)\s+(?:version|text|setting)|no \d+)(?!\p{L})/giu;
+export function besideTheirOriginals(movements, numberOf) {
+  const numbers = movements.map(numberOf);
+  if (!numbers.every(Boolean) || !numbers.some((n, i) => i && n < numbers[i - 1])) return movements;
+  const core = (m) => clean(m.text.replace(VERSION_WORDS, " "));
+  const versions = (a, b) => ` ${core(a)} `.startsWith(` ${core(b)} `) || ` ${core(b)} `.startsWith(` ${core(a)} `);
+  const sorted = [];
+  for (const m of movements) {
+    const at = sorted.findLastIndex((other) => numberOf(other) === numberOf(m) && Boolean(core(m)) && versions(other, m));
+    if (at < 0) sorted.push(m);
+    else sorted.splice(at + 1, 0, m);
+  }
+  return sorted.every((m, i) => !i || numberOf(m) >= numberOf(sorted[i - 1])) ? sorted : movements;
+}
 function tidyMovements(catalogue, albumId, actor) {
+  // Tracks all titled with the symphony alone, on the movements their places
+  // on the disc give: all of them, or with one missing in between ("5, 6, 8" of
+  // four). Where the first or last is missing, their lengths beside other
+  // recordings' say which, if one way fits plainly better than the others.
+  const untitledPlaces = (db, recording, movements, title) => {
+    if (recording.length < 2 || movements.length < 2 || recording.some((item) => item.movement || !namesWhole(item.hints, title))) return [];
+    if (new Set(recording.map((item) => `${item.release} ${Number(item.hints.discNumber) || 1} ${recordingTitle(item.hints.title)}`)).size > 1) return [];
+    const spots = recording.map((item) => Number(item.hints.trackNumber));
+    if (!spots.every(Number.isSafeInteger) || new Set(spots).size !== spots.length) return [];
+    const first = Math.min(...spots);
+    const spare = movements.length - (Math.max(...spots) - first + 1);
+    if (spare < 0) return [];
+    const from = (start) => recording.map((item, i) => [item, movements[spots[i] - first + start].id]);
+    if (!spare) return from(0);
+    const usual = movements.map((m) => {
+      const lengths = db
+        .prepare(
+          `SELECT json_extract(t.evidence,'$.durationMs') AS ms FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+           WHERE i.movement_id=? AND (SELECT count(*) FROM realization_item o WHERE o.segment_id=i.segment_id)=1 AND ms>0 ORDER BY ms`,
+        )
+        .all(m.id);
+      return lengths[lengths.length >> 1]?.ms;
+    });
+    if (!usual.every(Boolean) || !recording.every((item) => item.durationMs)) return [];
+    const fits = Array.from({ length: spare + 1 }, (_, start) => ({
+      start,
+      off: recording.reduce((sum, item, i) => sum + Math.abs(Math.log(item.durationMs / usual[spots[i] - first + start])), 0) / recording.length,
+    })).sort((a, b) => a.off - b.off);
+    return fits[0].off < 0.2 && fits[1].off > fits[0].off * 2 ? from(fits[0].start) : [];
+  };
   const db = catalogue.db;
   const works = db
     .prepare(
@@ -5146,6 +5290,45 @@ function tidyMovements(catalogue, albumId, actor) {
      CROSS JOIN realization_item i ON i.realization_id=r.id CROSS JOIN segment s ON s.id=i.segment_id CROSS JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
      WHERE r.work_id=? ORDER BY r.rowid,i.sequence`,
   );
+  // The movements a correction names, by the words their titles begin or hold.
+  // One of several spellings is enough; two movements are both the track's.
+  const named = (names, movements) => {
+    const found = [...new Set((names || []).flatMap((name) => movements.filter((m) => ` ${words(m.title)} `.includes(` ${words(name)} `)).slice(0, 1)))];
+    return found.length ? found.sort((a, b) => movements.indexOf(a) - movements.indexOf(b)) : null;
+  };
+  // "I. Adagio – Allegro moderato – Poco adagio" is "1a. Adagio - Allegro
+  // moderato" and "1b. Poco adagio" of another recording: every word of
+  // movements that follow one another, none of them on another track.
+  const inOneTrack = (part, movements, held) => {
+    const text = movementParts(part || "").text;
+    if (!text || movements.some((m) => m.text === text)) return null;
+    for (let from = 0; from < movements.length; from++) {
+      let joined = "";
+      for (let to = from; to < movements.length && !held.has(movements[to].id) && movements[to].text; to++) {
+        joined = joined ? `${joined} ${movements[to].text}` : movements[to].text;
+        if (joined === text && to > from) return movements.slice(from, to + 1);
+        if (!text.startsWith(`${joined} `)) break;
+      }
+    }
+    return null;
+  };
+  // A track on one movement goes on the ones after it too.
+  const alsoOn = (item, movements) => {
+    const { performance_work_id: performanceWork } = db.prepare("SELECT performance_work_id FROM realization WHERE id=?").get(item.realization);
+    const { recording } = db
+      .prepare("SELECT c.recording_id AS recording FROM segment_content x JOIN recording_content c ON c.id=x.content_id WHERE x.segment_id=? AND c.performance_work_id=? LIMIT 1")
+      .get(item.segment, performanceWork);
+    placeTrack(catalogue, item.realization, performanceWork, recording, item.segment, movements, { more: true });
+    // In playing order: each after the track's own place.
+    const all = db.prepare("SELECT id,segment_id FROM realization_item WHERE realization_id=? ORDER BY sequence").all(item.realization);
+    const extra = all.filter((row) => row.segment_id === item.segment && row.id !== item.id);
+    const rest = all.filter((row) => !extra.includes(row));
+    rest.splice(rest.findIndex((row) => row.id === item.id) + 1, 0, ...extra);
+    const move = db.prepare("UPDATE realization_item SET sequence=? WHERE id=?");
+    for (const shift of [1000000, 0]) rest.forEach((row, i) => move.run(shift + i + 1, row.id));
+  };
+  const place = db.prepare("UPDATE realization_item SET movement_id=?,occurrence=1 WHERE id=?");
+  const placeContent = db.prepare("UPDATE recording_content SET movement_id=? WHERE movement_id IS NULL AND id IN (SELECT content_id FROM segment_content WHERE segment_id=?)");
   for (const work of works) {
     let movements = workMovements(catalogue, work);
     const ids = [work, ...movements.map((m) => m.id)];
@@ -5155,8 +5338,11 @@ function tidyMovements(catalogue, albumId, actor) {
     const numberOf = (m) => m.index ?? movementPiece(m, setSubject);
     transaction(db, () => {
       let merged = 0;
+      const placesIn = (list) => publishedOrder(words(title), list.map((m) => m.text || words(m.title)));
+      const spots = placesIn(movements);
       for (const [i, movement] of movements.entries()) {
-        const same = movement.index && movements.slice(0, i).find((m) => m && m.index === movement.index && Boolean(m.piece) === Boolean(movement.piece) && m.text && (m.text === movement.text || sameNameAbbreviated(m.title, movement.title)));
+        const spelled = spots && movements.slice(0, i).find((m, j) => m && spots[j] === spots[i]);
+        const same = spelled || movement.index && movements.slice(0, i).find((m) => m && m.index === movement.index && Boolean(m.piece) === Boolean(movement.piece) && m.text && (m.text === movement.text || sameNameAbbreviated(m.title, movement.title)));
         if (!same || holdsBoth.get(same.id, movement.id)) continue;
         db.prepare("UPDATE realization_item SET movement_id=? WHERE movement_id=?").run(same.id, movement.id);
         db.prepare("UPDATE recording_content SET movement_id=? WHERE movement_id=?").run(same.id, movement.id);
@@ -5173,19 +5359,44 @@ function tidyMovements(catalogue, albumId, actor) {
       };
       const before = movements.map((m) => m.id).join();
       if (numbered()) movements.sort((a, b) => numberOf(a) - numberOf(b));
+      else movements = besideTheirOriginals(movements, numberOf);
+      const published = placesIn(movements);
+      if (published) {
+        const at = new Map(movements.map((m, i) => [m.id, published[i]]));
+        movements.sort((a, b) => at.get(a.id) - at.get(b.id));
+      }
       const moved = movements.map((m) => m.id).join() !== before;
       const items = itemsOf.all(work).map((item) => {
-        const evidence = JSON.parse(item.evidence);
-        return { ...item, hints: evidence.hints || {}, release: words(evidence.hints?.album) };
+        const evidence = corrected(JSON.parse(item.evidence));
+        return { ...item, hints: evidence.hints || {}, durationMs: Number(evidence.durationMs) || 0, release: words(evidence.hints?.album) };
       });
       const oneRelease = new Set(items.map((item) => item.release)).size === 1;
       let placed = 0;
       let added = 0;
       for (const recording of Map.groupBy(items, (item) => item.realization).values()) {
+        const run = untitledPlaces(db, recording, movements, title);
+        for (const [item, movement] of run) {
+          place.run(movement, item.id);
+          placeContent.run(movement, item.segment);
+          item.movement = movement;
+          placed++;
+        }
         const held = new Set(recording.map((item) => item.movement).filter(Boolean));
         for (const [i, item] of recording.entries()) {
           if (item.movement) continue;
           const part = partOf(withoutComposer(item.hints.title, item.hints.composer), title, item.hints.work);
+          const covers = named(item.hints.movements, movements) || inOneTrack(part, movements, held);
+          if (covers) {
+            const { n } = db.prepare("SELECT count(*) AS n FROM realization_item WHERE realization_id=? AND movement_id=?").get(item.realization, covers[0].id);
+            place.run(covers[0].id, item.id);
+            if (n) db.prepare("UPDATE realization_item SET occurrence=? WHERE id=?").run(n + 1, item.id);
+            placeContent.run(covers[0].id, item.segment);
+            if (covers.length > 1) alsoOn(item, covers.slice(1).map((m) => m.id));
+            item.movement = covers[0].id;
+            for (const m of covers) held.add(m.id);
+            placed++;
+            continue;
+          }
           if (!part || sectionTitles(part).length > 1) continue;
           const free = movements.filter((m) => !held.has(m.id));
           // "1. Largo", "1. Allegro moderato": the first movement on two tracks.
@@ -5200,7 +5411,7 @@ function tidyMovements(catalogue, albumId, actor) {
             placed++;
             continue;
           }
-          let movement = loneMovement(free, { movementTitle: part, title: part }, setSubject, title);
+          let movement = loneMovement(free, { movementTitle: part, title: part }, setSubject, title, movements);
           if (!movement) {
             const number = movementParts(part).index ?? pieceNumber(part, setSubject);
             // "IV. Fuga" after "III. Adagio ma non troppo - Fuga" divides that
@@ -5211,7 +5422,7 @@ function tidyMovements(catalogue, albumId, actor) {
             if (number && !known && !asVariation(part).variation && numbered() && !movements.some((m) => numberOf(m) === number)) {
               at = movements.findIndex((m) => numberOf(m) > number);
               if (at < 0) at = movements.length;
-            } else if (!number && !known && oneRelease && recording.length > 1 && !movements.some(numberOf)) {
+            } else if (!number && !known && oneRelease && !movements.some(numberOf)) {
               const last = recording.slice(0, i).findLast((other) => other.movement)?.movement;
               at = movements.findIndex((m) => m.id === last) + 1;
             }
@@ -5221,8 +5432,8 @@ function tidyMovements(catalogue, albumId, actor) {
             catalogue.relate("movement", work, movement, { position: 1000000 + added++ });
             movements.splice(at, 0, { id: movement, title: part, ...movementParts(part) });
           }
-          db.prepare("UPDATE realization_item SET movement_id=?,occurrence=1 WHERE id=?").run(movement, item.id);
-          db.prepare("UPDATE recording_content SET movement_id=? WHERE movement_id IS NULL AND id IN (SELECT content_id FROM segment_content WHERE segment_id=?)").run(movement, item.segment);
+          place.run(movement, item.id);
+          placeContent.run(movement, item.segment);
           item.movement = movement;
           held.add(movement);
           placed++;

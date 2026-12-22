@@ -179,7 +179,8 @@ Each work the catalogue knows has a page (lklynet/aurral#3011). The **By work** 
 
 The year is when MusicBrainz has the recording first released, else the album's own. One
 performance on several releases is listed once, with the release that has most of it:
-the same MusicBrainz recordings, or the same performers and timings.
+the same MusicBrainz recordings, or the same performers and timings, some movements on a
+compilation included.
 
 A work's and a movement's names leave out what a release adds to them, such as "(Live)",
 "(2004 Remastered)" or the part an album holds ("Messiah, part II").
@@ -282,7 +283,21 @@ isn't called short of the rest. A title that names a piece ("Sleigh Ride") is a 
 one made only of a tempo, a form and a key ("Prelude in E minor") isn't. Tracks under one
 heading are one work when an act, a number, the album's title, a third track or a work
 the catalogue has says so; a genre word ("Motets: …") or a range of numbers is no work,
-and neither is a title whose WORK tag says it is part of something else.
+and neither is a title whose WORK tag says it is part of something else. A piece under a
+heading that only gathers pieces ("Motets: Nuper rosarum flores") is that piece.
+
+A track with no composer tag takes its composer from how the rest of its album credits
+them: first in the artist field, or one composer throughout.
+
+A track on no movement is placed by its name, by its position when several are titled with
+the symphony alone (by their lengths beside other recordings when the first or last is
+missing), or on each of several movements it plays ("Adagio – Allegro moderato – Poco
+adagio" where another recording has two tracks). Another version of a movement is listed
+right after it.
+
+A few releases have tags no rule can read right, such as a publisher where the composer
+goes. `src/model/corrections.js` corrects those by MusicBrainz recording ID, for matching
+only: your files and tags stay as they are, and no other track is touched.
 
 A translation that MusicBrainz links to its original (La traviata with English lyrics)
 counts as the original, and a work already identified that way joins it once the
@@ -342,7 +357,9 @@ button unless it has a pick. The title opens its page.
 
 A work's form comes from an edit, else from its title, in the languages titles usually
 come in ("Klavierkonzert", "Études"), else from MusicBrainz. A work with none of these
-(*La Mer*) is listed under its composer only. Dates need Aurral API access; an album Aurral has no date
+(*La Mer*) goes by who plays it in your Library, under orchestral, chamber, piano, organ,
+vocal, choral or stage works (an opera or ballet, by its acts or its overture). One whose
+recordings name no player is listed under its composer only. Dates need Aurral API access; an album Aurral has no date
 for isn't listed as recent.
 
 ## Composer pages

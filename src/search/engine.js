@@ -217,7 +217,8 @@ export function sameRecording(a, b) {
   const names = (r) => new Set(r.performerNames.map(fold).filter(Boolean));
   const [fewer, more] = [names(a), names(b)].sort((x, y) => x.size - y.size);
   if (!fewer.size || ![...fewer].every((name) => more.has(name))) return false;
-  if (a.parts.size !== b.parts.size || a.parts.size === 0) return false;
+  if (a.parts.size !== b.parts.size) return excerptOf(...(a.parts.size < b.parts.size ? [a, b] : [b, a]));
+  if (a.parts.size === 0) return false;
   // One release naming only the soloist, where the other names everyone:
   // three timings or more have to agree. So many leave room for a second or
   // two more of silence on a long movement.
@@ -230,6 +231,16 @@ export function sameRecording(a, b) {
   // The same tracks, too: one release's single track holding three
   // movements is a different cut from another's three tracks.
   return a.trackMs.length === b.trackMs.length && a.trackMs.filter((ms, i) => !close(ms, b.trackMs[i])).length <= off.length;
+}
+
+// Some movements of a recording on another release, by the same people: two
+// timings that agree to a second or so, or one of four minutes or more. A
+// shorter piece alone can take as long twice.
+function excerptOf(part, whole) {
+  const timings = [...part.parts];
+  if (!timings.length || part.trackMs.length !== timings.length || whole.trackMs.length !== whole.parts.size) return false;
+  if (timings.length === 1 && timings[0][1] < 240000) return false;
+  return timings.every(([key, ms]) => !key.startsWith("seq:") && whole.parts.has(key) && Math.abs(whole.parts.get(key) - ms) <= (timings.length > 2 ? 2500 : 1500));
 }
 
 const performancePair = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);

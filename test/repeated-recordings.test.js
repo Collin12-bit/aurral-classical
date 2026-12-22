@@ -38,6 +38,13 @@ test("a movement on a compilation belongs to its whole recording, which speaks f
   assert.equal(group.key, whole.id);
   // Two albums that share one movement and differ in the others.
   assert.equal(groupRecordings([recording([1000, 2000], { mbids: ["a", "b"] }), recording([2000, 90_000], { mbids: ["b", "x"], from: 1 })]).length, 2);
+  // Nor does it need MusicBrainz: a long movement as long to the second, or
+  // two, by the same people. A short piece could be another performance.
+  assert.ok(sameRecording(recording([634_400], { from: 1 }), recording(CONCERTO, { by: FULL })));
+  assert.ok(sameRecording(recording([200_000, 100_900]), recording([200_500, 100_000, 90_000], { by: FULL })));
+  assert.ok(!sameRecording(recording([200_000]), recording([200_000, 100_000, 90_000])));
+  assert.ok(!sameRecording(recording([637_000], { from: 1 }), recording(CONCERTO, { by: FULL })));
+  assert.ok(!sameRecording(recording([634_000], { from: 1, by: ["Someone else"] }), recording(CONCERTO, { by: FULL })));
   // Never two on one album.
   assert.ok(!sameRecording(recording(CONCERTO, { album: "one" }), recording(CONCERTO, { album: "one" })));
 });

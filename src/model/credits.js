@@ -74,7 +74,8 @@ function performerLike(part, albumArtists) {
 // of people the library already credits as composers.
 export function artistCredits(hints = {}, { knownComposers = null } = {}) {
   if (Array.isArray(hints.composer) && hints.composer.length) return null;
-  const parts = creditParts(hints.artist, PARTS).map(clean).filter(Boolean);
+  // "George Gershwin,orch. by F. Grofé" is Gershwin.
+  const parts = creditParts(hints.artist, PARTS).map((part) => clean(part.replace(/\s*[,(]\s*(?:orch|arr)(?:\.|estrated|anged)?\s+(?:by\s+)?\S.*$/i, ""))).filter(Boolean);
   if (parts.length < 2) return null;
   const albumArtists = clean(hints.albumArtist)
     .split(/\s*(?:;|,|&|\/|\s+(?:and|und|with)\s+)\s*/i)
@@ -109,7 +110,9 @@ function corroboration(name, hints, knownComposers) {
   const own = creditedComposer(hints.artist);
   if (own && plain(own) === plain(name)) evidence.push("plugin credit");
   if (hasWord(hints.album, surname)) evidence.push("album title");
-  if (hasWord(hints.title, surname) || hasWord(hints.work, surname)) evidence.push("track title");
+  // "(Transcr. by Katya Kramer-Lapin)" names who arranged it, not who wrote it.
+  const ownTitle = String(hints.title || "").replace(/(?<!\p{L})(?:transcr|arr|orch|ed|version|bearb|played|performed)\p{L}*\.?\s+(?:for\s+[^()[\]]*?\s+)?(?:by|von|par)\s+[^()[\]]*/giu, " ");
+  if (hasWord(ownTitle, surname) || hasWord(hints.work, surname)) evidence.push("track title");
   const titled = `${hints.title || ""} ${hints.work || ""}`;
   if (CATALOGUE_OWNERS.some(([pattern, owner]) => owner === surname && pattern.test(titled))) evidence.push("catalogue number");
   if (knownComposers?.has(plain(name))) evidence.push("known composer");
