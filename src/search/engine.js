@@ -3,12 +3,13 @@
 // The index (search_doc, search_term, search_key, search_facet) is derived:
 // rebuilt from the catalogue whenever its stamp changes, never edited by hand.
 // One document per work, movement, owned recording, contributor and album.
-// Ranking and ambiguity rules are in SEARCH.md.
 import { transaction } from "../model/database.js";
 import { PERFORMING_ROLES, performerNames } from "../model/contributors.js";
 import { catalogueKeys, fold, keyMatches, parseQuery, skeleton, words } from "./normalize.js";
 
-const FIELD = { primary: 0, secondary: 1, skeleton: 2 };
+// skeleton: another spelling of a document's own name; composerSkeleton: of
+// its work's composer.
+const FIELD = { primary: 0, secondary: 1, skeleton: 2, composerSkeleton: 3 };
 const KIND_BOOST = { work: 12, recording: 6, composer: 7, performer: 5, release: 3, movement: 1 };
 export const SECTIONS = [
   ["work", "Works"],
@@ -67,8 +68,9 @@ export function catalogueStamp(c) {
   // v3: contributor roles, credit instruments and sort keys; v4: whether a
   // contributor is a person or an ensemble; v5: what entity pages read
   // (a work's form, catalogue number and recordings; a recording's
-  // performance, composers, people and movements held).
-  return `v5|${Object.values(row).join("|")}`;
+  // performance, composers, people and movements held); v6: works by their
+  // composer's other spellings.
+  return `v6|${Object.values(row).join("|")}`;
 }
 
 // Every resolved display value, read once.
@@ -254,43 +256,91 @@ export function groupRecordings(recordings, state = null) {
 
 function addTerms(terms, doc, value, field) {
   for (const word of words(value)) {
-    terms.add(`${word}\u0000${doc}\u0000${field}`);
-    const skel = field === FIELD.primary ? skeleton(word) : "";
-    if (skel) terms.add(`${skel}\u0000${doc}\u0000${FIELD.skeleton}`);
+    if (field !== FIELD.composerSkeleton) terms.add(`${word}\u0000${doc}\u0000${field}`);
+    const skeletonField = { [FIELD.primary]: FIELD.skeleton, [FIELD.composerSkeleton]: FIELD.composerSkeleton }[field];
+    const skel = skeletonField ? skeleton(word) : "";
+    if (skel) terms.add(`${skel}\u0000${doc}\u0000${skeletonField}`);
   }
 }
 
+// The index's tables. A rebuild fills a second set a few documents at a
+// time and swaps it in whole, so no writer waits long and a search always
+// has a full index.
+const TABLES = {
+  search_doc: `id INTEGER PRIMARY KEY, kind TEXT NOT NULL, ref TEXT NOT NULL, work_id TEXT, title TEXT NOT NULL,
+    subtitle TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', owned INTEGER NOT NULL DEFAULT 0,
+    boost REAL NOT NULL DEFAULT 0, data TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(data)),
+    sort_title TEXT NOT NULL DEFAULT '', sort_key TEXT NOT NULL DEFAULT '', sort_date TEXT NOT NULL DEFAULT '', UNIQUE(kind,ref)`,
+  search_term: "term TEXT NOT NULL, doc INTEGER NOT NULL, field INTEGER NOT NULL, PRIMARY KEY(term,doc,field)",
+  search_key: "key TEXT NOT NULL, doc INTEGER NOT NULL, PRIMARY KEY(key,doc)",
+  search_facet: "facet TEXT NOT NULL, value TEXT NOT NULL, doc INTEGER NOT NULL, label TEXT NOT NULL, PRIMARY KEY(facet,value,doc)",
+};
+const NEXT = "_next";
+const DOCS_A_WRITE = 250;
+
 // Rebuilds the index when the catalogue changed since it was built. Returns
-// { rebuilt, docs, ms }. A busy database leaves the previous index in place.
+// { rebuilt, docs, ms, lockMs }, lockMs being the longest any other writer
+// waited. A busy database leaves the previous index in place.
 export function ensureSearchIndex(c, { force = false } = {}) {
   const started = performance.now();
   const stamp = catalogueStamp(c);
   const state = c.db.prepare("SELECT stamp,docs FROM search_state WHERE id=1").get();
-  if (!force && state?.stamp === stamp) return { rebuilt: false, docs: state.docs, ms: performance.now() - started };
+  if (!force && state?.stamp === stamp) return { rebuilt: false, docs: state.docs, ms: performance.now() - started, lockMs: 0 };
   const docs = buildDocuments(c);
-  transaction(c.db, () => {
-    for (const table of ["search_term", "search_key", "search_facet", "search_doc"]) c.db.exec(`DELETE FROM ${table}`);
-    const insertDoc = c.db.prepare("INSERT INTO search_doc(id,kind,ref,work_id,title,subtitle,detail,owned,boost,data,sort_title,sort_key,sort_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
-    const insertTerm = c.db.prepare("INSERT OR IGNORE INTO search_term VALUES (?,?,?)");
-    const insertKey = c.db.prepare("INSERT OR IGNORE INTO search_key VALUES (?,?)");
-    const insertFacet = c.db.prepare("INSERT OR IGNORE INTO search_facet VALUES (?,?,?,?)");
-    docs.forEach((doc, index) => {
-      const id = index + 1;
+  let lockMs = 0;
+  const write = (work) => {
+    let locked;
+    transaction(c.db, () => {
+      locked = performance.now();
+      work();
+    });
+    lockMs = Math.max(lockMs, performance.now() - locked);
+  };
+  write(() => {
+    for (const [table, columns] of Object.entries(TABLES)) {
+      c.db.exec(`DROP TABLE IF EXISTS ${table}${NEXT}`);
+      c.db.exec(`CREATE TABLE ${table}${NEXT} (${columns})${table === "search_doc" ? "" : " WITHOUT ROWID"}`);
+    }
+  });
+  const insertDoc = c.db.prepare(`INSERT INTO search_doc${NEXT}(id,kind,ref,work_id,title,subtitle,detail,owned,boost,data,sort_title,sort_key,sort_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  const insertTerm = c.db.prepare(`INSERT OR IGNORE INTO search_term${NEXT} VALUES (?,?,?)`);
+  const insertKey = c.db.prepare(`INSERT OR IGNORE INTO search_key${NEXT} VALUES (?,?)`);
+  const insertFacet = c.db.prepare(`INSERT OR IGNORE INTO search_facet${NEXT} VALUES (?,?,?,?)`);
+  for (let from = 0; from < docs.length; from += DOCS_A_WRITE) {
+    // Worked out before the write, which then only inserts.
+    const rows = docs.slice(from, from + DOCS_A_WRITE).map((doc, index) => {
+      const id = from + index + 1;
       const sort = doc.sort || {};
-      insertDoc.run(id, doc.kind, doc.ref, doc.workId ?? null, doc.title.slice(0, 500), doc.subtitle.slice(0, 500), doc.detail.slice(0, 500), doc.owned ? 1 : 0, doc.boost || 0, JSON.stringify(doc.data || {}), String(sort.title || "").slice(0, 200), String(sort.key || "").slice(0, 200), String(sort.date || "").slice(0, 20));
       const terms = new Set();
       for (const value of doc.primary) addTerms(terms, id, value, FIELD.primary);
       for (const value of doc.secondary) addTerms(terms, id, value, FIELD.secondary);
-      for (const entry of terms) {
-        const [term, , field] = entry.split("\u0000");
-        insertTerm.run(term, id, Number(field));
-      }
-      for (const key of doc.keys) insertKey.run(key, id);
-      for (const [facet, value, label] of doc.facets) insertFacet.run(facet, String(value).slice(0, 200), id, String(label).slice(0, 200));
+      for (const value of doc.composers || []) addTerms(terms, id, value, FIELD.composerSkeleton);
+      return {
+        id,
+        doc: [id, doc.kind, doc.ref, doc.workId ?? null, doc.title.slice(0, 500), doc.subtitle.slice(0, 500), doc.detail.slice(0, 500), doc.owned ? 1 : 0, doc.boost || 0, JSON.stringify(doc.data || {}), String(sort.title || "").slice(0, 200), String(sort.key || "").slice(0, 200), String(sort.date || "").slice(0, 20)],
+        terms: [...terms].map((entry) => entry.split("\u0000")),
+        keys: doc.keys,
+        facets: doc.facets,
+      };
     });
+    write(() => {
+      for (const { id, doc, terms, keys, facets } of rows) {
+        insertDoc.run(...doc);
+        for (const [term, , field] of terms) insertTerm.run(term, id, Number(field));
+        for (const key of keys) insertKey.run(key, id);
+        for (const [facet, value, label] of facets) insertFacet.run(facet, String(value).slice(0, 200), id, String(label).slice(0, 200));
+      }
+    });
+  }
+  write(() => {
+    for (const table of Object.keys(TABLES)) {
+      c.db.exec(`DROP TABLE ${table}`);
+      c.db.exec(`ALTER TABLE ${table}${NEXT} RENAME TO ${table}`);
+    }
+    c.db.exec("CREATE INDEX search_facet_doc ON search_facet(doc); CREATE INDEX search_doc_sort_title ON search_doc(kind,sort_title)");
     c.db.prepare("INSERT INTO search_state VALUES (1,?,?,?) ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,built_at=excluded.built_at,docs=excluded.docs").run(stamp, Date.now(), docs.length);
   });
-  return { rebuilt: true, docs: docs.length, ms: performance.now() - started };
+  return { rebuilt: true, docs: docs.length, ms: performance.now() - started, lockMs };
 }
 
 const keysOf = (...sources) => [...new Set(sources.flat().flatMap((value) => catalogueKeys(value).map((item) => item.key)))];
@@ -359,6 +409,7 @@ export function buildDocuments(c) {
       boost: KIND_BOOST.work,
       primary: [title, text(v.nickname), ...list(v.aliases), ...list(v.catalogue)],
       secondary: [...composers.map((k) => name(k.id)), ...composers.flatMap((k) => list(values.get(k.id)?.aliases)), text(v.key), text(v.form), ...(collectionsOf.get(id) || []).map(name)],
+      composers: composers.map((k) => name(k.id)),
       keys: workKeys.set(id, keysOf(title, list(v.catalogue), list(v.aliases), text(v.nickname))).get(id),
       facets: [...facets, ...dedupeFacets(recordingFacets.filter(([facet]) => facet !== "year" && facet !== "type")), ["owned", owned ? "owned" : "missing", owned ? "In your library" : "Not in your library"]],
       data: { nickname: text(v.nickname), form: text(v.form), catalogue: list(v.catalogue)[0] || "", date: text(v.date), recordings: groupsHere.length },
@@ -559,8 +610,44 @@ function wordMatches(c, word) {
     better(row.doc, row.field === FIELD.primary ? (exact ? 10 : 6) : exact ? 4 : 2.5);
   }
   const skel = skeleton(word);
-  if (skel) for (const row of c.db.prepare("SELECT doc FROM search_term WHERE term=? AND field=2").all(skel)) better(row.doc, 5);
+  if (skel) for (const row of c.db.prepare("SELECT doc,field FROM search_term WHERE term=? AND field>=2").all(skel)) better(row.doc, row.field === FIELD.skeleton ? 5 : 3);
+  if (!out.size) for (const term of misspelled(c, word)) for (const row of c.db.prepare("SELECT doc,field FROM search_term WHERE term=? AND field<2").all(term)) better(row.doc, row.field === FIELD.primary ? 3 : 2);
   return out;
+}
+
+// For a word nothing has: the indexed words one slip away ("beethovn",
+// "golberg", "pathetqiue"), or two in a word of eight letters or more. The
+// first letter is taken as right.
+function misspelled(c, word) {
+  if (word.length < 5 || /\d/.test(word)) return [];
+  const slips = slipsIn(word);
+  let best = slips + 1;
+  let found = [];
+  for (const { term } of c.db
+    .prepare("SELECT DISTINCT term FROM search_term WHERE term>=? AND term<? AND field<2 AND length(term) BETWEEN ? AND ?")
+    .iterate(word[0], word[0] + PREFIX_END, word.length - slips, word.length + slips)) {
+    const distance = editDistance(word, term, slips);
+    if (distance < best) [best, found] = [distance, []];
+    if (distance === best && distance <= slips) found.push(term);
+  }
+  return found;
+}
+
+export const slipsIn = (word) => (word.length < 5 ? 0 : word.length < 8 ? 1 : 2);
+// Letters missed, added, changed or swapped with the next, up to `most`.
+export function editDistance(a, b, most) {
+  let before = [];
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
+    }
+    if (Math.min(...row) > most) return most + 1;
+    [before, previous] = [previous, row];
+  }
+  return previous[b.length];
 }
 
 function keyMatchesDocs(c, key) {
@@ -594,8 +681,9 @@ export function normalizeFilters(raw) {
 // `accept(doc, data)` keeps only some documents (a list of conductors);
 // `sort` orders each section by relevance (the default), "title",
 // "catalogue", "date" or "date-desc", from the sort keys stored beside each
-// document.
-export function searchCatalogue(c, { q = "", filters = {}, kinds = null, limit = 8, offset = 0, ensure = true, browse = false, accept = null, sort = "relevance" } = {}) {
+// document. Among equals, the one with more recordings leads.
+// `countFacets: false` leaves the facets out.
+export function searchCatalogue(c, { q = "", filters = {}, kinds = null, limit = 8, offset = 0, ensure = true, browse = false, accept = null, sort = "relevance", countFacets = true } = {}) {
   const started = performance.now();
   // `ensure: false` inside a read-only snapshot: the caller brought the index
   // up to date first.
@@ -638,33 +726,40 @@ export function searchCatalogue(c, { q = "", filters = {}, kinds = null, limit =
     for (const row of c.db.prepare(`SELECT * FROM search_doc WHERE id IN (${chunk.map(() => "?").join(",")})`).all(...chunk)) docs.set(row.id, row);
   }
   const folded = fold(q);
+  const numbers = query.words.filter((word) => /^\d{1,2}$/.test(word));
   const ranked = [];
   for (const [id, weight] of scores) {
     const doc = docs.get(id);
     if (!doc || (kinds && !kinds.includes(doc.kind))) continue;
     const data = parse(doc.data, {});
     if (accept && !accept(doc, data)) continue;
-    const exact = folded && (fold(doc.title) === folded || fold(data.nickname) === folded) ? 25 : 0;
-    ranked.push({ doc, data, score: weight + doc.boost + exact + (doc.owned ? 2 : 0) });
+    // "Beethoven 5" is his Symphony No. 5 before his Op. 5, and before his
+    // other No. 5s.
+    const numbered = numbers.some((number) => new RegExp(`\\b(?:no|nr) ${number}\\b`).test(fold(doc.title))) ? (/\b(?:symphon|sinfon)/.test(fold(doc.title)) ? 4 : 2) : 0;
+    // A movement called just "Symphony" (Messiah's) is no reason to put its
+    // work above symphonies.
+    const exact = (doc.kind !== "movement" || folded.includes(" ")) && folded && (fold(doc.title) === folded || fold(data.nickname) === folded) ? 25 : 0;
+    ranked.push({ doc, data, score: weight + doc.boost + exact + numbered + (doc.owned ? 2 : 0) });
   }
-  // A recording that matched every word lifts its work: "Beethoven Levit"
-  // finds the sonatas Levit plays, not only his recordings.
-  const workDocs = new Map(ranked.filter((r) => r.doc.kind === "work").map((r) => [r.doc.ref, r]));
-  const viaRecording = new Map();
+  // A recording or movement that matched every word lifts its work:
+  // "Beethoven Levit" finds the sonatas Levit plays, and "Clair de lune" the
+  // Suite bergamasque.
+  const workDocs = new Set(ranked.filter((r) => r.doc.kind === "work").map((r) => r.doc.ref));
+  const lifted = new Map();
   for (const r of ranked) {
-    if (r.doc.kind !== "recording" || workDocs.has(r.doc.work_id)) continue;
-    const best = viaRecording.get(r.doc.work_id);
-    if (!best || best.score < r.score) viaRecording.set(r.doc.work_id, r);
+    if (!["recording", "movement"].includes(r.doc.kind) || workDocs.has(r.doc.work_id)) continue;
+    const score = r.score - KIND_BOOST[r.doc.kind] + KIND_BOOST.work - 4;
+    if (!(lifted.get(r.doc.work_id)?.score >= score)) lifted.set(r.doc.work_id, { score, via: r.doc.kind });
   }
-  if (viaRecording.size && (!kinds || kinds.includes("work"))) {
-    const ids = [...viaRecording.keys()];
-    for (let i = 0; i < ids.length; i += 500) {
-      const chunk = ids.slice(i, i + 500);
+  if (lifted.size && (!kinds || kinds.includes("work"))) {
+    const refs = [...lifted.keys()];
+    for (let i = 0; i < refs.length; i += 500) {
+      const chunk = refs.slice(i, i + 500);
       for (const doc of c.db.prepare(`SELECT * FROM search_doc WHERE kind='work' AND ref IN (${chunk.map(() => "?").join(",")})`).all(...chunk))
-        ranked.push({ doc, data: parse(doc.data, {}), score: viaRecording.get(doc.ref).score - KIND_BOOST.recording + KIND_BOOST.work - 4, via: "recording" });
+        ranked.push({ doc, data: parse(doc.data, {}), ...lifted.get(doc.ref) });
     }
   }
-  ranked.sort((a, b) => b.score - a.score || a.doc.title.localeCompare(b.doc.title) || a.doc.id - b.doc.id);
+  ranked.sort((a, b) => b.score - a.score || (b.data.recordings || 0) - (a.data.recordings || 0) || a.doc.title.localeCompare(b.doc.title) || a.doc.id - b.doc.id);
   if (SORTS[sort]) ranked.sort(SORTS[sort]);
   const sections = [];
   for (const [kind, title] of SECTIONS) {
@@ -672,7 +767,7 @@ export function searchCatalogue(c, { q = "", filters = {}, kinds = null, limit =
     if (!all.length) continue;
     sections.push({ id: kind, title, total: all.length, items: all.slice(offset, offset + limit).map(resultItem) });
   }
-  const facets = facetCounts(c, ranked.map((r) => r.doc.id), wanted);
+  const facets = !countFacets ? [] : facetCounts(c, ranked.map((r) => r.doc.id), wanted);
   return {
     version: 1,
     query: String(q),
@@ -706,15 +801,16 @@ function emptyResult(q, index, started) {
   return { version: 1, query: String(q), filters: {}, keys: [], total: 0, best: null, sections: [], facets: [], index: { docs: index.docs, rebuilt: index.rebuilt, buildMs: Math.round(index.ms) }, ms: Math.round(performance.now() - started) };
 }
 
-function resultItem({ doc, data, via }) {
+function resultItem({ doc, data, via, score }) {
   return {
+    score,
     id: `${doc.kind}:${doc.ref}`,
     kind: doc.kind,
     ref: doc.ref,
     workId: doc.work_id || null,
     title: doc.title,
     subtitle: doc.subtitle,
-    detail: via === "recording" ? [doc.detail, "Matched through a recording"].filter(Boolean).join(" · ") : doc.detail,
+    detail: via ? [doc.detail, `Matched through a ${via}`].filter(Boolean).join(" · ") : doc.detail,
     owned: doc.owned === 1,
     ...(doc.kind === "recording" && { realizations: data.realizations || [], albums: data.albums || [] }),
     ...(doc.kind === "release" && { albumId: doc.ref }),

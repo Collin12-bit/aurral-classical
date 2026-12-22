@@ -13,6 +13,7 @@ import { applyQueuedMutations } from "./work-pages.js";
 import { ALBUM_SCAN, PRIORITY, ingestRequests, modelFolder, pendingRequests, runAlbumScan, scanRoots } from "./album-scan.js";
 import { ALBUM_LIST, CRAWL, queueCrawlIfDue, runAlbumList, runCrawl } from "./crawl.js";
 import { IDENTIFY, RULES } from "./identify-queue.js";
+import { ensureSearchIndex } from "../search/engine.js";
 import { DATES, enqueueDatesIfIdle, runComposerDates } from "./composer-dates.js";
 import { PERFORMERS, enqueuePerformersIfIdle, runPerformerLookup } from "./performer-lookup.js";
 
@@ -399,6 +400,34 @@ async function verifyDaily(ctx, catalogue) {
   await fs.writeFile(marker, new Date().toISOString());
 }
 
+// The search index follows the catalogue once nothing but background lookups
+// waits. Those change a name at a time for hours, so while they go on it is
+// rebuilt only now and then. False once a rebuild failed: the next run tries
+// again, and searches use the index there is.
+const INDEX_EVERY_MS = 10 * 60_000;
+function refreshSearchIndex(ctx, catalogue) {
+  const { db } = catalogue;
+  const now = Date.now();
+  const waiting = (priority) =>
+    db
+      .prepare(
+        `SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write')
+         AND next_run_at<=? AND coalesce(json_extract(input,'$.priority'),0)>=? LIMIT 1`,
+      )
+      .get(now, priority);
+  if (waiting(0)) return true;
+  const built = db.prepare("SELECT built_at FROM search_state WHERE id=1").get()?.built_at ?? 0;
+  if (waiting(-1) && now - built < INDEX_EVERY_MS) return true;
+  try {
+    const { rebuilt, docs, ms, lockMs } = ensureSearchIndex(catalogue);
+    if (rebuilt) ctx.log?.(`Classical search index rebuilt: ${docs} entries in ${Math.round(ms)} ms, ${Math.round(lockMs)} of them writing`);
+    return true;
+  } catch (error) {
+    ctx.log?.(`Classical search index not rebuilt: ${error.message}`);
+    return false;
+  }
+}
+
 export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, crawl = true, batchSize = 200, checkpointMs = 10_000, sliceMs = SLICE_MS } = {}) {
   useOwnCredit(ctx.settings);
   const catalogue = await openCatalogue(modelFolder(ctx));
@@ -412,6 +441,7 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
   let english = crawl && minPriority == null;
   let dates = english;
   let performers = english;
+  let index = english;
   try {
     await verifyDaily(ctx, catalogue);
     for (;;) {
@@ -419,6 +449,7 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
       await ingestRequests(ctx, catalogue);
       await applyQueuedMutations(ctx, catalogue);
       if (crawl) await queueCrawlIfDue(ctx, catalogue);
+      if (index) index = refreshSearchIndex(ctx, catalogue);
       // The background run (the one that crawls) also looks up English
       // work names, once nothing else waits: once a run, so works MusicBrainz
       // didn't answer for wait for the next run rather than spin this one.

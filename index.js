@@ -37903,6 +37903,8 @@ function catalogueKeys(text6) {
 }
 
 // src/search/engine.js
+var FIELD = { primary: 0, secondary: 1, skeleton: 2, composerSkeleton: 3 };
+var KIND_BOOST = { work: 12, recording: 6, composer: 7, performer: 5, release: 3, movement: 1 };
 var FACETS = [
   ["composer", "Composer"],
   ["performer", "Performer"],
@@ -37918,8 +37920,10 @@ var FACETS = [
 ];
 var FACET_KEYS = new Set(FACETS.map(([key]) => key));
 var PERFORMER_ROLES = PERFORMING_ROLES;
+var ENSEMBLE_ROLES2 = /* @__PURE__ */ new Set(["orchestra", "ensemble", "choir"]);
 var ROLE_LABEL = { soloist: "Soloist", performer: "Performer", accompanist: "Accompanist", conductor: "Conductor", orchestra: "Orchestra", ensemble: "Ensemble", choir: "Choir", composer: "Composer", arranger: "Arranger", lyricist: "Lyricist" };
 var ROLE_RANK = Object.keys(ROLE_LABEL);
+var roleRank = (role) => ROLE_RANK.indexOf(role) + 1 || ROLE_RANK.length + 1;
 var LIVE = /\b(live|concert|recital|broadcast|in concert|konzert)\b/i;
 var text2 = (value) => typeof value === "string" ? value.trim() : Array.isArray(value) ? value.filter((v) => typeof v === "string").join("; ") : "";
 var list2 = (value) => Array.isArray(value) ? value.filter((v) => typeof v === "string" && v.trim()).map((v) => v.trim()) : typeof value === "string" && value.trim() ? [value.trim()] : [];
@@ -37930,6 +37934,20 @@ var parse2 = (value, fallback) => {
     return fallback;
   }
 };
+function catalogueStamp(c) {
+  const row2 = c.db.prepare(
+    `SELECT (SELECT coalesce(max(id),0) FROM audit_event) AS a,
+        (SELECT coalesce(max(rowid),0) FROM assertion) AS b,
+        (SELECT count(*) FROM entity WHERE deleted_at IS NULL) AS c,
+        (SELECT coalesce(max(updated_at),0) FROM entity) AS d,
+        (SELECT count(*)||':'||coalesce(max(rowid),0) FROM realization_item) AS e,
+        (SELECT coalesce(max(updated_at),0)||':'||count(*) FROM classification WHERE state='classical') AS f,
+        (SELECT coalesce(max(updated_at),0)||':'||count(*) FROM track_link WHERE state='active') AS g,
+        (SELECT count(*)||':'||coalesce(max(rowid),0)||':'||coalesce(sum(state='active'),0) FROM credit) AS h,
+        (SELECT count(*)||':'||coalesce(max(rowid),0) FROM relation) AS i`
+  ).get();
+  return `v6|${Object.values(row2).join("|")}`;
+}
 function resolvedValues(c) {
   const values = /* @__PURE__ */ new Map();
   for (const row2 of c.db.prepare(
@@ -38072,6 +38090,307 @@ function groupRecordings(recordings, state = null) {
     else groups.push({ key: recording.id, realizations: [recording] });
   }
   return groups;
+}
+function addTerms(terms, doc, value, field) {
+  for (const word of words2(value)) {
+    if (field !== FIELD.composerSkeleton) terms.add(`${word}\0${doc}\0${field}`);
+    const skeletonField = { [FIELD.primary]: FIELD.skeleton, [FIELD.composerSkeleton]: FIELD.composerSkeleton }[field];
+    const skel = skeletonField ? skeleton(word) : "";
+    if (skel) terms.add(`${skel}\0${doc}\0${skeletonField}`);
+  }
+}
+var TABLES = {
+  search_doc: `id INTEGER PRIMARY KEY, kind TEXT NOT NULL, ref TEXT NOT NULL, work_id TEXT, title TEXT NOT NULL,
+    subtitle TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', owned INTEGER NOT NULL DEFAULT 0,
+    boost REAL NOT NULL DEFAULT 0, data TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(data)),
+    sort_title TEXT NOT NULL DEFAULT '', sort_key TEXT NOT NULL DEFAULT '', sort_date TEXT NOT NULL DEFAULT '', UNIQUE(kind,ref)`,
+  search_term: "term TEXT NOT NULL, doc INTEGER NOT NULL, field INTEGER NOT NULL, PRIMARY KEY(term,doc,field)",
+  search_key: "key TEXT NOT NULL, doc INTEGER NOT NULL, PRIMARY KEY(key,doc)",
+  search_facet: "facet TEXT NOT NULL, value TEXT NOT NULL, doc INTEGER NOT NULL, label TEXT NOT NULL, PRIMARY KEY(facet,value,doc)"
+};
+var NEXT = "_next";
+var DOCS_A_WRITE = 250;
+function ensureSearchIndex(c, { force = false } = {}) {
+  const started = performance.now();
+  const stamp = catalogueStamp(c);
+  const state = c.db.prepare("SELECT stamp,docs FROM search_state WHERE id=1").get();
+  if (!force && state?.stamp === stamp) return { rebuilt: false, docs: state.docs, ms: performance.now() - started, lockMs: 0 };
+  const docs = buildDocuments(c);
+  let lockMs = 0;
+  const write = (work) => {
+    let locked;
+    transaction(c.db, () => {
+      locked = performance.now();
+      work();
+    });
+    lockMs = Math.max(lockMs, performance.now() - locked);
+  };
+  write(() => {
+    for (const [table, columns] of Object.entries(TABLES)) {
+      c.db.exec(`DROP TABLE IF EXISTS ${table}${NEXT}`);
+      c.db.exec(`CREATE TABLE ${table}${NEXT} (${columns})${table === "search_doc" ? "" : " WITHOUT ROWID"}`);
+    }
+  });
+  const insertDoc = c.db.prepare(`INSERT INTO search_doc${NEXT}(id,kind,ref,work_id,title,subtitle,detail,owned,boost,data,sort_title,sort_key,sort_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  const insertTerm = c.db.prepare(`INSERT OR IGNORE INTO search_term${NEXT} VALUES (?,?,?)`);
+  const insertKey = c.db.prepare(`INSERT OR IGNORE INTO search_key${NEXT} VALUES (?,?)`);
+  const insertFacet = c.db.prepare(`INSERT OR IGNORE INTO search_facet${NEXT} VALUES (?,?,?,?)`);
+  for (let from = 0; from < docs.length; from += DOCS_A_WRITE) {
+    const rows = docs.slice(from, from + DOCS_A_WRITE).map((doc, index) => {
+      const id = from + index + 1;
+      const sort = doc.sort || {};
+      const terms = /* @__PURE__ */ new Set();
+      for (const value of doc.primary) addTerms(terms, id, value, FIELD.primary);
+      for (const value of doc.secondary) addTerms(terms, id, value, FIELD.secondary);
+      for (const value of doc.composers || []) addTerms(terms, id, value, FIELD.composerSkeleton);
+      return {
+        id,
+        doc: [id, doc.kind, doc.ref, doc.workId ?? null, doc.title.slice(0, 500), doc.subtitle.slice(0, 500), doc.detail.slice(0, 500), doc.owned ? 1 : 0, doc.boost || 0, JSON.stringify(doc.data || {}), String(sort.title || "").slice(0, 200), String(sort.key || "").slice(0, 200), String(sort.date || "").slice(0, 20)],
+        terms: [...terms].map((entry) => entry.split("\0")),
+        keys: doc.keys,
+        facets: doc.facets
+      };
+    });
+    write(() => {
+      for (const { id, doc, terms, keys, facets } of rows) {
+        insertDoc.run(...doc);
+        for (const [term, , field] of terms) insertTerm.run(term, id, Number(field));
+        for (const key of keys) insertKey.run(key, id);
+        for (const [facet, value, label] of facets) insertFacet.run(facet, String(value).slice(0, 200), id, String(label).slice(0, 200));
+      }
+    });
+  }
+  write(() => {
+    for (const table of Object.keys(TABLES)) {
+      c.db.exec(`DROP TABLE ${table}`);
+      c.db.exec(`ALTER TABLE ${table}${NEXT} RENAME TO ${table}`);
+    }
+    c.db.exec("CREATE INDEX search_facet_doc ON search_facet(doc); CREATE INDEX search_doc_sort_title ON search_doc(kind,sort_title)");
+    c.db.prepare("INSERT INTO search_state VALUES (1,?,?,?) ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,built_at=excluded.built_at,docs=excluded.docs").run(stamp, Date.now(), docs.length);
+  });
+  return { rebuilt: true, docs: docs.length, ms: performance.now() - started, lockMs };
+}
+var keysOf = (...sources) => [...new Set(sources.flat().flatMap((value) => catalogueKeys(value).map((item) => item.key)))];
+function buildDocuments(c) {
+  const values = resolvedValues(c);
+  const tracks = classicalTracks(c);
+  const name = (id) => text2(values.get(id)?.name) || text2(values.get(id)?.title) || "";
+  const entities = c.db.prepare("SELECT id,kind FROM entity WHERE deleted_at IS NULL AND kind IN ('work','movement','person','ensemble','collection')").all();
+  const kindOf2 = new Map(entities.map((e) => [e.id, e.kind]));
+  const creditsOf = /* @__PURE__ */ new Map();
+  for (const row2 of c.db.prepare("SELECT target_id,contributor_id,role,instrument FROM credit WHERE state='active' ORDER BY position,id").iterate()) {
+    if (!kindOf2.has(row2.contributor_id)) continue;
+    if (!creditsOf.has(row2.target_id)) creditsOf.set(row2.target_id, []);
+    creditsOf.get(row2.target_id).push({ id: row2.contributor_id, role: row2.role, instrument: row2.instrument });
+  }
+  const movementsOf = /* @__PURE__ */ new Map();
+  const workOfMovement = /* @__PURE__ */ new Map();
+  for (const row2 of c.db.prepare("SELECT source_id,target_id FROM relation WHERE kind='movement' ORDER BY position,occurrence,id").iterate()) {
+    if (kindOf2.get(row2.source_id) !== "work" || !kindOf2.has(row2.target_id)) continue;
+    if (!movementsOf.has(row2.source_id)) movementsOf.set(row2.source_id, []);
+    movementsOf.get(row2.source_id).push(row2.target_id);
+    workOfMovement.set(row2.target_id, row2.source_id);
+  }
+  const collectionsOf = /* @__PURE__ */ new Map();
+  for (const row2 of c.db.prepare("SELECT source_id,target_id FROM relation WHERE kind='collection_member'").iterate()) {
+    if (!collectionsOf.has(row2.target_id)) collectionsOf.set(row2.target_id, []);
+    collectionsOf.get(row2.target_id).push(row2.source_id);
+  }
+  const recordings = ownedRecordings(c, tracks, values);
+  const groups = groupRecordings(recordings, reissueState(c));
+  const recordingsOf2 = /* @__PURE__ */ new Map();
+  for (const group of groups) {
+    const workId = group.realizations[0].workId;
+    if (!recordingsOf2.has(workId)) recordingsOf2.set(workId, []);
+    recordingsOf2.get(workId).push(group);
+  }
+  const composersOf2 = (workId) => (creditsOf.get(workId) || []).filter((k) => k.role === "composer");
+  const workTitle2 = (workId) => text2(values.get(workId)?.title) || "Untitled work";
+  const docs = [];
+  const workFacets = /* @__PURE__ */ new Map();
+  const workKeys = /* @__PURE__ */ new Map();
+  for (const { id } of entities.filter((e) => e.kind === "work")) {
+    const v = values.get(id) || {};
+    const title = workTitle2(id);
+    const composers = composersOf2(id);
+    const facets = [];
+    for (const k of composers) facets.push(["composer", k.id, name(k.id)]);
+    if (text2(v.period)) facets.push(["period", fold(v.period), text2(v.period)]);
+    if (text2(v.form)) facets.push(["form", fold(v.form), text2(v.form)]);
+    for (const instrument of list2(v.instrumentation)) facets.push(["instrument", fold(instrument), instrument]);
+    workFacets.set(id, facets);
+    const groupsHere = recordingsOf2.get(id) || [];
+    const recordingFacets = groupsHere.flatMap((group) => recordingGroupFacets(group, name));
+    const owned = groupsHere.length > 0;
+    docs.push({
+      kind: "work",
+      ref: id,
+      workId: id,
+      title,
+      subtitle: composers.map((k) => name(k.id)).filter(Boolean).join(", "),
+      detail: [text2(v.nickname) && `\u201C${text2(v.nickname)}\u201D`, owned ? `${groupsHere.length} recording${groupsHere.length === 1 ? "" : "s"}` : "Not in your library"].filter(Boolean).join(" \xB7 "),
+      owned,
+      boost: KIND_BOOST.work,
+      primary: [title, text2(v.nickname), ...list2(v.aliases), ...list2(v.catalogue)],
+      secondary: [...composers.map((k) => name(k.id)), ...composers.flatMap((k) => list2(values.get(k.id)?.aliases)), text2(v.key), text2(v.form), ...(collectionsOf.get(id) || []).map(name)],
+      composers: composers.map((k) => name(k.id)),
+      keys: workKeys.set(id, keysOf(title, list2(v.catalogue), list2(v.aliases), text2(v.nickname))).get(id),
+      facets: [...facets, ...dedupeFacets(recordingFacets.filter(([facet]) => facet !== "year" && facet !== "type")), ["owned", owned ? "owned" : "missing", owned ? "In your library" : "Not in your library"]],
+      data: { nickname: text2(v.nickname), form: text2(v.form), catalogue: list2(v.catalogue)[0] || "", date: text2(v.date), recordings: groupsHere.length },
+      sort: { title: sortTitle(v, title), key: sortKey(workKeys.get(id)), date: sortDate(v.date) }
+    });
+  }
+  for (const [workId, movements] of movementsOf) {
+    const title = workTitle2(workId);
+    const composers = composersOf2(workId).map((k) => name(k.id));
+    const owned = (recordingsOf2.get(workId) || []).length > 0;
+    movements.forEach((movement, index) => {
+      const v = values.get(movement) || {};
+      const movementTitle2 = text2(v.title) || `Movement ${index + 1}`;
+      docs.push({
+        kind: "movement",
+        ref: movement,
+        workId,
+        title: movementTitle2,
+        subtitle: [title, composers.join(", ")].filter(Boolean).join(" \xB7 "),
+        detail: "",
+        owned,
+        boost: KIND_BOOST.movement,
+        primary: [movementTitle2, ...list2(v.aliases)],
+        secondary: [title, text2(values.get(workId)?.nickname), ...composers],
+        keys: keysOf(title),
+        facets: [...workFacets.get(workId) || [], ["owned", owned ? "owned" : "missing", owned ? "In your library" : "Not in your library"]],
+        data: { position: index + 1 },
+        sort: { title: fold(movementTitle2), key: String(index + 1).padStart(6, "0"), date: "" }
+      });
+    });
+  }
+  for (const group of groups) {
+    const lead = group.realizations[0];
+    const work = values.get(lead.workId) || {};
+    const title = workTitle2(lead.workId);
+    const composers = composersOf2(lead.workId).map((k) => name(k.id));
+    const albums2 = [...new Set(group.realizations.map((r) => r.album).filter(Boolean))];
+    const years = group.realizations.map((r) => r.year).filter(Boolean);
+    const movements = movementsOf.get(lead.workId) || [];
+    const have = movements.filter((m) => group.realizations.some((r) => r.parts.has(m))).length;
+    const complete = have === movements.length;
+    const people = group.realizations.flatMap((r) => r.people).filter((p, at, all) => all.findIndex((other) => other.id === p.id) === at).slice(0, 40).map((p) => ({ id: p.id, role: p.role, instrument: p.instrument || null }));
+    docs.push({
+      kind: "recording",
+      ref: group.key,
+      workId: lead.workId,
+      title: lead.performerNames.join(", ") || albums2[0] || "Recording",
+      subtitle: [title, composers.join(", ")].filter(Boolean).join(" \xB7 "),
+      detail: [albums2.join(" / "), years.length ? Math.min(...years) : null, group.realizations.length > 1 ? `${group.realizations.length} releases` : null].filter(Boolean).join(" \xB7 "),
+      owned: true,
+      boost: KIND_BOOST.recording,
+      primary: [...lead.performerNames, ...lead.people.flatMap((p) => list2(values.get(p.id)?.aliases))],
+      secondary: [title, text2(work.nickname), ...list2(work.aliases), ...composers, ...albums2],
+      keys: keysOf(title, list2(work.catalogue), list2(work.aliases)),
+      facets: [...workFacets.get(lead.workId) || [], ...recordingGroupFacets(group, name), ...creditFacets(group.realizations.flatMap((r) => r.people)), ["type", complete ? "complete" : "partial", complete ? "Complete work" : "Excerpt or incomplete"], ["owned", "owned", "In your library"]],
+      sort: { title: fold(title), key: sortKey(workKeys.get(lead.workId)), date: years.length ? String(Math.min(...years)) : "" },
+      data: {
+        realizations: group.realizations.map((r) => r.id),
+        albums: [...new Set(group.realizations.flatMap((r) => r.albums))],
+        roles: Object.fromEntries(lead.people.map((p) => [p.id, p.role])),
+        performance: lead.performanceId,
+        work: title,
+        composers: composersOf2(lead.workId).map((k) => [k.id, name(k.id)]),
+        people,
+        have,
+        of: movements.length,
+        year: years.length ? Math.min(...years) : null
+      }
+    });
+  }
+  const roles2 = /* @__PURE__ */ new Map();
+  for (const [target, list_] of creditsOf)
+    for (const k of list_) {
+      if (!roles2.has(k.id)) roles2.set(k.id, { roles: /* @__PURE__ */ new Set(), credits: [], works: 0, recordings: 0 });
+      const entry = roles2.get(k.id);
+      entry.roles.add(k.role);
+      entry.credits.push(k);
+      if (kindOf2.get(target) === "work") entry.works++;
+      else entry.recordings++;
+    }
+  for (const [id, entry] of roles2) {
+    const v = values.get(id) || {};
+    const display = name(id);
+    if (!display) continue;
+    const isComposer2 = entry.roles.has("composer");
+    const performerRoles = [...entry.roles].filter((role) => PERFORMER_ROLES.has(role));
+    const facets = [];
+    if (isComposer2) facets.push(["composer", id, display]);
+    for (const role of performerRoles) {
+      facets.push(["performer", id, display]);
+      if (role === "conductor") facets.push(["conductor", id, display]);
+      if (ENSEMBLE_ROLES2.has(role)) facets.push(["ensemble", id, display]);
+    }
+    if (performerRoles.length) facets.push(...creditFacets(entry.credits.filter((k) => PERFORMER_ROLES.has(k.role))));
+    const common = { ref: id, title: display, owned: true, primary: [display, ...list2(v.aliases)], secondary: [], keys: [], facets: dedupeFacets(facets), sort: { title: sortTitle(v, display), key: "", date: sortDate(v.date) } };
+    const label = [...entry.roles].sort((a, b) => roleRank(a) - roleRank(b) || (a < b ? -1 : 1)).map((role) => ROLE_LABEL[role] || role).join(" \xB7 ");
+    const entity = kindOf2.get(id);
+    if (isComposer2) docs.push({ ...common, kind: "composer", subtitle: "Composer", detail: `${entry.works} work${entry.works === 1 ? "" : "s"}`, boost: KIND_BOOST.composer, data: { roles: [...entry.roles], entity } });
+    if (performerRoles.length) docs.push({ ...common, kind: "performer", subtitle: label, detail: "", boost: KIND_BOOST.performer, data: { roles: performerRoles, entity } });
+  }
+  const albums = /* @__PURE__ */ new Map();
+  for (const track of tracks.values()) {
+    if (!track.albumId) continue;
+    if (!albums.has(track.albumId)) albums.set(track.albumId, { title: text2(track.hints.album) || "Unknown album", artist: text2(track.hints.albumArtist || track.hints.artist), year: yearOf(track.hints.date) ?? yearOf(track.hints.year), tracks: 0, works: /* @__PURE__ */ new Set() });
+    albums.get(track.albumId).tracks++;
+  }
+  for (const recording of recordings) for (const album of recording.albums) albums.get(album)?.works.add(recording.workId);
+  for (const [albumId, album] of albums) {
+    const works = [...album.works];
+    docs.push({
+      kind: "release",
+      ref: albumId,
+      title: album.title,
+      subtitle: album.artist,
+      detail: [album.year, `${album.tracks} track${album.tracks === 1 ? "" : "s"}`].filter(Boolean).join(" \xB7 "),
+      owned: true,
+      boost: KIND_BOOST.release,
+      primary: [album.title],
+      secondary: [album.artist, ...works.map(workTitle2)],
+      keys: [.../* @__PURE__ */ new Set([...keysOf(album.title), ...works.flatMap((w) => workKeys.get(w) || [])])],
+      facets: dedupeFacets([...works.flatMap((w) => workFacets.get(w) || []), ...album.year ? [["year", String(album.year), String(album.year)]] : [], ["owned", "owned", "In your library"]]),
+      data: { works },
+      sort: { title: fold(album.title), key: "", date: album.year ? String(album.year) : "" }
+    });
+  }
+  return docs;
+}
+function recordingGroupFacets(group, name) {
+  const facets = [];
+  const credited = group.realizations.some((recording) => recording.people.length);
+  for (const recording of group.realizations) {
+    for (const person of recording.people) {
+      facets.push(["performer", person.id, person.name || name(person.id)]);
+      if (person.role === "conductor") facets.push(["conductor", person.id, person.name]);
+      if (ENSEMBLE_ROLES2.has(person.role)) facets.push(["ensemble", person.id, person.name]);
+    }
+    if (!credited) for (const performer of recording.taggedPerformers) facets.push(["performer", `name:${fold(performer)}`, performer]);
+    if (recording.year) facets.push(["year", String(recording.year), String(recording.year)]);
+    if (recording.live) facets.push(["type", "live", "Live"]);
+  }
+  return dedupeFacets(facets);
+}
+function creditFacets(credits2) {
+  const facets = [];
+  for (const credit of credits2) {
+    if (!PERFORMER_ROLES.has(credit.role)) continue;
+    facets.push(["role", credit.role, ROLE_LABEL[credit.role] || credit.role]);
+    if (text2(credit.instrument)) facets.push(["instrument", fold(credit.instrument), text2(credit.instrument)]);
+  }
+  return facets;
+}
+var sortTitle = (values, title) => fold(text2(values.sortName) || title);
+var sortKey = (keys = []) => keys[0] ? keys[0].replace(/\d+/g, (digits) => digits.padStart(6, "0")) : "";
+var sortDate = (value) => typeof value === "string" && /^\d{4}/.test(value.trim()) ? value.trim().slice(0, 10) : "";
+function dedupeFacets(facets) {
+  const seen = /* @__PURE__ */ new Set();
+  return facets.filter(([facet, value]) => !seen.has(`${facet}\0${value}`) && seen.add(`${facet}\0${value}`));
 }
 var last = (a, b) => a && b ? a.localeCompare(b) : a ? -1 : b ? 1 : 0;
 var natural = new Intl.Collator("en", { numeric: true });
@@ -47946,6 +48265,26 @@ async function verifyDaily(ctx, catalogue) {
   validateDatabase(catalogue.db);
   await fs13.writeFile(marker, (/* @__PURE__ */ new Date()).toISOString());
 }
+var INDEX_EVERY_MS = 10 * 6e4;
+function refreshSearchIndex(ctx, catalogue) {
+  const { db } = catalogue;
+  const now = Date.now();
+  const waiting = (priority) => db.prepare(
+    `SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write')
+         AND next_run_at<=? AND coalesce(json_extract(input,'$.priority'),0)>=? LIMIT 1`
+  ).get(now, priority);
+  if (waiting(0)) return true;
+  const built = db.prepare("SELECT built_at FROM search_state WHERE id=1").get()?.built_at ?? 0;
+  if (waiting(-1) && now - built < INDEX_EVERY_MS) return true;
+  try {
+    const { rebuilt, docs, ms, lockMs } = ensureSearchIndex(catalogue);
+    if (rebuilt) ctx.log?.(`Classical search index rebuilt: ${docs} entries in ${Math.round(ms)} ms, ${Math.round(lockMs)} of them writing`);
+    return true;
+  } catch (error) {
+    ctx.log?.(`Classical search index not rebuilt: ${error.message}`);
+    return false;
+  }
+}
 async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = true, batchSize = 200, checkpointMs = 1e4, sliceMs = SLICE_MS } = {}) {
   useOwnCredit(ctx.settings);
   const catalogue = await openCatalogue(modelFolder(ctx));
@@ -47955,6 +48294,7 @@ async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = t
   let english = crawl && minPriority == null;
   let dates = english;
   let performers = english;
+  let index = english;
   try {
     await verifyDaily(ctx, catalogue);
     for (; ; ) {
@@ -47962,6 +48302,7 @@ async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = t
       await ingestRequests(ctx, catalogue);
       await applyQueuedMutations(ctx, catalogue);
       if (crawl) await queueCrawlIfDue(ctx, catalogue);
+      if (index) index = refreshSearchIndex(ctx, catalogue);
       if (english && enqueueEnglishNamesIfIdle(catalogue)) english = false;
       if (dates && typeof ctx.resolver?.getArtist === "function" && enqueueDatesIfIdle(catalogue)) dates = false;
       if (performers && typeof ctx.resolver?.getRecording === "function" && enqueuePerformersIfIdle(catalogue)) performers = false;

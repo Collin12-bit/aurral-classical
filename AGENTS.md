@@ -20,13 +20,14 @@ rules a change must keep.
 | `src/model/album-groups.js` | The **By work** tab: reads the catalogue (never writes it) and answers Aurral's `albumGroups` call |
 | `src/model/work-pages.js`, `src/model/page-keys.js` | Work pages (`page`: a work, all its recordings, one recording, its About), their favourite and pick buttons, and the page keys |
 | `src/model/composer-pages.js`, `src/model/composers.js` | Composer pages (`page: "composers/…"`) and the works on a composer's artist page (`sections.artist`); which composers and works are in the Library, and which composer an artist is |
+| `src/search/engine.js`, `src/search/normalize.js` | The search index over the catalogue, rebuilt by the model worker, and searching it |
 | `src/model/composer-dates.js` | The background lookup of when each composer lived |
 | `src/model/admin-page.js`, `src/model/admin-changes.js` | The admin page (`page: "admin"`, admins only) and the changes its buttons make |
 | `src/page-actions.js` | The pages' buttons, as the manifest declares them |
 | `src/model/album-scan.js` | Album scans: an album page's request, reading its files' tags, and reconciling, classifying and matching that one album |
 | `src/model/crawl.js` | The background crawl of Aurral's Library API (never MusicBrainz), queueing scans of albums that changed |
 | `src/model/runtime.js` | The model worker's job loop, MusicBrainz identification and English work names |
-| `src/model/` (the rest), `src/search/engine.js` | The classical catalogue: SQLite schema and migrations, jobs, reconcile, classification, matching works from tags, and the album presentation |
+| `src/model/` (the rest) | The classical catalogue: SQLite schema and migrations, jobs, reconcile, classification, matching works from tags, and the album presentation |
 | `index.js` | **Built** from `src/` with dependencies bundled; Aurral loads this file |
 | `test/` | `node:test` suites with fake MusicBrainz, slskd and Aurral (`test/helpers.js`) |
 | `scripts/mcp.mjs`, `src/dev.js` | Optional: install a `classical-dev` build through Aurral's plugin developer tools |

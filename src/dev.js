@@ -17,6 +17,7 @@ import { backupDatabase, transaction } from "./model/database.js";
 import { autoMatchTaggedWorks, mergeDuplicateAutoWorks } from "./model/auto-match.js";
 import { reconcileAlbum, classify } from "./model/reconcile.js";
 import { DATES, undatedComposers } from "./model/composer-dates.js";
+import { ensureSearchIndex } from "./search/engine.js";
 import { ModelJobs } from "./model/jobs.js";
 import { retireVersion } from "./model/runtime.js";
 import { workPageKey } from "./model/work-pages.js";
@@ -469,6 +470,16 @@ export default {
         minPriority: Number.isInteger(input.minPriority) ? input.minPriority : null,
       });
       return { ms: Date.now() - started, status: await modelStatus(ctx) };
+    },
+
+    // Builds the search index now, timed.
+    async searchIndex(input) {
+      const c = await openCatalogue(path.join(input.dataFolder, "model"));
+      try {
+        return ensureSearchIndex(c, { force: input.force === true });
+      } finally {
+        c.close();
+      }
     },
 
     // Looks composers' dates up now, ahead of every other job, for up to
