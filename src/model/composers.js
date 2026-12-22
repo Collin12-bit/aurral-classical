@@ -155,6 +155,13 @@ export function withRecordings(c, works) {
       .sort((a, b) => (b.year || 0) - (a.year || 0) || a.title.localeCompare(b.title, "en") || Number(a.id) - Number(b.id)),
   };
 }
+// "Daniil Trifonov, Franz Liszt" in one tag is two people; "Trifonov,
+// Daniil" is one.
+const eachName = (name) => {
+  const parts = name.split(/\s*[,;]\s+/).filter(Boolean);
+  return parts.every((part) => part.includes(" ")) ? parts : [name];
+};
+
 // Those albums without their composers among the performers: many files
 // list the composer as an artist ("Frédéric Chopin; Yunchan Lim").
 export function withoutComposers(c, albums) {
@@ -170,7 +177,7 @@ export function withoutComposers(c, albums) {
     composers.set(album, [...(composers.get(album) || []), resolvedName(c, id, "name")].filter((name) => typeof name === "string"));
   return albums.map((album) => {
     const names = composers.get(String(album.id)) || [];
-    return { ...album, performers: album.performers.filter((name) => !names.some((composer) => fold(composer) === fold(name) || spellingsAgree(composer, name))) };
+    return { ...album, performers: [...new Set(album.performers.flatMap(eachName))].filter((name) => !names.some((composer) => fold(composer) === fold(name) || spellingsAgree(composer, name))) };
   });
 }
 

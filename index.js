@@ -45731,6 +45731,10 @@ function withRecordings(c, works) {
     albums: [...albums.values()].map((album) => ({ ...album, performers: [...album.performers] })).sort((a, b) => (b.year || 0) - (a.year || 0) || a.title.localeCompare(b.title, "en") || Number(a.id) - Number(b.id))
   };
 }
+var eachName = (name) => {
+  const parts = name.split(/\s*[,;]\s+/).filter(Boolean);
+  return parts.every((part2) => part2.includes(" ")) ? parts : [name];
+};
 function withoutComposers(c, albums) {
   const composers = /* @__PURE__ */ new Map();
   for (const { album, id } of c.db.prepare(
@@ -45742,7 +45746,7 @@ function withoutComposers(c, albums) {
     composers.set(album, [...composers.get(album) || [], resolvedName(c, id, "name")].filter((name) => typeof name === "string"));
   return albums.map((album) => {
     const names = composers.get(String(album.id)) || [];
-    return { ...album, performers: album.performers.filter((name) => !names.some((composer) => fold(composer) === fold(name) || spellingsAgree(composer, name))) };
+    return { ...album, performers: [...new Set(album.performers.flatMap(eachName))].filter((name) => !names.some((composer) => fold(composer) === fold(name) || spellingsAgree(composer, name))) };
   });
 }
 var mostRecorded = (works) => works.map((work, index) => ({ work, index })).sort((a, b) => b.work.recordings - a.work.recordings || a.index - b.index).map(({ work }) => work);

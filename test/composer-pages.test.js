@@ -367,6 +367,9 @@ test("an album's performers leave out the composers on it", async (t) => {
   const { model } = await setup(t);
   const [album] = await model((c) => withoutComposers(c, [{ id: "801", performers: ["Ludwig van Beethoven", "Berliner Philharmoniker"] }]));
   assert.deepEqual(album.performers, ["Berliner Philharmoniker"]);
+  // Several people in one tag, and one written surname first.
+  const [joined] = await model((c) => withoutComposers(c, [{ id: "801", performers: ["Daniil Trifonov", "Daniil Trifonov, Ludwig van Beethoven", "Mork, Truls"] }]));
+  assert.deepEqual(joined.performers, ["Daniil Trifonov", "Mork, Truls"]);
 });
 
 test("a biography opens without its pronunciation and dates", () => {
