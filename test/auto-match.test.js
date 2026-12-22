@@ -12,7 +12,7 @@ import {
   resolvedName,
   workKey,
 } from "../src/model/auto-match.js";
-import { renderWork } from "../src/model/presentation.js";
+import { workData } from "../src/model/presentation.js";
 
 async function setup(t) {
   const folders = await tempFolders();
@@ -87,7 +87,7 @@ test("two albums of the same work share one work, one composer and its movements
   assert.equal(count(c, "person"), 1);
   assert.equal(count(c, "movement"), 4);
   const work = c.db.prepare("SELECT id FROM entity WHERE kind='work'").get().id;
-  const view = renderWork(c, work, { id: 1, role: "user" });
+  const view = workData(c, work, { id: 1, role: "user" });
   assert.equal(view.recordings.length, 2);
   assert.ok(view.recordings.every((r) => r.complete));
   assert.deepEqual(
@@ -107,7 +107,7 @@ test("two albums of the same work share one work, one composer and its movements
   assert.equal(autoMatchTaggedWorks(c, {}).created, 1);
   assert.equal(autoMatchTaggedWorks(c, {}).created, 0);
   assert.equal(count(c, "work"), 1);
-  assert.equal(renderWork(c, work, { id: 1, role: "user" }).recordings.length, 3);
+  assert.equal(workData(c, work, { id: 1, role: "user" }).recordings.length, 3);
 });
 
 test("an album whose movements can't be mapped is a recording of the work on no movement, not duplicated", async (t) => {
@@ -177,7 +177,7 @@ test("duplicates created by the old per-album rule are merged without losing pic
   assert.equal(count(c, "work"), 1);
   assert.equal(count(c, "person"), 1);
   assert.equal(count(c, "movement"), 4);
-  const view = renderWork(c, works[0].work, { id: 1, role: "user" });
+  const view = workData(c, works[0].work, { id: 1, role: "user" });
   assert.equal(view.recordings.length, 2);
   assert.ok(view.recordings.every((r) => r.complete));
   assert.equal(view.favourite, true);

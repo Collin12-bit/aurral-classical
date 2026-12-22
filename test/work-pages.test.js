@@ -548,13 +548,18 @@ test("covers: each recording's album art, from the release group Aurral has for 
       players.artworkUrl,
       "https://assets.fanart.tv/fanart/vienna.jpg",
     );
-    assert.deepEqual(players.destination, { type: "artist", mbid: VIENNA });
-  } else
-    assert.deepEqual(
-      players.destination,
-      { type: "artist", artistId: 56 },
-      "by Library artist where it has no MBID",
-    );
+  }
+  assert.match(players.destination.page, /^people\//);
+  const theirs = await plugin.page(
+    page(LISTENER, { api, page: players.destination.page }),
+  );
+  assert.deepEqual(
+    theirs.header.destination,
+    rows[0].title === "Wiener Philharmoniker"
+      ? { type: "artist", mbid: VIENNA }
+      : { type: "artist", artistId: 56 },
+    "by Library artist where it has no MBID",
+  );
   assert.equal(
     asked.filter(([url]) => url.startsWith("/api/library/albums/")).length,
     count,

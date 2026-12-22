@@ -18,7 +18,7 @@ export const OWNED_WORKS = `credit x JOIN entity w ON w.id=x.target_id AND w.kin
 export const hasOwnedWork = (c, composerId) =>
   Boolean(c.db.prepare(`SELECT 1 FROM ${OWNED_WORKS} AND x.contributor_id=? LIMIT 1`).get(composerId));
 
-const artistId = (c, id) =>
+export const mbidOf = (c, id) =>
   c.db
     .prepare("SELECT record_id FROM external_identity WHERE entity_id=? AND provider='musicbrainz' AND record_kind='artist' AND state='active' LIMIT 1")
     .get(id)
@@ -33,7 +33,7 @@ export function readComposer(c, id) {
     id,
     name: typeof name === "string" && name.trim() ? name.trim() : "Unknown composer",
     aliases: strings(resolvedName(c, id, "aliases")),
-    mbid: artistId(c, id),
+    mbid: mbidOf(c, id),
     life: JSON.parse(row.data).life || null,
   };
 }
@@ -228,13 +228,17 @@ const LIST_OF_NAMES = /[;,&/+]|\s(?:and|und|et|with|feat\.?)\s/i;
 // with another MusicBrainz ID than the composer's, or whom the catalogue
 // holds as someone else (Karl Böhm, beside the composer Carl Bohm), isn't
 // them, and a surname alone ("Glass") or a list of names is no spelling.
-export function composerFinder(c) {
+//
+// The same rules find a performer (performers.js): `roles` are the credits
+// that make someone one, `owns` whether the Library has theirs, and
+// `spelled` whose name may be another spelling.
+export function artistFinder(c, { roles, owns, spelled = () => true }) {
   let people = null;
   const everyone = () => {
     const aliases = c.db.prepare("SELECT text FROM alias WHERE entity_id=?");
     return (people ??= c.db
       .prepare(
-        `SELECT e.id,EXISTS(SELECT 1 FROM credit k WHERE k.contributor_id=e.id AND k.role='composer' AND k.state='active') AS composer
+        `SELECT e.id,e.kind,EXISTS(SELECT 1 FROM credit k WHERE k.contributor_id=e.id AND k.role IN (${roles}) AND k.state='active') AS credited
          FROM entity e WHERE e.kind IN ('person','ensemble') AND e.deleted_at IS NULL`,
       )
       .all()
@@ -247,7 +251,7 @@ export function composerFinder(c) {
     `SELECT x.entity_id AS id FROM external_identity x JOIN entity e ON e.id=x.entity_id AND e.deleted_at IS NULL
      WHERE x.provider='musicbrainz' AND x.record_kind='artist' AND x.state='active' AND x.record_id=?`,
   );
-  const owned = (id) => (hasOwnedWork(c, id) ? id : null);
+  const owned = (id) => (owns(c, id) ? id : null);
   return (artist) => {
     const mbid = String(artist?.mbid || "").toLowerCase();
     const identified = mbid && known.get(mbid);
@@ -256,12 +260,13 @@ export function composerFinder(c) {
     const key = fold(name);
     if (!key) return null;
     let found = everyone().filter((person) => person.keys.includes(key));
-    if (found.length) found = found.filter((person) => person.composer);
+    if (found.length) found = found.filter((person) => person.credited);
     else if (!LIST_OF_NAMES.test(name) && !bareSurname(name))
-      found = everyone().filter((person) => person.composer && person.names.some((other) => !bareSurname(other) && spellingsAgree(other, name)));
+      found = everyone().filter((person) => person.credited && spelled(person) && person.names.some((other) => !bareSurname(other) && spellingsAgree(other, name)));
     if (found.length !== 1) return null;
-    const other = artistId(c, found[0].id);
+    const other = mbidOf(c, found[0].id);
     return mbid && other && other !== mbid ? null : owned(found[0].id);
   };
 }
+export const composerFinder = (c) => artistFinder(c, { roles: "'composer'", owns: hasOwnedWork });
 export const composerOfArtist = (c, artist) => composerFinder(c)(artist);

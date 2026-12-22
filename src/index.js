@@ -13,7 +13,9 @@ import { pruneCache } from "./store.js";
 import { albumGroups } from "./model/album-groups.js";
 import { workAction, workPage } from "./model/work-pages.js";
 import { homePage } from "./model/home-pages.js";
-import { artistSection, composerPage } from "./model/composer-pages.js";
+import { composerPage } from "./model/composer-pages.js";
+import { goToWork } from "./model/go-to-work.js";
+import { artistSection, personPage } from "./model/people-pages.js";
 import { searchResults } from "./model/search.js";
 import { ADMIN_PAGE, adminAction, adminPage } from "./model/admin-page.js";
 import { hostHas, parsePageKey } from "./model/page-keys.js";
@@ -217,17 +219,19 @@ export default {
   // An album's By work tab, from the classical catalogue.
   albumGroups: (input) => albumGroups(input, { startWorker: () => modelInBackground(makeContext(input)), log }),
 
-  // A work's pages (`works/<workId>`), a composer's (`composers/<id>`), and
-  // the admin page (`admin`).
+  // A work's pages (`works/<workId>`), a composer's (`composers/<id>`), a
+  // performer's (`people/<id>`), the home page and its lists, and the admin
+  // page (`admin`).
   page(input) {
     if (input?.page === ADMIN_PAGE) return adminPage(input, { declared: PAGE_ACTIONS });
     const key = parsePageKey(input?.page);
     if (key?.composerId) return composerPage(input);
+    if (key?.personId) return personPage(input);
     if (key && !key.workId) return homePage(input);
     return workPage(input, { declared: PAGE_ACTIONS });
   },
 
-  // A composer's works, on their Aurral artist page.
+  // A composer's works and a performer's recordings, on their Aurral artist page.
   sections: { artist: (input) => artistSection(input) },
 
   // Works and composers in Aurral's search.
@@ -287,6 +291,9 @@ export default {
       });
       return { message };
     },
+
+    // Opens the page of the work a track plays.
+    "classical-go-to-work": (input) => goToWork(input),
 
     // A dialog of links to the album's release and works on MusicBrainz.
     "classical-work-links": (input) => albumWorkLinks(input),

@@ -13,7 +13,7 @@ import { fileCollectionsFromTags, releaseRangeWorks, recordTaggedLeaves, splitTi
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, classify } from "../src/model/reconcile.js";
-import { renderAlbumPresentation, renderWork, workData } from "../src/model/presentation.js";
+import { renderAlbumPresentation, workData } from "../src/model/presentation.js";
 import { catalogueNumber } from "../src/works.js";
 import path from "node:path";
 
@@ -1346,7 +1346,7 @@ test("matching: a work made with several variations a movement gets a movement p
   // counts every recording complete.
   assert.deepEqual(renderAlbumPresentation(c, "combined").groups.map((group) => group.items.map((item) => item.title)), [["Introduction: Allegro vivace / I. (Precedente)", "Theme: L'istesso tempo / II. L'istesso tempo / III. L'istesso tempo", "IV. Più vivo"]]);
   assert.deepEqual(renderAlbumPresentation(c, "trifonov").groups.map((group) => group.items.length), [5]);
-  const page = renderWork(c, work, { id: 1, role: "admin" });
+  const page = workData(c, work, { id: 1, role: "admin" });
   assert.equal(page.work.movements.length, 6);
   assert.deepEqual(page.recordings.map((recording) => [recording.items.length, recording.complete]).sort(), [[3, true], [5, true], [6, true]]);
   assert.equal(c.db.prepare("SELECT COUNT(*) AS n FROM review_item WHERE status='open' AND json_extract(evidence,'$.reason')='movement-mismatch'").get().n, 0);

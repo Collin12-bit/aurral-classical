@@ -50,7 +50,7 @@ const card = (album, covers) =>
   });
 
 // The catalogue as `read` sees it, or null when there is none to read.
-async function reading(input, read) {
+export async function reading(input, read) {
   const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
   if (!c) return null;
   try {
@@ -213,12 +213,13 @@ export function artistsNamed(artists, name) {
   return same ? [[fold(name), same]] : [...artists].filter(([other]) => !bareSurname(other) && spellingsAgree(other, name));
 }
 
-// The one of them whose page would show this composer's works.
-async function libraryArtist(input, composer) {
+// The one of them whose artist page the plugin takes for this composer, or
+// with `find` for this performer.
+export async function libraryArtist(input, composer, find = composerOfArtist) {
   if (!input.api?.url || !input.api?.key) return null;
   const spelled = artistsNamed(await libraryArtists(input.api), composer.name);
   if (!spelled.length) return null;
-  const theirs = await reading(input, (c) => spelled.filter(([name, artist]) => composerOfArtist(c, { name, mbid: artist.mbid }) === composer.id));
+  const theirs = await reading(input, (c) => spelled.filter(([name, artist]) => find(c, { name, mbid: artist.mbid }) === composer.id));
   return theirs?.length === 1 ? theirs[0][1] : null;
 }
 
@@ -275,9 +276,9 @@ export async function composerPage(input) {
   );
 }
 
-// sections.artist({ artist }): the works of the composer this artist is, or
-// null. Where the host has no plugin pages, the works are listed unlinked.
-export async function artistSection(input) {
+// For sections.artist({ artist }): the works of the composer this artist is,
+// or null. Where the host has no plugin pages, the works are listed unlinked.
+export async function worksSection(input) {
   const data = await reading(input, (c) => {
     const id = composerOfArtist(c, input?.artist);
     if (!id) return null;
@@ -286,15 +287,11 @@ export async function artistSection(input) {
   });
   if (!data) return null;
   const links = hostHas(input, "pages");
-  return {
-    sections: [
-      compact({
-        type: "links",
-        id: "works",
-        title: "Works",
-        items: data.shown.map((work) => row(work, links)),
-        more: links ? { label: data.total > data.shown.length ? `See all ${data.total}` : "See all", destination: toPage(composerPageKey(data.id)) } : undefined,
-      }),
-    ],
-  };
+  return compact({
+    type: "links",
+    id: "works",
+    title: "Works",
+    items: data.shown.map((work) => row(work, links)),
+    more: links ? { label: data.total > data.shown.length ? `See all ${data.total}` : "See all", destination: toPage(composerPageKey(data.id)) } : undefined,
+  });
 }

@@ -9,7 +9,7 @@ import { Metadata } from "../src/model/metadata.js";
 import { reconcile, classify } from "../src/model/reconcile.js";
 import { autoMatchTaggedWorks } from "../src/model/auto-match.js";
 import { contributorFor, contributorIndex, deriveCredits, performerNames, trackCredits } from "../src/model/contributors.js";
-import { renderWork } from "../src/model/presentation.js";
+import { workData } from "../src/model/presentation.js";
 
 async function catalogueWith(t, albums) {
   const folders = await tempFolders();
@@ -98,7 +98,7 @@ test("matching derives performer credits once, as unreviewed records, and reuses
   ]);
   // The work page lists them.
   const work = c.db.prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").get().id;
-  assert.deepEqual(renderWork(c, work, { id: 1, role: "user" }).recordings.map((r) => r.label).sort(), [
+  assert.deepEqual(workData(c, work, { id: 1, role: "user" }).recordings.map((r) => r.label).sort(), [
     "Herbert von Karajan, Berliner Philharmoniker · karajan",
     "Wiener Philharmoniker, Carlos Kleiber · kleiber",
   ]);

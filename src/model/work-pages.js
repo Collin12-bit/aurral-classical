@@ -22,9 +22,11 @@ import {
 import { fold } from "../search/normalize.js";
 import { applyAdminMutation } from "./admin-changes.js";
 import { hasOwnedWork } from "./composers.js";
+import { isPerformer } from "./performers.js";
 import {
   aboutPageKey,
   composerPageKey,
+  personPageKey,
   hostHas,
   isUuid,
   parsePageKey,
@@ -85,7 +87,7 @@ const ROLES = {
   ensemble: "Ensemble",
   choir: "Choir",
 };
-const part = (credit) => {
+export const part = (credit) => {
   const instrument =
     typeof credit.instrument === "string" ? credit.instrument.trim() : "";
   return instrument
@@ -149,10 +151,17 @@ export function readWork(c, workId, user) {
       ...credit,
       mbid: artist.get(credit.id)?.record_id || "",
     }));
+  const performers = new Map();
+  const performs = (id) => {
+    if (!performers.has(id)) performers.set(id, isPerformer(c, id));
+    return performers.get(id);
+  };
   // Covers come from Aurral after the read (see addPictures).
   const recordings = data.recordings.map((recording) => ({
     ...recording,
-    credits: withMbid(recording.credits),
+    credits: withMbid(recording.credits).map((credit) =>
+      performs(credit.id) ? { ...credit, page: personPageKey(credit.id) } : credit,
+    ),
     artworkUrl: null,
   }));
   return {
@@ -930,8 +939,8 @@ export function buildRecordingPage(
         : [];
     });
   // On this recording: the composer, then who plays it, each with their
-  // portrait and their part beside the chevron. The composer opens their page
-  // here, a performer their artist page.
+  // portrait and their part beside the chevron. Each opens their page here, or
+  // without one their artist page.
   const people = [
     ...work.credits.filter((credit) => credit.role === "composer"),
     ...recording.credits.filter((credit) => credit.role !== "composer"),

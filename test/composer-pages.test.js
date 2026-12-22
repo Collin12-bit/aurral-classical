@@ -213,7 +213,7 @@ test("a work's header and its composer's row open the composer's page", async (t
   const [first, ...players] = sectionOf(recording, "people").items;
   assert.equal(first.meta, "Composer");
   assert.deepEqual(first.destination, theirs);
-  assert.ok(players.every((item) => item.destination?.type !== "page"), "performers still open their artist page");
+  assert.ok(players.length && players.every((item) => /^people\//.test(item.destination?.page)), "performers open theirs");
   assert.deepEqual(recording.header.destination, { type: "page", page: `works/${work}` });
 });
 
@@ -227,7 +227,7 @@ test("the artist section: a composer's works by MusicBrainz ID or name, with a w
   assert.deepEqual(answer.sections[0].more, { label: "See all", destination: { type: "page", page: `composers/${composer}` } });
   assert.ok(await section({ id: null, name: "Ludwig van Beethoven" }), "by name, without an ID");
   assert.equal(await section({ name: "Ludwig van Beethoven", mbid: OTHER }), null, "another artist of that name");
-  assert.equal(await section({ name: "Berliner Philharmoniker" }), null, "a performer who isn't a composer");
+  assert.deepEqual((await section({ name: "Berliner Philharmoniker" })).sections.map((one) => one.id), ["recordings"], "a performer who isn't a composer");
   assert.equal(await section({ name: "Someone Else" }), null);
   // A host without plugin pages has nothing to open.
   const unlinked = await section({ name: "Ludwig van Beethoven" }, { hostFeatures: ["sections"] });

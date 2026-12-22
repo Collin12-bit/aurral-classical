@@ -10,6 +10,8 @@ and downloads classical albums from Soulseek through your slskd.
 - **Work pages**: a page for each work, with every recording of it in your Library, your favourites and your recording of each.
 - **Home page**: **Classical** in your Library, with your favourites, what was added last, every composer and every form.
 - **Composer pages**: a page for each composer with music in your Library, and their works on their Aurral artist page.
+- **Performer pages**: a page for each soloist, conductor, orchestra and ensemble, with your recordings of them by composer.
+- **Go to work**: a track menu item that opens the page of the work it plays.
 - **Search**: your classical works and their composers in Aurral's own search.
 - **Admin page**: what the classical catalogue holds, and what its rules decided or left out, with an admin's overrides.
 - **slskd download source**: finds the exact recording, never just the composer's name.
@@ -86,7 +88,8 @@ takes a while, because musicbrainz.org limits how fast the plugin can look files
   saved before it first changed each file, and leaves those recordings alone until
   they're tagged as classical again. It can also recover the MusicBrainz track
   credit for files whose tags match the plugin's output when the original is missing.
-
+- **Go to work** (track menu): opens the [page](#work-pages) of the work the track plays.
+  When it plays several, it opens the first and names the others.
 - **Classical catalogue** (album menu, admins): opens the [admin page](#admin-page).
 
 Both tag items write at once, without a preview. Reload Aurral's web page after turning the
@@ -185,8 +188,8 @@ Choosing a recording opens its own page, headed by its cover, the composer, the
 work and who plays it. Under that are its movements, each playable on its own;
 when it was released, how long it is and its label; **From the album**, with each
 album's cover; and **On this recording**: the composer and performers with their
-portraits and parts, the composer opening [their page](#composer-pages) and each
-performer their artist page. A performer the catalogue has
+portraits and parts, the composer and each performer opening their page
+([composers](#composer-pages), [performers](#performer-pages)). A performer the catalogue has
 no MusicBrainz artist for is found by name among the Library's artists. Who plays
 comes from the tags at first. Once nothing else waits, the background worker asks
 MusicBrainz once per recording for its conductor, orchestra, soloists and their
@@ -346,11 +349,32 @@ A work counts when a recording of it is on a classical track in the Library now.
 On a composer's own artist page in Aurral, **Works** lists up to 10 of them, and
 **See all** opens the composer's page. The plugin knows the composer by MusicBrainz ID,
 or by name (in any spelling it would join, like Fryderyk and Frédéric Chopin) when only
-one composer has it. Anyone else's artist page shows nothing.
+one composer has it.
 
 When a composer lived comes from MusicBrainz: once nothing else waits, the background
 worker asks once for each composer whose MusicBrainz ID it knows. Until then, and for
 the others, the page leaves the dates out.
+
+## Performer pages
+
+Everyone credited with playing or conducting a recording in your Library has a page: a
+soloist, conductor, orchestra, choir or ensemble. Open it from **On this recording** on a
+recording's page. It has their portrait, what they mostly do, how many recordings you have,
+and a link to their Aurral artist page.
+
+- Their recordings are grouped by composer, most recordings first, five of each. Each row
+  has the work, who else plays and the year, and opens the recording. **See all** lists the
+  rest by catalogue number, 50 a page.
+- **More composers** lists the composers past the tenth.
+
+On their own artist page in Aurral, **Classical recordings** lists up to 10 of those
+composers. A composer who also plays (Rachmaninoff) has **Works** and **Classical
+recordings** there.
+
+Many files list a work's composer as one of its artists. So nobody who died before 1890
+counts as a performer, and a composer counts as playing their own work only when MusicBrainz
+or an admin credits them for it, or when the tags name nobody else and they aren't known to
+have died.
 
 ## Search
 

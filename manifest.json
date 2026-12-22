@@ -85,6 +85,11 @@
       "background": true
     },
     {
+      "id": "classical-go-to-work",
+      "label": "Go to work",
+      "target": "track"
+    },
+    {
       "id": "classical-set-work",
       "label": "Set classical work…",
       "target": "track",

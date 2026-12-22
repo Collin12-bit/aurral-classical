@@ -19,7 +19,9 @@ rules a change must keep.
 | `src/slskd.js`, `src/mb.js`, `src/aurral.js` | Clients for slskd, MusicBrainz and Aurral's API |
 | `src/model/album-groups.js` | The **By work** tab: reads the catalogue (never writes it) and answers Aurral's `albumGroups` call |
 | `src/model/work-pages.js`, `src/model/page-keys.js` | Work pages (`page`: a work, all its recordings, one recording, its About), their favourite and pick buttons, and the page keys |
-| `src/model/composer-pages.js`, `src/model/composers.js` | Composer pages (`page: "composers/…"`) and the works on a composer's artist page (`sections.artist`); which composers and works are in the Library, and which composer an artist is |
+| `src/model/composer-pages.js`, `src/model/composers.js` | Composer pages (`page: "composers/…"`), and the works on a composer's artist page; which composers and works are in the Library, and which composer an artist is |
+| `src/model/people-pages.js`, `src/model/performers.js` | Performer pages (`people/…`), and the sections on an Aurral artist page (`sections.artist`); who performs on the recordings in the Library |
+| `src/model/go-to-work.js` | **Go to work** in a track's menu |
 | `src/model/home-pages.js`, `src/model/forms.js` | The home page (`home`) and its lists of composers and forms (`browse/…`); a work's form, from its title unless the catalogue has one |
 | `src/model/search.js`, `src/search/engine.js`, `src/search/normalize.js` | Aurral's search (`search`): works and composers from an index the model worker rebuilds; a search only reads it, and reads what a result says from the catalogue |
 | `src/model/composer-dates.js` | The background lookup of when each composer lived |
