@@ -13,6 +13,7 @@ import { applyQueuedMutations } from "./work-pages.js";
 import { ALBUM_SCAN, PRIORITY, ingestRequests, modelFolder, pendingRequests, runAlbumScan, scanRoots } from "./album-scan.js";
 import { ALBUM_LIST, CRAWL, queueCrawlIfDue, runAlbumList, runCrawl } from "./crawl.js";
 import { IDENTIFY, RULES } from "./identify-queue.js";
+import { DATES, enqueueDatesIfIdle, runComposerDates } from "./composer-dates.js";
 import { PERFORMERS, enqueuePerformersIfIdle, runPerformerLookup } from "./performer-lookup.js";
 
 export { modelFolder };
@@ -409,6 +410,7 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
     deadline = Date.now() + budgetMs;
   let roots = null;
   let english = crawl && minPriority == null;
+  let dates = english;
   let performers = english;
   try {
     await verifyDaily(ctx, catalogue);
@@ -421,6 +423,8 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
       // work names, once nothing else waits: once a run, so works MusicBrainz
       // didn't answer for wait for the next run rather than spin this one.
       if (english && enqueueEnglishNamesIfIdle(catalogue)) english = false;
+      // Then when each composer lived: one request each.
+      if (dates && typeof ctx.resolver?.getArtist === "function" && enqueueDatesIfIdle(catalogue)) dates = false;
       // Then who plays each recording, as MusicBrainz credits it.
       if (performers && typeof ctx.resolver?.getRecording === "function" && enqueuePerformersIfIdle(catalogue)) performers = false;
       const job = jobs.claim(owner, { leaseMs: 60_000, minPriority });
@@ -441,6 +445,7 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
         else if (job.type === ALBUM_LIST) await runAlbumList(ctx, catalogue, jobs, job, deadline);
         else if (job.type === IDENTIFY) await runIdentification(ctx, catalogue, jobs, job, deadline, interrupt);
         else if (job.type === ENGLISH) await runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt);
+        else if (job.type === DATES) await runComposerDates(ctx, catalogue, jobs, job, deadline, interrupt);
         else if (job.type === PERFORMERS) await runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt);
         else jobs.fail(job, "Unknown model job type");
       } catch (error) {

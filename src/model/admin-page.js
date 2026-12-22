@@ -212,6 +212,7 @@ const JOBS = {
   library_scan: "Library reads",
   library_crawl: "Library listings",
   work_english: "English work names",
+  composer_dates: "Composer dates",
   performer_lookup: "Performer lookups",
 };
 

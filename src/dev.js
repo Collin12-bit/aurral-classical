@@ -16,6 +16,8 @@ import { requestTags } from "./tag-requests.js";
 import { backupDatabase, transaction } from "./model/database.js";
 import { autoMatchTaggedWorks, mergeDuplicateAutoWorks } from "./model/auto-match.js";
 import { reconcileAlbum, classify } from "./model/reconcile.js";
+import { DATES, undatedComposers } from "./model/composer-dates.js";
+import { ModelJobs } from "./model/jobs.js";
 import { retireVersion } from "./model/runtime.js";
 import { workPageKey } from "./model/work-pages.js";
 import { openForPage } from "./model/album-groups.js";
@@ -467,6 +469,23 @@ export default {
         minPriority: Number.isInteger(input.minPriority) ? input.minPriority : null,
       });
       return { ms: Date.now() - started, status: await modelStatus(ctx) };
+    },
+
+    // Looks composers' dates up now, ahead of every other job, for up to
+    // budgetMs; a later call goes on from there.
+    async composerDates(input) {
+      const ctx = makeContext(input);
+      const left = async (work) => {
+        const c = await openCatalogue(path.join(input.dataFolder, "model"));
+        try {
+          return work(c);
+        } finally {
+          c.close();
+        }
+      };
+      await left((c) => new ModelJobs(c).enqueue(DATES, `${DATES}:dev`, { priority: 1000 }, { maxAttempts: 5 }));
+      await modelJobs(ctx, { budgetMs: Math.min(Number(input.budgetMs) || 45_000, 100_000), minPriority: 1000, crawl: false });
+      return { left: await left((c) => undatedComposers(c).length) };
     },
 
     // An album as Aurral's albumTarget() gives it to albumGroups, built from

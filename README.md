@@ -8,6 +8,7 @@ and downloads classical albums from Soulseek through your slskd.
 - **Tag as classical / Remove classical tags**: menu items to tag an album or artist, and to undo it.
 - **By work**: a tab on classical albums that heads each work with its composer and lists its movements.
 - **Work pages**: a page for each work, with every recording of it in your Library, your favourites and your recording of each.
+- **Composer pages**: a page for each composer with music in your Library, and their works on their Aurral artist page.
 - **Admin page**: what the classical catalogue holds, and what its rules decided or left out, with an admin's overrides.
 - **slskd download source**: finds the exact recording, never just the composer's name.
 
@@ -154,7 +155,8 @@ waiting on anyone; the [admin page](#admin-page) lists its album, to send it to 
 Each work the catalogue knows has a page (lklynet/aurral#3011). The **By work** tab's headings link to it.
 
 - **The work**: its composer, title, catalogue number, date and number of
-  movements, and **Play** for your recording of it. Under that, the start of its
+  movements, a link to its [composer's page](#composer-pages), and **Play** for
+  your recording of it. Under that, the start of its
   description, with **More** for the rest and what the catalogue knows of it.
 - **Your pick**, when there is one, with its cover: the recording you chose, or
   the **Household pick** an admin chose for everyone.
@@ -181,7 +183,8 @@ Choosing a recording opens its own page, headed by its cover, the composer, the
 work and who plays it. Under that are its movements, each playable on its own;
 when it was released, how long it is and its label; **From the album**, with each
 album's cover; and **On this recording**: the composer and performers with their
-portraits and parts, each opening their artist page. A performer the catalogue has
+portraits and parts, the composer opening [their page](#composer-pages) and each
+performer their artist page. A performer the catalogue has
 no MusicBrainz artist for is found by name among the Library's artists. Who plays
 comes from the tags at first. Once nothing else waits, the background worker asks
 MusicBrainz once per recording for its conductor, orchestra, soloists and their
@@ -299,6 +302,27 @@ plugin isn't sure of changes nothing.
 recording **Make this my recording**; admins also get **Set as default**, the
 household pick everyone sees until they choose their own. A change made while the
 catalogue is busy scanning is saved by the background worker a moment later.
+
+## Composer pages
+
+Each composer with music in your Library has a page, opened from a work's page. It has
+their portrait, when they lived and how many of their works you have, and links to their
+Aurral artist page.
+
+- **Your favourites**: their works you marked.
+- **Works**: up to 50, those with the most recordings first, each with how many you
+  have. With more than 50, **See all** lists every one by catalogue number, 50 a page.
+
+A work counts when a recording of it is on a classical track in the Library now.
+
+On a composer's own artist page in Aurral, **Works** lists up to 10 of them, and
+**See all** opens the composer's page. The plugin knows the composer by MusicBrainz ID,
+or by name (in any spelling it would join, like Fryderyk and Frédéric Chopin) when only
+one composer has it. Anyone else's artist page shows nothing.
+
+When a composer lived comes from MusicBrainz: once nothing else waits, the background
+worker asks once for each composer whose MusicBrainz ID it knows. Until then, and for
+the others, the page leaves the dates out.
 
 ## Admin page
 

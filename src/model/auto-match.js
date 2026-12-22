@@ -1125,7 +1125,7 @@ export function spellingsAgree(a, b) {
   const shorter = Math.min(x.given.length, y.given.length);
   return x.given.slice(0, shorter).every((word, i) => givenAgree(word, y.given[i]));
 }
-const bareSurname = (name) => !nameParts(name).given.length;
+export const bareSurname = (name) => !nameParts(name).given.length;
 
 // The one composer another spelling of `name` names, or null.
 function composerSpelledAs(catalogue, name) {

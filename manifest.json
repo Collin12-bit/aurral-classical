@@ -172,5 +172,8 @@
   "schedule": "15m",
   "albumGroups": true,
   "pages": true,
+  "sections": [
+    "artist"
+  ],
   "apiAccess": true
 }

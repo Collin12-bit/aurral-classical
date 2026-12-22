@@ -12,8 +12,9 @@ import { describeStats, enqueue, libraryIndex, runQueue, runScheduled } from "./
 import { pruneCache } from "./store.js";
 import { albumGroups } from "./model/album-groups.js";
 import { workAction, workPage } from "./model/work-pages.js";
+import { artistSection, composerPage } from "./model/composer-pages.js";
 import { ADMIN_PAGE, adminAction, adminPage } from "./model/admin-page.js";
-import { hostHas } from "./model/page-keys.js";
+import { hostHas, parsePageKey } from "./model/page-keys.js";
 import { PAGE_ACTIONS } from "./page-actions.js";
 import { PRIORITY, requestAlbumScan } from "./model/album-scan.js";
 import { canCrawl, requestModelSync } from "./model/crawl.js";
@@ -214,8 +215,16 @@ export default {
   // An album's By work tab, from the classical catalogue.
   albumGroups: (input) => albumGroups(input, { startWorker: () => modelInBackground(makeContext(input)), log }),
 
-  // A work's page (`works/<workId>`), and the admin page (`admin`).
-  page: (input) => (input?.page === ADMIN_PAGE ? adminPage(input, { declared: PAGE_ACTIONS }) : workPage(input, { declared: PAGE_ACTIONS })),
+  // A work's pages (`works/<workId>`), a composer's (`composers/<id>`), and
+  // the admin page (`admin`).
+  page(input) {
+    if (input?.page === ADMIN_PAGE) return adminPage(input, { declared: PAGE_ACTIONS });
+    if (parsePageKey(input?.page)?.composerId) return composerPage(input);
+    return workPage(input, { declared: PAGE_ACTIONS });
+  },
+
+  // A composer's works, on their Aurral artist page.
+  sections: { artist: (input) => artistSection(input) },
 
   // Works to suggest while Set classical work… is typed in.
   suggest: {

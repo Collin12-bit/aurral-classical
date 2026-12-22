@@ -21,8 +21,10 @@ import {
 } from "./presentation.js";
 import { fold } from "../search/normalize.js";
 import { applyAdminMutation } from "./admin-changes.js";
+import { hasOwnedWork } from "./composers.js";
 import {
   aboutPageKey,
+  composerPageKey,
   hostHas,
   isUuid,
   parsePageKey,
@@ -44,7 +46,7 @@ export const LIMITS = {
   rowActions: 3,
   bytes: 512 * 1024,
 };
-const SIZE = {
+export const SIZE = {
   itemTitle: 200,
   itemLabel: 120,
   itemDetail: 300,
@@ -62,13 +64,13 @@ const BYTES = LIMITS.bytes - 16 * 1024;
 
 // Trimmed and cut to fit; empty text is left out, as upstream allows no
 // empty strings.
-function fit(value, max) {
+export function fit(value, max) {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   if (!trimmed) return undefined;
   return trimmed.length <= max ? trimmed : clip(trimmed, max).trim();
 }
-const compact = (object) =>
+export const compact = (object) =>
   Object.fromEntries(
     Object.entries(object).filter(([, value]) => value !== undefined),
   );
@@ -90,8 +92,8 @@ const part = (credit) => {
     ? instrument[0].toUpperCase() + instrument.slice(1)
     : ROLES[credit.role] || "";
 };
-const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-const words = (value) =>
+export const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+export const words = (value) =>
   String(value || "")
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
@@ -155,7 +157,15 @@ export function readWork(c, workId, user) {
   }));
   return {
     ...data,
-    work: { ...data.work, credits: withMbid(data.work.credits) },
+    work: {
+      ...data.work,
+      // Each composer's own page, for the header and "On this recording".
+      credits: withMbid(data.work.credits).map((credit) =>
+        credit.role === "composer" && hasOwnedWork(c, credit.id)
+          ? { ...credit, page: composerPageKey(credit.id) }
+          : credit,
+      ),
+    },
     recordings,
     catalogue: list(field(workId, "catalogue")),
     date: one(field(workId, "date")),
@@ -608,6 +618,8 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
   const catalogue = data.catalogue?.find(
     (number) => !` ${words(work.title)} `.includes(` ${words(number)} `),
   );
+  // The (first) composer's page.
+  const composerPage = work.credits.find((credit) => credit.page)?.page;
   const header = headerOf(ctx, {
     detail: fit(
       [
@@ -620,6 +632,9 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
         .join(" · "),
       SIZE.headerDetail,
     ),
+    destination: composerPage
+      ? { type: "page", page: composerPage }
+      : undefined,
     trackIds: lead
       ? trackIdsOf(lead, positions).slice(0, LIMITS.itemTrackIds)
       : undefined,
@@ -915,7 +930,8 @@ export function buildRecordingPage(
         : [];
     });
   // On this recording: the composer, then who plays it, each with their
-  // portrait and their part beside the chevron, opening their artist page.
+  // portrait and their part beside the chevron. The composer opens their page
+  // here, a performer their artist page.
   const people = [
     ...work.credits.filter((credit) => credit.role === "composer"),
     ...recording.credits.filter((credit) => credit.role !== "composer"),
@@ -936,11 +952,13 @@ export function buildRecordingPage(
         title: fit(credit.name, SIZE.itemTitle) || "Unknown",
         meta: fit(part(credit), SIZE.itemMeta),
         artworkUrl: (mbid && portraits.get(mbid)) || undefined,
-        destination: mbid
-          ? { type: "artist", mbid }
-          : credit.artistId
-            ? { type: "artist", artistId: credit.artistId }
-            : undefined,
+        destination: credit.page
+          ? { type: "page", page: credit.page }
+          : mbid
+            ? { type: "artist", mbid }
+            : credit.artistId
+              ? { type: "artist", artistId: credit.artistId }
+              : undefined,
       });
     });
   const sections = [
@@ -1023,7 +1041,7 @@ export const listener = (user) => ({
 // null for any page this plugin doesn't have.
 export async function workPage(input, { declared = [] } = {}) {
   const key = parsePageKey(input?.page);
-  if (!key) return null;
+  if (!key?.workId) return null;
   const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
   if (!c) return null;
   const user = listener(input.user);
