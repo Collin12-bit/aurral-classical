@@ -2187,6 +2187,7 @@ test("matching: a transcription numbered in its arranger's catalogue is theirs, 
       ...moves.map((m) => beethoven(`${FIFTH}, S. 464 No. 5: ${m}`, liszt)),
       ...moves.map((m) => beethoven(`${FIFTH}, S. 463a: ${m}`, liszt)),
       ...["I. Auf dem Hügel", "II. Wo die Berge"].map((m) => beethoven(`An die ferne Geliebte – Liederkreis von Beethoven, S469: ${m}`, liszt)),
+      ...["I. Sei mir gegrüsst, D741", "II. Du bist die Ruh', D776"].map((m) => ({ title: `Zwölf Lieder von Fr. Schubert, S558: ${m}`, composer: ["Franz Schubert"], genres: ["Classical"], artist: "Franz Schubert — Franz Liszt — Leslie Howard" })),
       beethoven("Adelaide, S. 466", { artist: "Ludwig van Beethoven — Pianist" }),
     ] },
   ]);
@@ -2202,9 +2203,35 @@ test("matching: a transcription numbered in its arranger's catalogue is theirs, 
   const groups = renderAlbumPresentation(c, "box").groups;
   const composers = (group) => c.db.prepare("SELECT contributor_id AS id FROM credit WHERE target_id=? AND role='composer' AND state='active'").all(group.workId).map((row) => resolvedName(c, row.id, "name"));
   assert.equal(new Set(groups.slice(0, 3).map((group) => group.workId)).size, 3);
-  assert.deepEqual(groups.map(composers), [["Franz Liszt"], ["Franz Liszt"], ["Franz Liszt"], ["Ludwig van Beethoven"]]);
+  assert.deepEqual(groups.map(composers), [["Franz Liszt"], ["Franz Liszt"], ["Franz Liszt"], ["Franz Liszt"], ["Ludwig van Beethoven"]]);
   const [original] = renderAlbumPresentation(c, "orchestra").groups;
   assert.ok(!groups.some((group) => group.workId === original.workId));
+  // An older version filed one of Liszt's two versions, and a transcription
+  // the original has no track for, with another work.
+  const itemsOn = (work) => c.db.prepare("SELECT i.id,i.realization_id AS realization,i.movement_id AS movement FROM realization_item i JOIN realization r ON r.id=i.realization_id WHERE r.work_id=? ORDER BY i.sequence").all(work);
+  const [first, second, cycle] = groups.map((group) => group.workId);
+  const [kept] = itemsOn(first);
+  c.db.prepare("UPDATE realization_item SET realization_id=?,sequence=sequence+10 WHERE realization_id=?").run(kept.realization, itemsOn(second)[0].realization);
+  const strays = itemsOn(cycle);
+  for (const { id, movement } of strays) {
+    c.db.prepare("UPDATE realization_item SET realization_id=?,sequence=sequence+20 WHERE id=?").run(itemsOn(original.workId)[0].realization, id);
+    c.db.prepare("UPDATE relation SET source_id=?,position=position+10 WHERE kind='movement' AND target_id=?").run(original.workId, movement);
+  }
+  for (const work of [second, cycle]) {
+    c.db.prepare("DELETE FROM realization WHERE work_id=?").run(work);
+    c.db.prepare("DELETE FROM external_identity WHERE entity_id=?").run(work);
+    c.db.prepare("UPDATE entity SET deleted_at=1 WHERE id=?").run(work);
+  }
+  match();
+  const after = renderAlbumPresentation(c, "box").groups;
+  assert.equal(new Set(after.slice(0, 3).map((group) => group.workId)).size, 3);
+  assert.deepEqual(after.map((group) => group.items.length), groups.map((group) => group.items.length));
+  assert.deepEqual(workMovementTitles(c, original.workId), moves);
+  // Parts numbered in the original's catalogue stay in his set, match after match.
+  const ids = () => c.db.prepare("SELECT i.id,i.movement_id FROM realization_item i ORDER BY i.id").all();
+  const settled = ids();
+  match();
+  assert.deepEqual(ids(), settled);
 });
 
 test("matching: what a release adds to a title is no part of a work's or movement's name", async (t) => {

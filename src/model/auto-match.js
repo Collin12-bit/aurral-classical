@@ -381,6 +381,10 @@ function catalogueOwnerCredit(title, hints, composers) {
 // original MusicBrainz links it to, which others play as written.
 function transcribed(hints, workTitle, workComposers = []) {
   const title = withoutComposer(hints.title, hints.composer);
+  // Its own set, whose parts name the originals: "Zwölf Lieder von Schubert,
+  // S558: I. Sei mir gegrüsst, D741" in Liszt's S558.
+  const set = catalogueOwner(title.split(/:\s/)[0]);
+  if (workComposers.some((name) => set.includes(surnameOf(name)))) return false;
   const owner = catalogueOwnerCredit(title, hints, workComposers);
   if (!owner) return false;
   const surname = surnameOf(owner);
@@ -3991,11 +3995,32 @@ function repairCatalogueOwners(catalogue, albumId, actor, { rejoin = false } = {
 // among recordings of the original itself: taken out, for this pass to file
 // each under its own number, as its arranger's. A work made only of them is
 // credited to the arranger above, in place.
+// The tracks of one recording that play another version than the work's
+// title numbers: "Symphony No. 7, Op. 92, S463d" beside "…, S464 No. 7". Both
+// numbers must be on the recording, under one name and with a part in common,
+// as a set ("BWV 846-893") and a piece's second Köchel number aren't.
+function otherVersion(items, title) {
+  const number = catalogueNumber(title);
+  if (!catalogueOwners(title).length || /\d\s*[-–‐]\s*\d/.test(title)) return [];
+  const { name } = twinName(title);
+  const other = [];
+  for (const recording of Map.groupBy(items, (item) => item.realization).values()) {
+    const read = recording.map((item) => {
+      const [, head, part = ""] = String(item.hints.title).match(/^(.*?)(?::\s+(.*))?$/s);
+      return { item, number: catalogueNumber(head), same: twinName(head).name === name, part: part.match(/^(?:[IVXL]+|\d+)(?=\.\s)/)?.[0] || words(part) };
+    });
+    const own = new Set(read.filter((row) => row.same && row.number === number).map((row) => row.part));
+    for (const rows of Map.groupBy(read.filter((row) => row.same && row.number && row.number !== number), (row) => row.number).values())
+      if (rows.some((row) => row.part && own.has(row.part))) other.push(...rows.map((row) => row.item));
+  }
+  return other;
+}
+
 function separateTranscriptions(catalogue, albumId, actor) {
   const db = catalogue.db;
   const rows = db
     .prepare(
-      `SELECT i.id,r.id AS realization,r.work_id AS work,t.id AS track,t.evidence FROM track_link t CROSS JOIN segment s ON s.track_link_id=t.id
+      `SELECT i.id,i.movement_id AS movement,r.id AS realization,r.work_id AS work,t.id AS track,t.evidence FROM track_link t CROSS JOIN segment s ON s.track_link_id=t.id
        CROSS JOIN realization_item i ON i.segment_id=s.id CROSS JOIN realization r ON r.id=i.realization_id
        WHERE t.state='active' ${albumId == null ? "" : "AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?"}`,
     )
@@ -4003,16 +4028,25 @@ function separateTranscriptions(catalogue, albumId, actor) {
     .map((row) => ({ ...row, hints: JSON.parse(row.evidence).hints || {} }))
     .filter((row) => catalogueOwners(row.hints.title).length);
   const picked = db.prepare("SELECT 1 FROM user_work_state WHERE picked_realization_id=? UNION SELECT 1 FROM admin_work_pick WHERE realization_id=?");
+  const played = db.prepare("SELECT 1 FROM realization_item WHERE movement_id=? LIMIT 1");
   let taken = 0;
   for (const [work, items] of Map.groupBy(rows, (row) => row.work)) {
     const title = String(resolvedName(catalogue, work, "title") || "");
     const composers = composerNames(catalogue, work);
-    const stray = items.filter(({ hints, realization }) => transcribed(hints, title, composers) && !picked.get(realization, realization));
+    const versions = new Set(otherVersion(items, title));
+    const stray = items.filter((item) => (versions.has(item) || transcribed(item.hints, title, composers)) && !picked.get(item.realization, item.realization));
     if (!stray.length) continue;
     const ids = [work, ...workMovements(catalogue, work).map((m) => m.id)];
     if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
     transaction(db, () => {
       for (const { id } of stray) catalogue.detachItem(id, { dropRecording: true });
+      // A movement only the transcription plays has its name and place from it.
+      for (const movement of new Set(stray.map((item) => item.movement).filter(Boolean))) {
+        if (played.get(movement)) continue;
+        db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND state='active'").run(movement);
+        db.prepare("DELETE FROM relation WHERE kind='movement' AND source_id=? AND target_id=?").run(work, movement);
+        db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id=?").run(Date.now(), Date.now(), movement);
+      }
       // This album's record of making the work, so it can make the right one.
       db.prepare(
         `UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='embedded-tags' AND record_kind='album-work'

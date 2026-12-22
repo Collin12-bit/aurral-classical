@@ -38953,6 +38953,8 @@ function catalogueOwnerCredit(title, hints, composers) {
 }
 function transcribed(hints, workTitle2, workComposers = []) {
   const title = withoutComposer(hints.title, hints.composer);
+  const set = catalogueOwner(title.split(/:\s/)[0]);
+  if (workComposers.some((name) => set.includes(surnameOf2(name)))) return false;
   const owner = catalogueOwnerCredit(title, hints, workComposers);
   if (!owner) return false;
   const surname2 = surnameOf2(owner);
@@ -41442,24 +41444,48 @@ function repairCatalogueOwners(catalogue, albumId, actor, { rejoin = false } = {
   if (rejoin) rejoinOwnedPieces(catalogue, recredited, actor);
   return repaired;
 }
+function otherVersion(items, title) {
+  const number = catalogueNumber(title);
+  if (!catalogueOwners(title).length || /\d\s*[-–‐]\s*\d/.test(title)) return [];
+  const { name } = twinName(title);
+  const other = [];
+  for (const recording of Map.groupBy(items, (item) => item.realization).values()) {
+    const read = recording.map((item) => {
+      const [, head, part2 = ""] = String(item.hints.title).match(/^(.*?)(?::\s+(.*))?$/s);
+      return { item, number: catalogueNumber(head), same: twinName(head).name === name, part: part2.match(/^(?:[IVXL]+|\d+)(?=\.\s)/)?.[0] || words3(part2) };
+    });
+    const own = new Set(read.filter((row3) => row3.same && row3.number === number).map((row3) => row3.part));
+    for (const rows of Map.groupBy(read.filter((row3) => row3.same && row3.number && row3.number !== number), (row3) => row3.number).values())
+      if (rows.some((row3) => row3.part && own.has(row3.part))) other.push(...rows.map((row3) => row3.item));
+  }
+  return other;
+}
 function separateTranscriptions(catalogue, albumId, actor) {
   const db = catalogue.db;
   const rows = db.prepare(
-    `SELECT i.id,r.id AS realization,r.work_id AS work,t.id AS track,t.evidence FROM track_link t CROSS JOIN segment s ON s.track_link_id=t.id
+    `SELECT i.id,i.movement_id AS movement,r.id AS realization,r.work_id AS work,t.id AS track,t.evidence FROM track_link t CROSS JOIN segment s ON s.track_link_id=t.id
        CROSS JOIN realization_item i ON i.segment_id=s.id CROSS JOIN realization r ON r.id=i.realization_id
        WHERE t.state='active' ${albumId == null ? "" : "AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?"}`
   ).all(...albumId == null ? [] : [String(albumId)]).map((row3) => ({ ...row3, hints: JSON.parse(row3.evidence).hints || {} })).filter((row3) => catalogueOwners(row3.hints.title).length);
   const picked = db.prepare("SELECT 1 FROM user_work_state WHERE picked_realization_id=? UNION SELECT 1 FROM admin_work_pick WHERE realization_id=?");
+  const played = db.prepare("SELECT 1 FROM realization_item WHERE movement_id=? LIMIT 1");
   let taken = 0;
   for (const [work, items] of Map.groupBy(rows, (row3) => row3.work)) {
     const title = String(resolvedName(catalogue, work, "title") || "");
     const composers = composerNames(catalogue, work);
-    const stray = items.filter(({ hints, realization }) => transcribed(hints, title, composers) && !picked.get(realization, realization));
+    const versions = new Set(otherVersion(items, title));
+    const stray = items.filter((item) => (versions.has(item) || transcribed(item.hints, title, composers)) && !picked.get(item.realization, item.realization));
     if (!stray.length) continue;
     const ids = [work, ...workMovements(catalogue, work).map((m) => m.id)];
     if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
     transaction(db, () => {
       for (const { id } of stray) catalogue.detachItem(id, { dropRecording: true });
+      for (const movement of new Set(stray.map((item) => item.movement).filter(Boolean))) {
+        if (played.get(movement)) continue;
+        db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND state='active'").run(movement);
+        db.prepare("DELETE FROM relation WHERE kind='movement' AND source_id=? AND target_id=?").run(work, movement);
+        db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id=?").run(Date.now(), Date.now(), movement);
+      }
       db.prepare(
         `UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='embedded-tags' AND record_kind='album-work'
          AND state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?`
