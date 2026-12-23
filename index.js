@@ -36161,6 +36161,10 @@ function parseSeparator(value) {
   if (raw !== raw.trim()) return raw;
   return /^[,;]$/.test(raw) ? `${raw} ` : ` ${raw} `;
 }
+function separatorFrom(settings) {
+  const custom = String(settings?.separator ?? "");
+  return parseSeparator(custom.trim() ? custom : settings?.separatorChoice);
+}
 function slskdSettings(settings) {
   const url = String(settings.slskdUrl || "").trim().replace(/\/+$/, "");
   const apiKey = String(settings.slskdApiKey || "").trim();
@@ -37610,7 +37614,7 @@ function describe(settings) {
     order2 = parseOrder("");
   }
   const composerAt = order2[0] === "composers" ? "first" : order2.at(-1) === "composers" ? "last" : null;
-  return { separator: parseSeparator(settings?.separator), composerAt, writesComposers: order2.includes("composers") };
+  return { separator: separatorFrom(settings), composerAt, writesComposers: order2.includes("composers") };
 }
 function useOwnCredit(settings) {
   current = describe(settings);
@@ -51284,7 +51288,7 @@ function makeContext(input, { fetchImpl = fetch } = {}) {
     order2 = parseOrder("");
     settingsProblem = error.message;
   }
-  const resolver = new ClassicalResolver(mb, { log, separator: parseSeparator(settings.separator), order: order2 });
+  const resolver = new ClassicalResolver(mb, { log, separator: separatorFrom(settings), order: order2 });
   return {
     settings,
     settingsProblem,

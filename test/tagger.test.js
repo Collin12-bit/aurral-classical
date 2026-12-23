@@ -5,7 +5,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { File, TagTypes, Id3v2UserTextInformationFrame } from "node-taglib-sharp";
 import plugin, { makeContext, waitForBackgroundTagging, waitForScheduledTagging } from "../src/index.js";
 import { DEFAULT_ORDER, ROLES } from "../src/roles.js";
-import { parseOrder } from "../src/settings.js";
+import { parseOrder, separatorFrom } from "../src/settings.js";
 import { readTags, readValues, writeTags } from "../src/tags.js";
 import { enqueue, readProcessed, runQueue, withTagging } from "../src/tagger.js";
 import { baseSettings, copyFixture, EXPECTED_ARTIST, fakeFetch, RECORDING, symphonyEntities, tempFolders, waitFor } from "./helpers.js";
@@ -322,6 +322,22 @@ test("Name order is chips: the default and the suggestions are the plugin's own 
   assert.deepEqual(parseOrder(setting.default), DEFAULT_ORDER);
   assert.equal(setting.placeholder, setting.default);
   assert.ok(setting.placeholder.length <= 60 && setting.help.length <= 300, "Aurral's limits");
+});
+
+test("Separator is a dropdown, and one typed before it still wins", async () => {
+  const manifest = JSON.parse(await fs.readFile(new URL("../manifest.json", import.meta.url), "utf8"));
+  const choice = manifest.settings.find((entry) => entry.key === "separatorChoice");
+  // Aurral shows the first option when nothing was chosen.
+  assert.equal(separatorFrom({ separatorChoice: choice.options[0].value }), separatorFrom({}));
+  assert.deepEqual(choice.options.map(({ value }) => separatorFrom({ separatorChoice: value })), [" — ", "; ", ", ", " / "]);
+  assert.equal(manifest.settings.find((entry) => entry.key === "separator").type, "text");
+  assert.equal(separatorFrom({ separator: "|" }), " | ");
+  assert.equal(separatorFrom({ separator: "|", separatorChoice: ";" }), " | ");
+  assert.equal(separatorFrom({ separator: " ", separatorChoice: ";" }), "; ");
+
+  const file = await copyFixture("sine.flac", path.join(folders.libraryFolder, "dropdown.flac"));
+  await plugin.scheduled(input({ settings: { ...baseSettings, separatorChoice: "/" } }));
+  assert.equal(readTags(file).artist, EXPECTED_ARTIST.replaceAll(" — ", " / "));
 });
 
 test("a file tagged with no Name order set isn't tagged again for the manifest's default", async () => {

@@ -2,7 +2,7 @@ import path from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { MusicBrainz, mbBaseUrl, TTL } from "./mb.js";
 import { ClassicalResolver } from "./resolver.js";
-import { parseOrder, parseSeparator, slskdSettings } from "./settings.js";
+import { parseOrder, separatorFrom, slskdSettings } from "./settings.js";
 import { Slskd } from "./slskd.js";
 import { albumWorkLinks } from "./model/work-links.js";
 import { setManualWork, suggestWorks } from "./model/manual-works.js";
@@ -52,7 +52,7 @@ export function makeContext(input, { fetchImpl = fetch } = {}) {
     order = parseOrder("");
     settingsProblem = error.message;
   }
-  const resolver = new ClassicalResolver(mb, { log, separator: parseSeparator(settings.separator), order });
+  const resolver = new ClassicalResolver(mb, { log, separator: separatorFrom(settings), order });
   return {
     settings,
     settingsProblem,

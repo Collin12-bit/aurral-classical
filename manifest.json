@@ -51,10 +51,22 @@
       "suggestions": ["composers", "arrangers", "soloists", "ensembles", "conductors"]
     },
     {
-      "key": "separator",
+      "key": "separatorChoice",
       "label": "Separator",
+      "type": "select",
+      "help": "Goes between the names in the artist tag.",
+      "options": [
+        { "value": "—", "label": "Dash — (default)" },
+        { "value": ";", "label": "Semicolon ;" },
+        { "value": ",", "label": "Comma ," },
+        { "value": "/", "label": "Slash /" }
+      ]
+    },
+    {
+      "key": "separator",
+      "label": "Custom separator",
       "type": "text",
-      "help": "Goes between the names in the artist tag. Default: —"
+      "help": "Optional. When filled in, it's used instead of the Separator above."
     }
   ],
   "test": true,

@@ -34,6 +34,14 @@ export function parseSeparator(value) {
   return /^[,;]$/.test(raw) ? `${raw} ` : ` ${raw} `;
 }
 
+// The Separator dropdown, unless Custom separator has something typed. The
+// typed one keeps the key it had before the dropdown: Aurral refuses to save
+// any setting while a dropdown holds a value it doesn't list.
+export function separatorFrom(settings) {
+  const custom = String(settings?.separator ?? "");
+  return parseSeparator(custom.trim() ? custom : settings?.separatorChoice);
+}
+
 export function compareCount(settings) {
   const n = Math.round(Number(settings.compareCount));
   return Number.isFinite(n) && n > 0 ? Math.min(n, 25) : DEFAULT_COMPARE_COUNT;

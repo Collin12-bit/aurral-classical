@@ -1,10 +1,10 @@
 // The artist credit this plugin writes, as its settings make it: names in
-// the Name order's roles, joined with the Separator ("Composer — Soloist —
+// the Name order's roles, joined with the separator ("Composer — Soloist —
 // Ensemble — Conductor" by default). Reading a credit back goes by those
 // settings, never by the default, so a changed order or separator still
 // reads. Set from the settings wherever the model starts (the worker and the
 // album page); until then, and for settings that don't parse, the defaults.
-import { parseOrder, parseSeparator } from "../settings.js";
+import { parseOrder, separatorFrom } from "../settings.js";
 
 let current = describe({});
 
@@ -19,7 +19,7 @@ function describe(settings) {
   // only at either end of the credit; in between it moves with the others.
   // "credited" (people with no role) ends the order unless placed earlier.
   const composerAt = order[0] === "composers" ? "first" : order.at(-1) === "composers" ? "last" : null;
-  return { separator: parseSeparator(settings?.separator), composerAt, writesComposers: order.includes("composers") };
+  return { separator: separatorFrom(settings), composerAt, writesComposers: order.includes("composers") };
 }
 
 export function useOwnCredit(settings) {

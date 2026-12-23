@@ -36,9 +36,10 @@ refuses to load a plugin that declares any. On 3.4.x, stay on Aurral Classical 3
 | slskd URL, API key | Your slskd, e.g. `http://slskd:5030`. Needed only for downloads. |
 | slskd download folder | slskd's completed-downloads folder, as Aurral's container sees it. |
 | Name order | Roles in the artist tag, as chips in order: type two letters to pick a role. Click the field to edit the order as text. Roles you leave out aren't included; empty means the default, `composers, arrangers, soloists, ensembles, conductors`. |
-| Separator | Between names. Default ` — `. |
+| Separator | Between names: dash (the default, ` — `), semicolon, comma or slash. |
+| Custom separator | Optional. When filled in, it's used instead of the Separator. |
 
-Changing Name order or Separator re-tags the Library in the new format over time (with
+Changing Name order or either separator re-tags the Library in the new format over time (with
 automatic tagging on), or right away for an album with **Tag as classical**. A mistyped
 Name order stops tagging until it's fixed (Test says why); downloads keep working.
 
