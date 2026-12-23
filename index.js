@@ -50419,6 +50419,7 @@ function matchLeftovers(catalogue, jobs, job, progress, deadline) {
   ).all(IDENTIFY).filter(({ id }) => id > (progress.again ?? ""));
   for (const { id } of albums) {
     if (Date.now() >= deadline) return false;
+    jobs.checkpoint(job, progress, { leaseMs: MATCH_LEASE_MS });
     autoMatchTaggedWorks(catalogue, { albumId: id, actor: "model-identify", allowStructuredTitles: true, settled: true });
     progress.again = id;
     jobs.checkpoint(job, progress, { leaseMs: 6e4 });
@@ -50554,6 +50555,7 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
     ctx.log(`English work names failed: ${error.message}`);
   }
 }
+var MATCH_LEASE_MS = 10 * 6e4;
 async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt) {
   try {
     const { albumId } = job.input;
@@ -50604,6 +50606,7 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
       }
     }
     if (!progress.done) {
+      jobs.checkpoint(job, progress, { leaseMs: MATCH_LEASE_MS });
       const result = autoMatchTaggedWorks(catalogue, {
         albumId,
         actor: "model-identify",

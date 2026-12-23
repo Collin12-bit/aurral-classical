@@ -158,6 +158,7 @@ function matchLeftovers(catalogue, jobs, job, progress, deadline) {
     .filter(({ id }) => id > (progress.again ?? ""));
   for (const { id } of albums) {
     if (Date.now() >= deadline) return false;
+    jobs.checkpoint(job, progress, { leaseMs: MATCH_LEASE_MS });
     autoMatchTaggedWorks(catalogue, { albumId: id, actor: "model-identify", allowStructuredTitles: true, settled: true });
     progress.again = id;
     jobs.checkpoint(job, progress, { leaseMs: 60_000 });
@@ -346,6 +347,11 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
   }
 }
 
+// Matching a box set of 1,460 tracks takes over a minute on a slow server, and
+// nothing can renew the job's lease meanwhile: one that ran out threw the
+// finished match away and started it over, until the job gave up.
+const MATCH_LEASE_MS = 10 * 60_000;
+
 // Works an identification job: its album's pending tracks, one MusicBrainz
 // lookup chain at a time, saving progress after each, so an interrupted run
 // resumes where it stopped (and the disk cache makes repeats free). Then
@@ -406,6 +412,7 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
     }
     // Matched once, whatever the steps after it take; `done` is its result.
     if (!progress.done) {
+      jobs.checkpoint(job, progress, { leaseMs: MATCH_LEASE_MS });
       const result = autoMatchTaggedWorks(catalogue, {
         albumId,
         actor: "model-identify",

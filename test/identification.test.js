@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { tempFolders } from "./helpers.js";
 import { autoMatchTaggedWorks } from "../src/model/auto-match.js";
 import { openCatalogue } from "../src/model/catalogue.js";
@@ -76,4 +77,30 @@ test("a box set's names take several runs, each going on where the last stopped;
   assert.deepEqual(asked.toSorted(), Array.from({ length: 8 }, (_, i) => idOf(i)), "each work is asked for once");
   assert.deepEqual(Object.keys(JSON.parse(after.progress)).sort(), ["cursor", "errors", "identified", "matched"]);
   await read((c) => assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE json_extract(t.evidence,'$.albumId')='late'").get().n, 2));
+});
+
+test("a match that outlasts the job's lease still counts", async (t) => {
+  const folders = await tempFolders();
+  t.after(() => fs.rm(folders.root, { recursive: true, force: true }));
+  const folder = path.join(folders.dataFolder, "model");
+  let c = await openCatalogue(folder);
+  c.db.prepare("INSERT INTO core_instance VALUES ('i','e',0)").run();
+  new ModelJobs(c).enqueue(IDENTIFY, `${IDENTIFY}:slow`, { albumId: "slow", priority: 0 }, { maxAttempts: 5 });
+  c.close();
+  // Every look at the clock during the match is 70 seconds on.
+  const now = Date.now;
+  let late = 0;
+  t.after(() => (Date.now = now));
+  const { prepare } = DatabaseSync.prototype;
+  t.after(() => (DatabaseSync.prototype.prepare = prepare));
+  DatabaseSync.prototype.prepare = function (sql) {
+    if (!late && new Error().stack.includes("autoMatchTaggedWorks")) late = 70_000;
+    return prepare.call(this, sql);
+  };
+  Date.now = () => now() + late;
+  await runModelJobs({ ...folders, settings: {}, log: () => {}, resolver: { resolve: async () => null }, mb: { get: async () => null } }, { budgetMs: 300_000, crawl: false });
+  c = await openCatalogue(folder);
+  assert.equal(late, 70_000);
+  assert.deepEqual({ ...c.db.prepare("SELECT state,attempt FROM model_job WHERE key=?").get(`${IDENTIFY}:slow`) }, { state: "done", attempt: 1 });
+  c.close();
 });

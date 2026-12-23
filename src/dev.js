@@ -1,7 +1,9 @@
 // The "classical-dev" build: the plugin plus helpers for testing on a real
 // Aurral without writing to the Library. Not part of the released plugin.
 import fs from "node:fs/promises";
+import { Session } from "node:inspector/promises";
 import path from "node:path";
+import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import plugin, { makeContext, modelJobs } from "./index.js";
 import { modelStatus } from "./model/runtime.js";
 import { albumFiles, albumSignature } from "./model/album-scan.js";
@@ -438,6 +440,25 @@ export default {
       return { ms: Date.now() - started, status: await modelStatus(ctx) };
     },
 
+    // Matches an album again on a copy of the catalogue, on a worker thread,
+    // and says where the time went: started here, then read with dev.peek
+    // from match-profile.json. The catalogue itself isn't changed.
+    async profileMatch(input) {
+      const folder = path.join(input.dataFolder, "match-profile");
+      await fs.rm(folder, { recursive: true, force: true });
+      await fs.mkdir(folder, { recursive: true });
+      const report = path.join(input.dataFolder, "match-profile.json");
+      const say = (value) => fs.writeFile(report, JSON.stringify(value));
+      await say({ state: "running" });
+      const c = await openCatalogue(path.join(input.dataFolder, "model"));
+      await backupDatabase(c.db, path.join(folder, "classical.sqlite")).finally(() => c.close());
+      const worker = new Worker(new URL(import.meta.url), { workerData: { devMatchProfile: { folder, albumId: String(input.albumId) } } });
+      const done = (value) => say(value).finally(() => fs.rm(folder, { recursive: true, force: true }));
+      worker.once("message", done);
+      worker.once("error", (error) => done({ error: error.message }));
+      return { started: true };
+    },
+
     // Puts an album's last failed scan back in the queue.
     async retryScan(input) {
       const c = await openCatalogue(path.join(input.dataFolder, "model"));
@@ -594,3 +615,35 @@ export default {
     },
   },
 };
+
+async function profileMatch({ folder, albumId }) {
+  const c = await openCatalogue(folder);
+  const session = new Session();
+  session.connect();
+  await session.post("Profiler.enable");
+  await session.post("Profiler.start");
+  const [started, cpu] = [Date.now(), process.cpuUsage()];
+  autoMatchTaggedWorks(c, { albumId, actor: "dev", allowStructuredTitles: true, settled: true });
+  const ms = Date.now() - started;
+  const used = process.cpuUsage(cpu);
+  const { profile } = await session.post("Profiler.stop");
+  c.close();
+  const nodes = new Map(profile.nodes.map((node) => [node.id, node]));
+  const parents = new Map(profile.nodes.flatMap((node) => (node.children || []).map((child) => [child, node.id])));
+  const name = (id) => `${nodes.get(id).callFrame.functionName || "?"}:${nodes.get(id).callFrame.lineNumber}`;
+  const self = {};
+  const total = {};
+  profile.samples.forEach((id, i) => {
+    const took = profile.timeDeltas[i] / 1000;
+    self[name(id)] = (self[name(id)] || 0) + took;
+    const seen = new Set();
+    for (let at = id; at; at = parents.get(at)) if (!seen.has(name(at))) seen.add(name(at)), (total[name(at)] = (total[name(at)] || 0) + took);
+  });
+  const top = (times) => Object.entries(times).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([key, took]) => [key, Math.round(took)]);
+  return { ms, cpuMs: Math.round((used.user + used.system) / 1000), self: top(self), total: top(total) };
+}
+if (!isMainThread && workerData?.devMatchProfile)
+  profileMatch(workerData.devMatchProfile).then(
+    (result) => parentPort.postMessage(result),
+    (error) => parentPort.postMessage({ error: error?.stack || String(error) }),
+  );
