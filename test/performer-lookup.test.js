@@ -11,8 +11,11 @@ import { albumGroups } from "../src/model/album-groups.js";
 import { writeTags } from "../src/tags.js";
 import { runModelJobs } from "../src/model/runtime.js";
 import { openCatalogue } from "../src/model/catalogue.js";
+import { Metadata } from "../src/model/metadata.js";
 import { ownedRecordings } from "../src/search/engine.js";
-import { recordingPerformers, uncheckedPerformances } from "../src/model/performer-lookup.js";
+import { ModelJobs } from "../src/model/jobs.js";
+import { library } from "./search-library.js";
+import { enqueuePerformersIfIdle, recordingPerformers, replacePerformers, runPerformerLookup, uncheckedPerformances } from "../src/model/performer-lookup.js";
 import { performerFound, performersByPart } from "../src/model/performers.js";
 
 const RECORDING = "00000000-0000-4000-8000-000000000001";
@@ -249,4 +252,36 @@ test("a track whose tags name only the composer, in other letters, shows the cat
   c.alias(c.db.prepare("SELECT contributor_id AS id FROM credit WHERE role='composer' AND state='active' LIMIT 1").get().id, "Людвиг ван Бетховен");
   c.close();
   assert.deepEqual(await page(), ["Ludwig van Beethoven"]);
+});
+
+test("a run that stops goes on with the next recording, passing over none", async (t) => {
+  const { c, db } = await library(t, Array.from({ length: 6 }, (_, i) => ({ composer: "Ada van Name", title: `Sonata No. ${i + 1}, op. ${i + 1}`, by: ["Someone Else"] })));
+  db.prepare("UPDATE track_link SET evidence=json_set(evidence,'$.hints.recordingMbid','rec-'||core_id)").run();
+  const asked = [];
+  const { resolver, mb } = fakeResolver({ relations: [] });
+  resolver.getRecording = async (id) => (asked.push(id), (mb.lastResult = "ok"), { id, relations: [] });
+  const jobs = new ModelJobs(c);
+  assert.ok(enqueuePerformersIfIdle(c));
+  // Each run is stopped after one recording.
+  for (let run = 0; run < 7; run++) {
+    const job = jobs.claim("test");
+    if (!job) break;
+    let checks = 0;
+    await runPerformerLookup({ resolver, mb, log: () => {} }, c, jobs, job, Infinity, async () => checks++ > 0);
+  }
+  assert.equal(new Set(asked).size, 6);
+  assert.equal(asked.length, 6);
+  assert.equal(uncheckedPerformances(c).length, 0);
+});
+
+test("a part an earlier lookup got wrong gives way, and nobody else's does", async (t) => {
+  const { c, db, person } = await library(t, [{ composer: "Ada van Name", title: "Requiem", by: ["Someone Else"] }]);
+  const performance = db.prepare("SELECT id FROM entity WHERE kind='performance'").get().id;
+  const choir = c.createEntity("ensemble", {});
+  new Metadata(c).derived(choir, "name", "Stockholm Philharmonic Choir");
+  c.credit(performance, choir, "orchestra", { position: 2, source: "provider" });
+  c.credit(performance, person("Other Singer"), "performer", { instrument: "Tenor", position: 3, source: "provider" });
+  replacePerformers(c, performance, [{ name: "Stockholm Philharmonic Choir", kind: "ensemble", role: "choir", instrument: null }]);
+  const roles = db.prepare("SELECT contributor_id AS id,role FROM credit WHERE target_id=? AND state='active' ORDER BY position").all(performance).map((row) => [row.id, row.role]);
+  assert.deepEqual(roles, [[person("Other Singer"), "performer"], [choir, "choir"]]);
 });

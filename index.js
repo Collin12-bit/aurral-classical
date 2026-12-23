@@ -44561,14 +44561,22 @@ function replacePerformers(catalogue, performance2, performers, { index = null, 
     metadata ??= new Metadata(catalogue);
     let position = db.prepare("SELECT coalesce(max(position),0) AS n FROM credit WHERE target_id=?").get(performance2).n;
     let added = 0;
+    const kept = /* @__PURE__ */ new Set();
+    const people = /* @__PURE__ */ new Set();
     for (const entry of performers) {
       const contributor = contributorFor(catalogue, index, entry.name, { kind: entry.kind, mbid: entry.mbid, metadata });
       if (!contributor) continue;
-      const exists = db.prepare("SELECT 1 FROM credit WHERE target_id=? AND contributor_id=? AND role=? AND instrument IS ? AND state='active'").get(performance2, contributor, entry.role, entry.instrument);
-      if (exists) continue;
-      catalogue.credit(performance2, contributor, entry.role, { instrument: entry.instrument, position: ++position, source: "provider" });
+      people.add(contributor);
+      const exists = db.prepare("SELECT id FROM credit WHERE target_id=? AND contributor_id=? AND role=? AND instrument IS ? AND state='active'").get(performance2, contributor, entry.role, entry.instrument);
+      if (exists) {
+        kept.add(exists.id);
+        continue;
+      }
+      kept.add(catalogue.credit(performance2, contributor, entry.role, { instrument: entry.instrument, position: ++position, source: "provider" }));
       added++;
     }
+    const earlier = db.prepare(`SELECT id,contributor_id AS person FROM credit WHERE target_id=? AND source='provider' AND role IN (${roles2.map(() => "?").join(",")})`).all(performance2, ...roles2);
+    for (const { id, person } of earlier) if (people.has(person) && !kept.has(id)) db.prepare("DELETE FROM credit WHERE id=?").run(id);
     return added;
   });
 }
@@ -44651,17 +44659,17 @@ function composerIdsOf(catalogue, performance2) {
 }
 async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt) {
   try {
-    const pending2 = uncheckedPerformances(catalogue);
-    const progress = { cursor: 0, credited: 0, total: pending2.length, ...job.progress };
+    const progress = { cursor: 0, credited: 0, after: "", ...job.progress };
+    const pending2 = uncheckedPerformances(catalogue).filter(({ performance: performance2 }) => performance2 > progress.after);
+    progress.total = progress.cursor + pending2.length;
     let index = null;
     let failures = 0;
-    while (progress.cursor < pending2.length) {
+    for (const { performance: performance2, recording } of pending2) {
       if (Date.now() >= deadline || await interrupt()) {
         jobs.checkpoint(job, progress, { leaseMs: 6e4 });
         jobs.yield(job);
         return;
       }
-      const { performance: performance2, recording } = pending2[progress.cursor];
       try {
         const found = await ctx.resolver.getRecording(recording);
         if (!found && ctx.mb.lastResult !== "missing") throw new Error(`MusicBrainz didn't answer for recording ${recording}`);
@@ -44685,6 +44693,7 @@ async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt
         }
       }
       progress.cursor++;
+      progress.after = performance2;
       jobs.checkpoint(job, progress, { leaseMs: 6e4 });
     }
     jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 6e4 });

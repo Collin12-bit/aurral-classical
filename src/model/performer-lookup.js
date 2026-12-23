@@ -116,9 +116,10 @@ export function recordingPerformers(recording, { composerIds = [] } = {}) {
   return out.filter((entry) => entry.instrument || !out.some((other) => other !== entry && other.artist.id === entry.artist.id && other.instrument));
 }
 
-// Replaces one performance's derived credits with MusicBrainz's. Nothing
-// changes where an admin made or removed a performing credit, or where
-// MusicBrainz names no one.
+// Replaces one performance's derived credits with MusicBrainz's, and the
+// parts an earlier lookup gave the same people. Nothing changes where an
+// admin made or removed a performing credit, or where MusicBrainz names no
+// one.
 export function replacePerformers(catalogue, performance, performers, { index = null, metadata = null } = {}) {
   const db = catalogue.db;
   return transaction(db, () => {
@@ -132,14 +133,23 @@ export function replacePerformers(catalogue, performance, performers, { index = 
     metadata ??= new Metadata(catalogue);
     let position = db.prepare("SELECT coalesce(max(position),0) AS n FROM credit WHERE target_id=?").get(performance).n;
     let added = 0;
+    const kept = new Set();
+    const people = new Set();
     for (const entry of performers) {
       const contributor = contributorFor(catalogue, index, entry.name, { kind: entry.kind, mbid: entry.mbid, metadata });
       if (!contributor) continue;
-      const exists = db.prepare("SELECT 1 FROM credit WHERE target_id=? AND contributor_id=? AND role=? AND instrument IS ? AND state='active'").get(performance, contributor, entry.role, entry.instrument);
-      if (exists) continue;
-      catalogue.credit(performance, contributor, entry.role, { instrument: entry.instrument, position: ++position, source: "provider" });
+      people.add(contributor);
+      const exists = db.prepare("SELECT id FROM credit WHERE target_id=? AND contributor_id=? AND role=? AND instrument IS ? AND state='active'").get(performance, contributor, entry.role, entry.instrument);
+      if (exists) {
+        kept.add(exists.id);
+        continue;
+      }
+      kept.add(catalogue.credit(performance, contributor, entry.role, { instrument: entry.instrument, position: ++position, source: "provider" }));
       added++;
     }
+    // An earlier version had a choir as an orchestra, say.
+    const earlier = db.prepare(`SELECT id,contributor_id AS person FROM credit WHERE target_id=? AND source='provider' AND role IN (${roles.map(() => "?").join(",")})`).all(performance, ...roles);
+    for (const { id, person } of earlier) if (people.has(person) && !kept.has(id)) db.prepare("DELETE FROM credit WHERE id=?").run(id);
     return added;
   });
 }
@@ -250,17 +260,19 @@ function composerIdsOf(catalogue, performance) {
 // stays unchecked for a later run.
 export async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt) {
   try {
-    const pending = uncheckedPerformances(catalogue);
-    const progress = { cursor: 0, credited: 0, total: pending.length, ...job.progress };
+    // Those a stopped run already checked have left the list: it goes on
+    // after the last one it asked about.
+    const progress = { cursor: 0, credited: 0, after: "", ...job.progress };
+    const pending = uncheckedPerformances(catalogue).filter(({ performance }) => performance > progress.after);
+    progress.total = progress.cursor + pending.length;
     let index = null;
     let failures = 0;
-    while (progress.cursor < pending.length) {
+    for (const { performance, recording } of pending) {
       if (Date.now() >= deadline || (await interrupt())) {
         jobs.checkpoint(job, progress, { leaseMs: 60_000 });
         jobs.yield(job);
         return;
       }
-      const { performance, recording } = pending[progress.cursor];
       try {
         const found = await ctx.resolver.getRecording(recording);
         if (!found && ctx.mb.lastResult !== "missing") throw new Error(`MusicBrainz didn't answer for recording ${recording}`);
@@ -285,6 +297,7 @@ export async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, in
         }
       }
       progress.cursor++;
+      progress.after = performance;
       jobs.checkpoint(job, progress, { leaseMs: 60_000 });
     }
     // Those MusicBrainz didn't answer for are asked again in an hour.
