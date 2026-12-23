@@ -1,4 +1,4 @@
-// Classical works and composers in Aurral's search.
+// Classical works, composers and performers in Aurral's search.
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs/promises";
@@ -10,6 +10,7 @@ import plugin from "../src/index.js";
 import { albumGroups } from "../src/model/album-groups.js";
 import { runModelJobs } from "../src/model/runtime.js";
 import { searchLibrary } from "../src/model/search.js";
+import { ensureSearchIndex } from "../src/search/engine.js";
 
 const manifest = JSON.parse(await fs.readFile(new URL("../manifest.json", import.meta.url), "utf8"));
 
@@ -68,8 +69,39 @@ test("composers: first for their name, last beside something else, several who s
   assert.deepEqual(search("bach").slice(0, 2).sort(), ["Johann Christian Bach", "Johann Sebastian Bach"]);
   // His own works, then those named after him.
   assert.deepEqual(search("paganini"), ["Niccolò Paganini", "24 Caprices, Op. 1", "Rhapsody on a Theme of Paganini, Op. 43"]);
-  // A performer is no result, but finds what they play.
-  assert.deepEqual(search("glenn gould"), ["Goldberg Variations, BWV 988"]);
+});
+
+test("performers: first for their name, after works whose title has it, and never for a kind of ensemble", async (t) => {
+  const { c, db, metadata, person } = await library(t, [
+    { composer: "Ludwig van Beethoven", title: "Symphony No. 5 in C minor, Op. 67", by: ["Herbert von Karajan", "London Symphony Orchestra"] },
+    { composer: "Ludwig van Beethoven", title: "Symphony No. 7 in A major, Op. 92", by: ["Herbert von Karajan"] },
+    { composer: "Johann Sebastian Bach", title: "Goldberg Variations, BWV 988", by: ["Glenn Gould", "Szymon Goldberg"] },
+    { composer: "Sergei Rachmaninoff", title: "The Bells, Op. 35", by: ["Karl Böhm"] },
+    { composer: "Frédéric Chopin", title: "Mazurkas, Op. 67", by: ["Sergei Rachmaninoff", "Yo-Yo Ma"] },
+  ]);
+  db.prepare("UPDATE entity SET kind='ensemble' WHERE id=?").run(person("London Symphony Orchestra"));
+  db.prepare("UPDATE credit SET role='conductor' WHERE contributor_id=? AND role='performer'").run(person("Herbert von Karajan"));
+  metadata.derived(person("London Symphony Orchestra"), "aliases", ["LSO"]);
+  ensureSearchIndex(c);
+  const search = titlesOf(c);
+  const [karajan, ...theirs] = searchLibrary(c, "Karajan");
+  assert.deepEqual(karajan, { type: "page", id: `performer-${person("Herbert von Karajan")}`, title: "Herbert von Karajan", detail: "Conductor · 2 works", page: `people/${person("Herbert von Karajan")}` });
+  assert.deepEqual(theirs.map((result) => result.title).sort(), ["Symphony No. 5 in C minor, Op. 67", "Symphony No. 7 in A major, Op. 92"]);
+  assert.deepEqual(search("glenn gould"), ["Glenn Gould", "Goldberg Variations, BWV 988"]);
+  // A beginning, a slip, another name.
+  assert.deepEqual(search("kar").slice(0, 2), ["Herbert von Karajan", "Karl Böhm"]);
+  assert.equal(search("karajann")[0], "Herbert von Karajan");
+  assert.equal(search("lso")[0], "London Symphony Orchestra");
+  assert.equal(search("london symphony")[0], "London Symphony Orchestra");
+  assert.deepEqual(search("goldberg"), ["Goldberg Variations, BWV 988", "Szymon Goldberg"]);
+  // "Mazurkas" and "A major" start so too.
+  assert.equal(search("ma").at(-1), "Yo-Yo Ma");
+  for (const query of ["symphony", "symphony orchestra"]) assert.ok(!search(query).includes("London Symphony Orchestra"), query);
+  // Both of someone's pages, what they wrote first.
+  assert.deepEqual(searchLibrary(c, "rachmaninoff").slice(0, 2).map((result) => result.detail), ["Composer · 1 work", "Performer · 1 work"]);
+  // One whose recordings left the Library is gone, whatever the index says.
+  db.prepare("UPDATE track_link SET state='missing'").run();
+  assert.deepEqual(search("karajan"), []);
 });
 
 test("only what the Library has now: nothing unowned, deleted or gone, and nothing for too little to go on", async (t) => {

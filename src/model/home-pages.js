@@ -1,5 +1,6 @@
 // The plugin's home page in Aurral's Library, and the lists it opens: every
-// composer A to Z (`browse/composers/<n>`) and the works of one form
+// composer A to Z (`browse/composers/<n>`), every conductor, orchestra or
+// soloist (`browse/conductors/<n>`) and the works of one form
 // (`browse/form/<form>/<n>`). Like the other pages, a call has 5 seconds and
 // only reads the catalogue.
 import { openForPage } from "./album-groups.js";
@@ -9,15 +10,22 @@ import { lifeText } from "./composer-dates.js";
 import { OWNED_WORKS, byCatalogue, listedAs, withRecordings } from "./composers.js";
 import { artistsNamed, pageOf } from "./composer-pages.js";
 import { readTransaction } from "./database.js";
+import { contributorKey } from "./contributors.js";
 import { formName, formOf } from "./forms.js";
+import { performersByPart } from "./performers.js";
 import { withScoring } from "./scoring.js";
-import { browseComposersPageKey, browseFormPageKey, composerPageKey, parsePageKey, workPageKey } from "./page-keys.js";
+import { browseComposersPageKey, browseFormPageKey, browsePerformersPageKey, composerPageKey, parsePageKey, personPageKey, workPageKey } from "./page-keys.js";
 import { LIMITS, SIZE, compact, fit, leadTrackIds, libraryArtists, listener, pagePictures, plural } from "./work-pages.js";
 import { fold } from "../search/normalize.js";
 
 const PER_PAGE = LIMITS.items;
 const SHELF = 12;
 const PORTRAITS = 24;
+const PERFORMERS = {
+  conductors: { title: "Conductors", one: "conductor" },
+  orchestras: { title: "Orchestras and ensembles", one: "ensemble" },
+  soloists: { title: "Soloists", one: "soloist" },
+};
 // Upstream's longest `meta`.
 const META = 120;
 // One box set would fill the whole shelf otherwise.
@@ -72,6 +80,12 @@ function readLibrary(c) {
   for (const { id, form } of withScoring(c, [...works.values()])) works.get(id).form = form;
   return { works, composers: [...composers.values()] };
 }
+
+// The conductors, orchestras and soloists, each with a place in A to Z: an
+// ensemble by its name without "The", a person by surname.
+const readPerformers = (c) =>
+  Object.fromEntries(Object.entries(performersByPart(c)).map(([list, people]) => [list, people.map((person) => ({ ...person, sort: list === "orchestras" ? contributorKey(person.name) : sortName(person.name) }))]));
+const byWorks = (a, b) => b.works.size - a.works.size || byName(a, b);
 
 // What a page shows of each of them: { mbid, life }.
 function withDetails(c, composers) {
@@ -155,16 +169,22 @@ function readHome(c, user) {
     composerTotal: composers.length,
     favourites: favouriteWorks,
     recent,
-    composers: withDetails(c, composers.sort((a, b) => b.works.size - a.works.size || byName(a, b)).slice(0, PORTRAITS)),
+    composers: withDetails(c, composers.sort(byWorks).slice(0, PORTRAITS)),
+    performers: Object.entries(readPerformers(c)).map(([list, people]) => ({ list, total: people.length, people: withDetails(c, people.sort(byWorks).slice(0, SHELF)) })),
     forms,
   };
 }
 
-// A page of composers, or of one form's works by composer, then catalogue number;
+// A page of composers or performers, or of one form's works by composer, then catalogue number;
 // null past the last.
 function readList(c, key) {
-  const { works, composers } = readLibrary(c);
   const from = (key.number - 1) * PER_PAGE;
+  if (key.view === "browse-performers") {
+    const people = readPerformers(c)[key.list];
+    const shown = people.sort(byName).slice(from, from + PER_PAGE);
+    return shown.length ? { total: people.length, people: withDetails(c, shown) } : null;
+  }
+  const { works, composers } = readLibrary(c);
   if (key.view === "browse-composers") {
     const shown = composers.sort(byName).slice(from, from + PER_PAGE);
     return shown.length ? { total: composers.length, composers: withDetails(c, shown) } : null;
@@ -191,17 +211,17 @@ const workCard = (work, covers) => {
     destination: toPage(workPageKey(work.id)),
   });
 };
-const composerItem = (composer, portrait, detail) =>
+const personItem = (person, portrait, detail, pageKey = composerPageKey) =>
   compact({
-    id: composer.id,
-    title: fit(composer.name, SIZE.itemTitle),
+    id: person.id,
+    title: fit(person.name, SIZE.itemTitle),
     detail: detail || undefined,
-    meta: plural(composer.works.size, "work"),
-    artworkUrl: portrait(composer),
-    destination: toPage(composerPageKey(composer.id)),
+    meta: plural(person.works.size, "work"),
+    artworkUrl: portrait(person),
+    destination: toPage(pageKey(person.id)),
   });
 
-function buildHome({ works, composerTotal, favourites, recent, composers, forms }, { covers, portrait, admin }) {
+function buildHome({ works, composerTotal, favourites, recent, composers, performers, forms }, { covers, portrait, admin }) {
   const sections = [
     favourites.length && { type: "cards", id: "favourites", title: "Your favourites", items: favourites.map((work) => workCard(work, covers)) },
     recent.length && { type: "cards", id: "recent", title: "Recently added", items: recent.map((work) => workCard(work, covers)) },
@@ -210,9 +230,20 @@ function buildHome({ works, composerTotal, favourites, recent, composers, forms 
       shape: "round",
       id: "composers",
       title: "Composers",
-      items: composers.map((composer) => composerItem(composer, portrait)),
+      items: composers.map((composer) => personItem(composer, portrait)),
       more: { label: composerTotal > composers.length ? `See all ${composerTotal}` : "See all", destination: toPage(browseComposersPageKey(1)) },
     },
+    ...performers.map(
+      ({ list, total, people }) =>
+        people.length && {
+          type: "cards",
+          shape: "round",
+          id: list,
+          title: PERFORMERS[list].title,
+          items: people.map((person) => personItem(person, portrait, "", personPageKey)),
+          more: { label: total > people.length ? `See all ${total}` : "See all", destination: toPage(browsePerformersPageKey(list, 1)) },
+        },
+    ),
     forms.length && {
       type: "links",
       id: "forms",
@@ -228,13 +259,13 @@ function buildHome({ works, composerTotal, favourites, recent, composers, forms 
   };
 }
 
-// Portraits of composers the catalogue has no MusicBrainz ID for, by the
+// Portraits of people the catalogue has no MusicBrainz ID for, by the
 // Library's artist of that name. Like the other pictures, a page waits only
 // so long; the next one has the rest.
-async function portraitsByName(api, composers) {
-  if (!composers.length || !api?.url || !api?.key) return new Map();
+async function portraitsByName(api, people) {
+  if (!people.length || !api?.url || !api?.key) return new Map();
   const artists = await libraryArtists(api, { waitMs: 600 });
-  const known = composers.flatMap(({ id, name }) => {
+  const known = people.flatMap(({ id, name }) => {
     const named = artistsNamed(artists, name);
     return named.length === 1 && named[0][1].mbid ? [[id, named[0][1].mbid.toLowerCase()]] : [];
   });
@@ -242,13 +273,13 @@ async function portraitsByName(api, composers) {
   return new Map(known.map(([id, mbid]) => [id, portraits.get(mbid)]));
 }
 
-const EMPTY = { works: 0, composerTotal: 0, favourites: [], recent: [], composers: [], forms: [] };
+const EMPTY = { works: 0, composerTotal: 0, favourites: [], recent: [], composers: [], performers: [], forms: [] };
 
 // page({ page: "home" | "browse/…" }): null past a list's last page, or for
 // a form with no work.
 export async function homePage(input) {
   const key = parsePageKey(input?.page);
-  if (!["home", "browse-composers", "browse-form"].includes(key?.view)) return null;
+  if (!["home", "browse-composers", "browse-performers", "browse-form"].includes(key?.view)) return null;
   const user = listener(input.user);
   const home = key.view === "home";
   const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
@@ -261,20 +292,27 @@ export async function homePage(input) {
     }
   }
   if (!data) return null;
-  const composers = data.composers || [];
+  // Composers first: a page waits only so long for its pictures.
+  const people = [...(data.composers || []), ...(data.people || []), ...(data.performers || []).flatMap((shelf) => shelf.people)];
   const [{ covers, portraits }, named] = await Promise.all([
     pagePictures(input.api, {
       albums: home ? [...data.favourites, ...data.recent].map((work) => work.album).filter(Boolean) : [],
-      composers: composers.map((composer) => composer.mbid).filter(Boolean),
+      composers: people.map((person) => person.mbid).filter(Boolean),
     }),
-    portraitsByName(input.api, composers.filter((composer) => !composer.mbid)),
+    portraitsByName(input.api, people.filter((person) => !person.mbid)),
   ]);
-  const portrait = (composer) => portraits.get(composer.mbid) || named.get(composer.id) || undefined;
+  const portrait = (person) => portraits.get(person.mbid) || named.get(person.id) || undefined;
   if (home) return buildHome(data, { covers, portrait, admin: Boolean(c) && user.role === "admin" });
+  if (key.view === "browse-performers") {
+    const { title, one } = PERFORMERS[key.list];
+    const { detail, turns } = pageOf(key.number, data.total, { what: title, one, pageKey: (to) => browsePerformersPageKey(key.list, to) });
+    const items = people.map((person) => personItem(person, portrait, lifeText(person.life), personPageKey));
+    return { header: { title, detail, destination: toPage("home") }, sections: [{ type: "links", id: key.list, title: "A to Z", items }, ...turns] };
+  }
   const everyone = key.view === "browse-composers";
   const { detail, turns } = pageOf(key.number, data.total, everyone ? { what: "Composers", one: "composer", pageKey: browseComposersPageKey } : { what: "Works", one: "work", pageKey: (to) => browseFormPageKey(key.form, to) });
   const list = everyone
-    ? { type: "links", id: "composers", title: "A to Z", items: composers.map((composer) => composerItem(composer, portrait, lifeText(composer.life))) }
+    ? { type: "links", id: "composers", title: "A to Z", items: people.map((composer) => personItem(composer, portrait, lifeText(composer.life))) }
     : {
         type: "links",
         id: "works",

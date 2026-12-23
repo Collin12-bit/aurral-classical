@@ -13,6 +13,7 @@ import { runModelJobs } from "../src/model/runtime.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { ownedRecordings } from "../src/search/engine.js";
 import { recordingPerformers, uncheckedPerformances } from "../src/model/performer-lookup.js";
+import { performerFound, performersByPart } from "../src/model/performers.js";
 
 const RECORDING = "00000000-0000-4000-8000-000000000001";
 const KLEIBER = "aaaaaaaa-1111-4000-8000-000000000001";
@@ -215,6 +216,11 @@ test("whoever only arranged or completed the music isn't shown playing it", asyn
   assert.deepEqual((await credits()).map(({ name, role }) => [name, role]).sort(), [["Carlos Kleiber", "conductor"], ["Selmar Bagge", "arranger"], ["Wiener Philharmoniker", "orchestra"]]);
   const c = await openCatalogue(path.join(ctx.dataFolder, "model"));
   assert.deepEqual(ownedRecordings(c).map((recording) => recording.performerNames), [["Carlos Kleiber", "Wiener Philharmoniker"]]);
+  // Nor in the home page's lists, or found by a search as a performer.
+  assert.deepEqual(Object.values(performersByPart(c)).map((people) => people.map((person) => person.name)), [["Carlos Kleiber"], ["Wiener Philharmoniker"], []]);
+  const id = (name) => c.db.prepare("SELECT entity_id AS id FROM metadata_target m JOIN field_resolution f ON f.target_id=m.id AND f.field='name' JOIN assertion a ON a.id=f.assertion_id WHERE json_extract(a.value,'$')=?").get(name).id;
+  assert.equal(performerFound(c, id("Selmar Bagge")), null);
+  assert.equal(performerFound(c, id("Carlos Kleiber")).works, 1);
   c.close();
 });
 

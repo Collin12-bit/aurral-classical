@@ -57,9 +57,11 @@
 - **Classical recordings on a performer's artist page**: the composers they play, each opening those recordings, beside **Works** for a composer who also plays.
 - **Go to work**, in a track's menu: opens the page of the work the track plays. When it plays several, it opens the first and names the others.
 - **Home page**: **Classical** in Aurral's Library, which can be pinned to the sidebar. It has your favourites, the works last added, a play button on each cover, the 24 composers with most works, with **See all** for everyone from A to Z, and each form with how many works you have. For admins it links the admin page.
+- **Conductors, orchestras and soloists on the home page**: the 12 of each with most works, with their portraits, and **See all** for everyone from A to Z. Someone who conducts and plays is in both lists.
 - A work's form (symphony, concerto, song and some 40 more) is read from its title in the languages titles come in, unless the catalogue has one. **See all** on a composer's page groups ten or more works by form, each group by catalogue number.
 - The crawl keeps when Aurral added each album. After the update it lists the artists with classical albums once more to fill that in, without reading any file again.
 - **Classical works and composers in Aurral's search**: up to five, each opening its page. Works are found by title, nickname, catalogue number (`op 67`, `K. 466`), composer, performer (`beethoven levit`) or a movement's title (`clair de lune`), whatever the accents, the spelling of the name (Rachmaninov, Tschaikowsky) or a slip in a longer word. A composer comes first when the search is their name. It can be turned off on its own.
+- **Performers in Aurral's search**: "Karajan" opens Karajan's page, first when the search is their name or its beginning, after the works when a work's title has it too ("goldberg").
 - The search index follows the catalogue again: the background worker rebuilds it once no scan waits, a little at a time, so nothing else waits for it.
 - When a composer lived comes from MusicBrainz, asked once for each composer in the background and kept.
 - Tracks left from an album Aurral has since given another ID, or dropped, are removed once a crawl has read the whole Library. Albums read before the crawl existed were never cleaned up, so their recordings showed twice.

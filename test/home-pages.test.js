@@ -42,7 +42,7 @@ test("home: recently added, composers by how much there is, and forms", async (t
   added(7, 40);
   const page = await open("home");
   assert.deepEqual(page.header, { title: "Classical", detail: "14 works by 10 composers" });
-  assert.deepEqual(page.sections.map((section) => section.id), ["recent", "composers", "forms"], "no favourites, and no admin link");
+  assert.deepEqual(page.sections.map((section) => section.id), ["recent", "composers", "soloists", "forms"], "no favourites, and no admin link");
   // By the newest album of each; one with no date isn't listed.
   assert.deepEqual(titles(sectionOf(page, "recent")), ["Mazurkas", "Symphony No. 5 in C minor", "Piano Concerto No. 5 in E-flat major"]);
   assert.deepEqual(sectionOf(page, "recent").items[1], {
@@ -128,6 +128,54 @@ test("every composer A to Z, and a form's works by composer: 50 a page, all of t
   }
   assert.equal((await open("browse/form/sonata/2")).header.detail, "Works 51–70 of 70");
   for (const page of ["browse/form/sonata/3", "browse/composers/3", "browse/form/opera", "browse/form/nope", "browse/composers/0", "browse", "home/1"]) assert.equal(await open(page), null, page);
+});
+
+test("conductors, orchestras and soloists: most works first, each list A to Z", async (t) => {
+  const { open, db, person } = await setup(t, [
+    { composer: "Ludwig van Beethoven", title: "Symphony No. 5, Op. 67", by: ["Carlos Kleiber", "Daniel Barenboim"] },
+    { composer: "Ludwig van Beethoven", title: "Symphony No. 7, Op. 92", by: ["Daniel Barenboim", "The Cleveland Orchestra"] },
+    { composer: "Ludwig van Beethoven", title: "Piano Sonata No. 14", by: ["Daniel Barenboim", "Alban Berg Quartett", "Various Artists"] },
+    { composer: "Franz Liszt", title: "Années de pèlerinage", by: ["Franz Liszt", "Alfred Brendel"] },
+    { composer: "Frédéric Chopin", title: "Mazurkas, Op. 67", by: ["Daniel Barenboim", "Alfred Brendel", "Ada Alone"] },
+    { composer: "Ada Alone", title: "Nocturne", by: ["Ada Alone"] },
+    { composer: "Bea Alone", title: "Prelude", by: ["Bea Alone"] },
+  ]);
+  const role = (name, title, to, instrument = null) =>
+    db.prepare("UPDATE credit SET role=?,instrument=? WHERE contributor_id=? AND role='performer' AND target_id IN (SELECT p.source_id FROM relation p JOIN field_resolution f ON f.target_id=p.target_id AND f.field='title' JOIN assertion a ON a.id=f.assertion_id WHERE p.kind='performance_work' AND json_extract(a.value,'$')=?)").run(to, instrument, person(name), title);
+  for (const name of ["The Cleveland Orchestra", "Alban Berg Quartett"]) db.prepare("UPDATE entity SET kind='ensemble' WHERE id=?").run(person(name));
+  role("Carlos Kleiber", "Symphony No. 5, Op. 67", "conductor");
+  // He conducts two, plays one, and of the fourth the tags say only that he performs.
+  role("Daniel Barenboim", "Symphony No. 5, Op. 67", "conductor");
+  role("Daniel Barenboim", "Symphony No. 7, Op. 92", "conductor");
+  role("Daniel Barenboim", "Piano Sonata No. 14", "soloist", "piano");
+  const home = await open("home");
+  assert.deepEqual(home.sections.map((section) => section.id), ["composers", "conductors", "orchestras", "soloists", "forms"]);
+  const shown = (id) => sectionOf(home, id).items.map((item) => [item.title, item.meta]);
+  assert.deepEqual(shown("conductors"), [["Daniel Barenboim", "3 works"], ["Carlos Kleiber", "1 work"]]);
+  assert.deepEqual(shown("orchestras"), [["Alban Berg Quartett", "1 work"], ["The Cleveland Orchestra", "1 work"]]);
+  // Not Liszt, whom the tags list on his own work, nor "Various Artists".
+  assert.deepEqual(shown("soloists"), [["Ada Alone", "2 works"], ["Alfred Brendel", "2 works"], ["Daniel Barenboim", "1 work"]]);
+  assert.equal(sectionOf(home, "conductors").shape, "round");
+  assert.equal(sectionOf(home, "conductors").items[0].destination.page, `people/${person("Daniel Barenboim")}`);
+  for (const id of ["conductors", "orchestras", "soloists"]) {
+    const { destination, label } = sectionOf(home, id).more;
+    assert.deepEqual([label, destination.page], ["See all", `browse/${id}/1`]);
+    const list = await open(destination.page);
+    assert.equal(list.header.title, sectionOf(home, id).title);
+    assert.deepEqual(titles(sectionOf(list, id)).sort(), titles(sectionOf(home, id)).sort());
+    // Everyone listed has a page.
+    for (const item of sectionOf(list, id).items) assert.ok(await open(item.destination.page), item.title);
+  }
+  assert.deepEqual(titles((await open("browse/soloists/1")).sections[0]), ["Ada Alone", "Daniel Barenboim", "Alfred Brendel"]);
+});
+
+test("more performers than a shelf or a page holds", async (t) => {
+  const { open } = await setup(t, Array.from({ length: 60 }, (_, i) => ({ composer: "Ada van Name", title: `Sonata No. ${i + 1}, op. ${i + 1}`, by: [`Someone Else${String(i).padStart(2, "0")}`] })));
+  const shelf = sectionOf(await open("home"), "soloists");
+  assert.deepEqual([shelf.items.length, shelf.more.label], [12, "See all 60"]);
+  assert.equal(sectionOf(await open("browse/soloists/1"), "pages").items[0].destination.page, "browse/soloists/2");
+  assert.equal((await open("browse/soloists/2")).header.detail, "Soloists 51–60 of 60");
+  for (const page of ["browse/soloists/3", "browse/conductors/1", "browse/soloists", "browse/soloists/0", "browse/violinists/1"]) assert.equal(await open(page), null, page);
 });
 
 test("A to Z goes by surname", () => {

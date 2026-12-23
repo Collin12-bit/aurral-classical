@@ -43703,6 +43703,8 @@ var personComposersPageKey = (personId, number) => isUuid(personId) && isPageNum
 var personComposerPageKey = (personId, composerId, number) => isUuid(personId) && isUuid(composerId) && isPageNumber(number) ? valid(`people/${personId}/composers/${composerId}/${number}`) : null;
 var isPageNumber = (number) => Number.isSafeInteger(number) && number > 0;
 var browseComposersPageKey = (number) => isPageNumber(number) ? valid(`browse/composers/${number}`) : null;
+var PERFORMER_LISTS = ["conductors", "orchestras", "soloists"];
+var browsePerformersPageKey = (list3, number) => PERFORMER_LISTS.includes(list3) && isPageNumber(number) ? valid(`browse/${list3}/${number}`) : null;
 var browseFormPageKey = (form, number = 1) => isForm(form) && isPageNumber(number) ? valid(`browse/form/${form}${number > 1 ? `/${number}` : ""}`) : null;
 function parsePageKey(page) {
   const parts = typeof page === "string" ? page.trim().split("/") : [];
@@ -43727,6 +43729,7 @@ function parsePageKey(page) {
     const number = parts.at(-1);
     const numbered = NUMBER.test(number);
     if (parts[1] === "composers" && parts.length === 3 && numbered) return { view: "browse-composers", number: Number(number) };
+    if (PERFORMER_LISTS.includes(parts[1]) && parts.length === 3 && numbered) return { view: "browse-performers", list: parts[1], number: Number(number) };
     if (parts[1] === "form" && isForm(parts[2]) && (parts.length === 3 || parts.length === 4 && numbered)) return { view: "browse-form", form: parts[2], number: parts.length === 4 ? Number(number) : 1 };
     return null;
   }
@@ -48922,11 +48925,12 @@ var composerOfArtist = (c, artist) => composerFinder(c)(artist);
 var ROLES2 = [...PERFORMING_ROLES].map((role) => `'${role}'`).join(",");
 var WROTE_IT = "EXISTS (SELECT 1 FROM credit o WHERE o.target_id=r.work_id AND o.role='composer' AND o.state='active' AND o.contributor_id=k.contributor_id)";
 var ALONE = `NOT EXISTS (SELECT 1 FROM credit z WHERE z.target_id=k.target_id AND z.role IN (${ROLES2}) AND z.state='active' AND z.contributor_id!=k.contributor_id)`;
-var PERFORMED = `credit k JOIN relation pw ON pw.source_id=k.target_id AND pw.kind='performance_work'
-  JOIN realization r ON r.performance_work_id=pw.id JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL
-  WHERE k.contributor_id=? AND k.state='active' AND k.role IN (${ROLES2})
+var CREDITED = `credit k CROSS JOIN relation pw ON pw.source_id=k.target_id AND pw.kind='performance_work'
+  CROSS JOIN realization r ON r.performance_work_id=pw.id CROSS JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL
+  WHERE k.state='active' AND k.role IN (${ROLES2})
   AND EXISTS (SELECT 1 FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
     JOIN classification c ON c.target_id=t.id AND c.state='classical' WHERE i.realization_id=r.id)`;
+var PERFORMED = `${CREDITED} AND k.contributor_id=?`;
 var TRUSTED = `(NOT ${WROTE_IT} OR k.source!='derived')`;
 var diedIn = (c, id) => Number(c.db.prepare("SELECT json_extract(data,'$.life.died') AS died FROM entity WHERE id=?").get(id)?.died) || null;
 var neverRecorded = (died) => died !== null && died < FIRST_RECORDS;
@@ -48936,8 +48940,7 @@ var nameOf = (c, id, unnamed) => {
   const name = resolvedName(c, id, "name");
   return typeof name === "string" && name.trim() ? name.trim() : unnamed;
 };
-function readPerformer(c, id) {
-  if (!isPerformer(c, id)) return null;
+function playedBy(c, id) {
   const parts = /* @__PURE__ */ new Map();
   const byWork = /* @__PURE__ */ new Map();
   for (const row3 of c.db.prepare(`SELECT r.id,r.work_id,k.role,k.instrument FROM ${PERFORMED} AND (${TRUSTED}${diedIn(c, id) ? "" : ` OR ${ALONE}`}) ORDER BY r.id,k.position,k.id`).all(id)) {
@@ -48946,6 +48949,49 @@ function readPerformer(c, id) {
     parts.set(`${row3.role}|${row3.instrument || ""}`, part2);
     byWork.set(row3.work_id, (byWork.get(row3.work_id) || /* @__PURE__ */ new Set()).add(row3.id));
   }
+  return { credits: [...parts.values()].sort((a, b) => b.count - a.count), byWork };
+}
+function performerFound(c, id) {
+  if (!isPerformer(c, id)) return null;
+  const name = nameOf(c, id, "");
+  if (!name || NO_ARTIST.test(name)) return null;
+  const { credits: credits2, byWork } = playedBy(c, id);
+  return {
+    id,
+    name,
+    aliases: [].concat(resolvedName(c, id, "aliases") ?? []).filter((alias) => typeof alias === "string" && alias.trim()),
+    ensemble: c.db.prepare("SELECT kind FROM entity WHERE id=?").get(id).kind === "ensemble",
+    credits: credits2,
+    works: byWork.size
+  };
+}
+function performersByPart(c) {
+  const people = /* @__PURE__ */ new Map();
+  for (const row3 of c.db.prepare(
+    `SELECT k.contributor_id AS id,k.role,k.instrument,r.work_id AS work,e.kind,json_extract(e.data,'$.life.died') AS died,${TRUSTED} AS trusted,${ALONE} AS alone
+       FROM (SELECT id,kind,data FROM entity WHERE kind IN ('person','ensemble') AND deleted_at IS NULL) e JOIN ${CREDITED} AND k.contributor_id=e.id`
+  ).iterate()) {
+    const died = Number(row3.died) || null;
+    if (neverRecorded(died) || !(row3.trusted || row3.alone && !died)) continue;
+    if (!people.has(row3.id)) people.set(row3.id, { trusted: false, conductors: /* @__PURE__ */ new Set(), orchestras: /* @__PURE__ */ new Set(), soloists: /* @__PURE__ */ new Set(), unsaid: /* @__PURE__ */ new Set() });
+    const person = people.get(row3.id);
+    person.trusted ||= Boolean(row3.trusted);
+    const ensemble = row3.kind === "ensemble" || ["orchestra", "ensemble", "choir"].includes(row3.role);
+    person[ensemble ? "orchestras" : row3.role === "conductor" ? "conductors" : row3.role === "performer" && !row3.instrument ? "unsaid" : "soloists"].add(row3.work);
+  }
+  const lists = { conductors: [], orchestras: [], soloists: [] };
+  for (const [id, { trusted, unsaid, ...parts }] of people) {
+    const name = trusted ? nameOf(c, id, "") : "";
+    if (!name || NO_ARTIST.test(name)) continue;
+    const most = parts.orchestras.size ? "orchestras" : parts.conductors.size > parts.soloists.size ? "conductors" : "soloists";
+    for (const work of unsaid) parts[most].add(work);
+    for (const [part2, works] of Object.entries(parts)) if (works.size) lists[part2].push({ id, name, works });
+  }
+  return lists;
+}
+function readPerformer(c, id) {
+  if (!isPerformer(c, id)) return null;
+  const { credits: credits2, byWork } = playedBy(c, id);
   const values = lazyValues(c);
   const state = reissueState(c);
   const composerOf = c.db.prepare("SELECT contributor_id AS id FROM credit WHERE target_id=? AND role='composer' AND state='active' ORDER BY position,id LIMIT 1");
@@ -48961,7 +49007,7 @@ function readPerformer(c, id) {
     id,
     name: nameOf(c, id, "Unknown performer"),
     mbid: mbidOf(c, id),
-    credits: [...parts.values()].sort((a, b) => b.count - a.count),
+    credits: credits2,
     works: byWork.size,
     recordings: [...composers.values()].reduce((sum, composer) => sum + composer.recordings, 0),
     composers: [...composers.values()].sort((a, b) => b.recordings - a.recordings || a.name.localeCompare(b.name, "en") || (a.id < b.id ? -1 : 1))
@@ -50984,6 +51030,11 @@ async function worksSection(input) {
 var PER_PAGE2 = LIMITS.items;
 var SHELF2 = 12;
 var PORTRAITS = 24;
+var PERFORMERS2 = {
+  conductors: { title: "Conductors", one: "conductor" },
+  orchestras: { title: "Orchestras and ensembles", one: "ensemble" },
+  soloists: { title: "Soloists", one: "soloist" }
+};
 var META = 120;
 var SHOWN_OF_ALBUM = 3;
 var toPage2 = (page) => ({ type: "page", page });
@@ -51027,6 +51078,8 @@ function readLibrary(c) {
   for (const { id, form } of withScoring(c, [...works.values()])) works.get(id).form = form;
   return { works, composers: [...composers.values()] };
 }
+var readPerformers = (c) => Object.fromEntries(Object.entries(performersByPart(c)).map(([list3, people]) => [list3, people.map((person) => ({ ...person, sort: list3 === "orchestras" ? contributorKey(person.name) : sortName(person.name) }))]));
+var byWorks = (a, b) => b.works.size - a.works.size || byName(a, b);
 function withDetails(c, composers) {
   const data = c.db.prepare(
     `SELECT e.data,(SELECT x.record_id FROM external_identity x WHERE x.entity_id=e.id AND x.provider='musicbrainz' AND x.record_kind='artist' AND x.state='active' LIMIT 1) AS mbid
@@ -51088,13 +51141,19 @@ function readHome(c, user) {
     composerTotal: composers.length,
     favourites: favouriteWorks,
     recent,
-    composers: withDetails(c, composers.sort((a, b) => b.works.size - a.works.size || byName(a, b)).slice(0, PORTRAITS)),
+    composers: withDetails(c, composers.sort(byWorks).slice(0, PORTRAITS)),
+    performers: Object.entries(readPerformers(c)).map(([list3, people]) => ({ list: list3, total: people.length, people: withDetails(c, people.sort(byWorks).slice(0, SHELF2)) })),
     forms
   };
 }
 function readList(c, key) {
-  const { works, composers } = readLibrary(c);
   const from = (key.number - 1) * PER_PAGE2;
+  if (key.view === "browse-performers") {
+    const people = readPerformers(c)[key.list];
+    const shown2 = people.sort(byName).slice(from, from + PER_PAGE2);
+    return shown2.length ? { total: people.length, people: withDetails(c, shown2) } : null;
+  }
+  const { works, composers } = readLibrary(c);
   if (key.view === "browse-composers") {
     const shown2 = composers.sort(byName).slice(from, from + PER_PAGE2);
     return shown2.length ? { total: composers.length, composers: withDetails(c, shown2) } : null;
@@ -51117,15 +51176,15 @@ var workCard = (work, covers) => {
     destination: toPage2(workPageKey(work.id))
   });
 };
-var composerItem = (composer, portrait2, detail) => compact({
-  id: composer.id,
-  title: fit(composer.name, SIZE.itemTitle),
+var personItem = (person, portrait2, detail, pageKey = composerPageKey) => compact({
+  id: person.id,
+  title: fit(person.name, SIZE.itemTitle),
   detail: detail || void 0,
-  meta: plural2(composer.works.size, "work"),
-  artworkUrl: portrait2(composer),
-  destination: toPage2(composerPageKey(composer.id))
+  meta: plural2(person.works.size, "work"),
+  artworkUrl: portrait2(person),
+  destination: toPage2(pageKey(person.id))
 });
-function buildHome({ works, composerTotal, favourites, recent, composers, forms }, { covers, portrait: portrait2, admin }) {
+function buildHome({ works, composerTotal, favourites, recent, composers, performers, forms }, { covers, portrait: portrait2, admin }) {
   const sections = [
     favourites.length && { type: "cards", id: "favourites", title: "Your favourites", items: favourites.map((work) => workCard(work, covers)) },
     recent.length && { type: "cards", id: "recent", title: "Recently added", items: recent.map((work) => workCard(work, covers)) },
@@ -51134,9 +51193,19 @@ function buildHome({ works, composerTotal, favourites, recent, composers, forms 
       shape: "round",
       id: "composers",
       title: "Composers",
-      items: composers.map((composer) => composerItem(composer, portrait2)),
+      items: composers.map((composer) => personItem(composer, portrait2)),
       more: { label: composerTotal > composers.length ? `See all ${composerTotal}` : "See all", destination: toPage2(browseComposersPageKey(1)) }
     },
+    ...performers.map(
+      ({ list: list3, total, people }) => people.length && {
+        type: "cards",
+        shape: "round",
+        id: list3,
+        title: PERFORMERS2[list3].title,
+        items: people.map((person) => personItem(person, portrait2, "", personPageKey)),
+        more: { label: total > people.length ? `See all ${total}` : "See all", destination: toPage2(browsePerformersPageKey(list3, 1)) }
+      }
+    ),
     forms.length && {
       type: "links",
       id: "forms",
@@ -51151,20 +51220,20 @@ function buildHome({ works, composerTotal, favourites, recent, composers, forms 
     sections: sections.filter(Boolean).map(compact)
   };
 }
-async function portraitsByName(api, composers) {
-  if (!composers.length || !api?.url || !api?.key) return /* @__PURE__ */ new Map();
+async function portraitsByName(api, people) {
+  if (!people.length || !api?.url || !api?.key) return /* @__PURE__ */ new Map();
   const artists2 = await libraryArtists(api, { waitMs: 600 });
-  const known2 = composers.flatMap(({ id, name }) => {
+  const known2 = people.flatMap(({ id, name }) => {
     const named = artistsNamed(artists2, name);
     return named.length === 1 && named[0][1].mbid ? [[id, named[0][1].mbid.toLowerCase()]] : [];
   });
   const { portraits } = await pagePictures(api, { composers: known2.map(([, mbid]) => mbid) }, { waitMs: 900 });
   return new Map(known2.map(([id, mbid]) => [id, portraits.get(mbid)]));
 }
-var EMPTY = { works: 0, composerTotal: 0, favourites: [], recent: [], composers: [], forms: [] };
+var EMPTY = { works: 0, composerTotal: 0, favourites: [], recent: [], composers: [], performers: [], forms: [] };
 async function homePage(input) {
   const key = parsePageKey(input?.page);
-  if (!["home", "browse-composers", "browse-form"].includes(key?.view)) return null;
+  if (!["home", "browse-composers", "browse-performers", "browse-form"].includes(key?.view)) return null;
   const user = listener(input.user);
   const home = key.view === "home";
   const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
@@ -51177,19 +51246,25 @@ async function homePage(input) {
     }
   }
   if (!data) return null;
-  const composers = data.composers || [];
+  const people = [...data.composers || [], ...data.people || [], ...(data.performers || []).flatMap((shelf) => shelf.people)];
   const [{ covers, portraits }, named] = await Promise.all([
     pagePictures(input.api, {
       albums: home ? [...data.favourites, ...data.recent].map((work) => work.album).filter(Boolean) : [],
-      composers: composers.map((composer) => composer.mbid).filter(Boolean)
+      composers: people.map((person) => person.mbid).filter(Boolean)
     }),
-    portraitsByName(input.api, composers.filter((composer) => !composer.mbid))
+    portraitsByName(input.api, people.filter((person) => !person.mbid))
   ]);
-  const portrait2 = (composer) => portraits.get(composer.mbid) || named.get(composer.id) || void 0;
+  const portrait2 = (person) => portraits.get(person.mbid) || named.get(person.id) || void 0;
   if (home) return buildHome(data, { covers, portrait: portrait2, admin: Boolean(c) && user.role === "admin" });
+  if (key.view === "browse-performers") {
+    const { title, one } = PERFORMERS2[key.list];
+    const { detail: detail2, turns: turns2 } = pageOf(key.number, data.total, { what: title, one, pageKey: (to) => browsePerformersPageKey(key.list, to) });
+    const items = people.map((person) => personItem(person, portrait2, lifeText(person.life), personPageKey));
+    return { header: { title, detail: detail2, destination: toPage2("home") }, sections: [{ type: "links", id: key.list, title: "A to Z", items }, ...turns2] };
+  }
   const everyone = key.view === "browse-composers";
   const { detail, turns } = pageOf(key.number, data.total, everyone ? { what: "Composers", one: "composer", pageKey: browseComposersPageKey } : { what: "Works", one: "work", pageKey: (to) => browseFormPageKey(key.form, to) });
-  const list3 = everyone ? { type: "links", id: "composers", title: "A to Z", items: composers.map((composer) => composerItem(composer, portrait2, lifeText(composer.life))) } : {
+  const list3 = everyone ? { type: "links", id: "composers", title: "A to Z", items: people.map((composer) => personItem(composer, portrait2, lifeText(composer.life))) } : {
     type: "links",
     id: "works",
     title: "By composer",
@@ -51362,6 +51437,8 @@ async function artistSection(input) {
 var RESULTS = 5;
 var LONGEST = 200;
 var LOOKED_AT = 20;
+var PERFORMERS_LOOKED_AT = 60;
+var PEOPLE = 3;
 function namedBy(query, names) {
   const asked = words2(query);
   const people = names.map(words2).filter((name) => name.length);
@@ -51375,8 +51452,8 @@ function searchLibrary(c, query) {
   const text6 = String(query ?? "").trim().slice(0, LONGEST);
   if (fold2(text6).length < 2 || !c.db.prepare("SELECT 1 FROM search_state WHERE id=1").get()) return [];
   const { words: named } = parseQuery(text6);
-  const find = (q, kinds2, filters = {}) => {
-    const { sections } = searchCatalogue(c, { q, kinds: kinds2, filters, limit: LOOKED_AT, ensure: false, countFacets: false });
+  const find = (q, kinds2, filters = {}, limit = LOOKED_AT) => {
+    const { sections } = searchCatalogue(c, { q, kinds: kinds2, filters, limit, ensure: false, countFacets: false });
     return Object.fromEntries(sections.map((section) => [section.id, section.items]));
   };
   const count2 = c.db.prepare(`SELECT count(DISTINCT w.id) AS n FROM ${OWNED_WORKS} AND x.contributor_id=?`);
@@ -51402,17 +51479,25 @@ function searchLibrary(c, query) {
     const work = !works.some((other) => other.id === ref) && readOwnedWork(c, ref);
     if (work) works.push(work);
   }
+  const asked = words2(text6);
+  const inTitle = works.some((work) => asked.every((word) => words2(work.title).some((other) => other.startsWith(word))));
+  const performers = find(text6, ["performer"], {}, PERFORMERS_LOOKED_AT).performer?.map((item) => performerFound(c, item.ref)).filter((performer) => performer && !(performer.ensemble && asked.every((word) => ENSEMBLE.test(word)))).map((performer) => ({ ...performer, how: namedBy(text6, [performer.name, ...performer.aliases]) })).sort((a, b) => b.works - a.works || a.name.localeCompare(b.name, "en")) ?? [];
+  const playing = performers.filter((performer) => performer.how === "whole");
+  if (!playing.length && !whole2.length && !inTitle) playing.push(...performers.filter((performer) => performer.how === "start").slice(0, 2));
   const asWork = (work) => ({ type: "page", id: `work-${work.id}`, title: work.title, detail: [work.composers.join(", "), plural2(work.recordings, "recording")].filter(Boolean).join(" \xB7 "), page: workPageKey(work.id) });
   const asComposer = (composer) => ({ type: "page", id: `composer-${composer.id}`, title: composer.name, detail: `Composer \xB7 ${plural2(composer.works, "work")}`, page: composerPageKey(composer.id) });
+  const asPerformer = (performer) => ({ type: "page", id: `performer-${performer.id}`, title: performer.name, detail: [partsOf2(performer), plural2(performer.works, "work")].filter(Boolean).join(" \xB7 "), page: personPageKey(performer.id) });
   const titled = works[0] && fold2(works[0].title) === fold2(text6);
   const start = whole2.length ? [] : composers.filter((composer) => composer.how === "start").slice(0, 2);
   const theirName = new Set(start.flatMap((composer) => words2(composer.name)));
   const above = start.length && !works.some((work) => words2(work.title).some((word) => word.startsWith(words2(text6).at(-1)) && ![...theirName].some((name) => word.startsWith(name))));
   const first = [...whole2, ...above ? start : []];
   const last2 = first.length ? [] : [...above ? [] : start, ...composers.filter((composer) => composer.how === "part")].slice(0, 1);
-  const listed2 = works.slice(0, RESULTS - first.length - last2.length).map(asWork);
-  const lead = first.map(asComposer);
-  return [...titled ? [...listed2.slice(0, 1), ...lead, ...listed2.slice(1)] : [...lead, ...listed2], ...last2.map(asComposer)].map(
+  const [before, after] = inTitle ? [[], playing.slice(0, 1)] : [playing.slice(0, PEOPLE - first.length), []];
+  const lead = [...first.map(asComposer), ...before.map(asPerformer)];
+  const tail = [...last2.map(asComposer), ...after.map(asPerformer)];
+  const listed2 = works.slice(0, RESULTS - lead.length - tail.length).map(asWork);
+  return [...titled ? [...listed2.slice(0, 1), ...lead, ...listed2.slice(1)] : [...lead, ...listed2], ...tail].map(
     (result) => compact({ ...result, title: fit(result.title, SIZE.itemTitle), detail: fit(result.detail, SIZE.itemDetail) })
   );
 }
@@ -52032,7 +52117,7 @@ var index_default = {
   },
   // A composer's works and a performer's recordings, on their Aurral artist page.
   sections: { artist: (input) => artistSection(input) },
-  // Works and composers in Aurral's search.
+  // Works, composers and performers in Aurral's search.
   search: (input) => searchResults(input),
   // Works to suggest while Set classical work… is typed in.
   suggest: {

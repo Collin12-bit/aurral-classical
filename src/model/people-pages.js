@@ -45,7 +45,7 @@ const composerRow = (performer, composer, links = true) =>
 
 // "Conductor · Piano": the two parts they take most. "Performer" only when
 // the tags say no more.
-function partsOf(performer) {
+export function partsOf(performer) {
   const names = [...new Set(performer.credits.map(part).filter(Boolean))];
   const known = names.filter((name) => name !== "Performer");
   return (known.length ? known.slice(0, 2) : names.slice(0, 1)).join(" · ");

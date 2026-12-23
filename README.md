@@ -9,11 +9,11 @@ and downloads classical albums from Soulseek through your slskd.
 - **Fill in classical tags**: a menu item that adds the classical tags an album lacks and changes none it has.
 - **By work**: a tab on classical albums that heads each work with its composer and lists its movements.
 - **Work pages**: a page for each work, with every recording of it in your Library, your favourites and your recording of each.
-- **Home page**: **Classical** in your Library, with your favourites, what was added last, every composer and every form.
+- **Home page**: **Classical** in your Library, with your favourites, what was added last, every composer, conductor, orchestra and soloist, and every form.
 - **Composer pages**: a page for each composer with music in your Library, and their works on their Aurral artist page.
 - **Performer pages**: a page for each soloist, conductor, orchestra and ensemble, with your recordings of them by composer.
 - **Go to work**: a track menu item that opens the page of the work it plays.
-- **Search**: your classical works and their composers in Aurral's own search.
+- **Search**: your classical works, their composers and who plays them in Aurral's own search.
 - **Admin page**: what the classical catalogue holds, and what its rules decided or left out, with an admin's overrides.
 - **slskd download source**: finds the exact recording, never just the composer's name.
 
@@ -396,6 +396,10 @@ catalogue is busy scanning is saved by the background worker a moment later.
 - **Recently added**: 12 works, by when Aurral added the newest album each is on. A large
   box set shows three works until the other albums have had their turn.
 - **Composers**: the 24 with most works; **See all** lists everyone from A to Z.
+- **Conductors**, **Orchestras and ensembles** and **Soloists**: the 12 of each with most
+  works, and **See all**. Someone who conducts and plays is in both, with the works they do
+  each in. One your files only call a performer is with the soloists until MusicBrainz says
+  what they do.
 - **Browse by form**: symphonies, concertos, songs and so on, each opening its works by
   composer.
 - Admins also get a link to the admin page.
@@ -445,7 +449,7 @@ the others, the page leaves the dates out.
 
 Everyone credited with playing or conducting a recording in your Library has a page: a
 soloist, conductor, orchestra, choir or ensemble. Open it from **On this recording** on a
-recording's page. It has their portrait, what they mostly do, how many recordings you have,
+recording's page, the home page or a search. It has their portrait, what they mostly do, how many recordings you have,
 and a link to their Aurral artist page.
 
 - Their recordings are grouped by composer, most recordings first, five of each. Each row
@@ -470,6 +474,8 @@ Aurral's search lists up to five classical results, each opening its page:
   `op 67`, `K. 466`, `moonlight`, `beethoven levit`. A movement's title finds its work
   (`clair de lune`).
 - **Composers**, first when the search is their name.
+- **Performers** by name or its beginning: `karajan` opens Karajan's page, with works he
+  conducts below. When a work's title has the words too (`goldberg`), the works come first.
 
 Accents, other spellings (Rachmaninov, Tschaikowsky) and a slip in a longer word don't
 matter. Only works in your Library are listed. The background worker keeps the index, so

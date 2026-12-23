@@ -15,6 +15,7 @@
 //   people/<personId>/composers/<id>/<n>    page n of their recordings of one composer
 //   home                                    favourites, recently added, composers and forms
 //   browse/composers/<n>                    page n of every composer, A to Z
+//   browse/conductors/<n>                   page n of every conductor; `orchestras` and `soloists` alike
 //   browse/form/<form>[/<n>]                page n of the works of one form
 //   fill/<request>                          blank tags to fill in on an album (src/fill-page.js)
 import { isForm } from "./forms.js";
@@ -46,11 +47,13 @@ export const personComposerPageKey = (personId, composerId, number) =>
 
 const isPageNumber = (number) => Number.isSafeInteger(number) && number > 0;
 export const browseComposersPageKey = (number) => (isPageNumber(number) ? valid(`browse/composers/${number}`) : null);
+export const PERFORMER_LISTS = ["conductors", "orchestras", "soloists"];
+export const browsePerformersPageKey = (list, number) => (PERFORMER_LISTS.includes(list) && isPageNumber(number) ? valid(`browse/${list}/${number}`) : null);
 export const browseFormPageKey = (form, number = 1) => (isForm(form) && isPageNumber(number) ? valid(`browse/form/${form}${number > 1 ? `/${number}` : ""}`) : null);
 
 // { view, workId, recordingId? }, { view, composerId, number? },
 // { view, personId, of?, number? } (`of` a composer), or for the home page
-// and its lists { view, form?, number? }; null for any other key.
+// and its lists { view, list?, form?, number? }; null for any other key.
 export function parsePageKey(page) {
   const parts = typeof page === "string" ? page.trim().split("/") : [];
   if (parts[0] === "composers" && isUuid(parts[1])) {
@@ -74,6 +77,7 @@ export function parsePageKey(page) {
     const number = parts.at(-1);
     const numbered = NUMBER.test(number);
     if (parts[1] === "composers" && parts.length === 3 && numbered) return { view: "browse-composers", number: Number(number) };
+    if (PERFORMER_LISTS.includes(parts[1]) && parts.length === 3 && numbered) return { view: "browse-performers", list: parts[1], number: Number(number) };
     if (parts[1] === "form" && isForm(parts[2]) && (parts.length === 3 || (parts.length === 4 && numbered))) return { view: "browse-form", form: parts[2], number: parts.length === 4 ? Number(number) : 1 };
     return null;
   }

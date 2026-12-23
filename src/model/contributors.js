@@ -22,7 +22,7 @@ const list = (value) => (Array.isArray(value) ? value : value ? [value] : []).ma
 const GENERIC_PARTS = /\s+[—–]\s+|\s*;\s*/;
 // "Mischa Maisky (cello)", as a PERFORMER tag names a player.
 const PLAYER = /^(.*?)\s*\(([^()]+)\)\s*$/;
-const NO_ARTIST = /^(?:various(?: artists)?|verschiedene(?: interpreten| künstler)?|artistes divers|unknown(?: artist)?|va)$/i;
+export const NO_ARTIST = /^(?:various(?: artists)?|verschiedene(?: interpreten| künstler)?|artistes divers|unknown(?: artist)?|va)$/i;
 
 // Roles that say who performs, as opposed to who wrote the music.
 export const PERFORMING_ROLES = new Set(["soloist", "performer", "accompanist", "conductor", "orchestra", "ensemble", "choir"]);

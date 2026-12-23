@@ -240,7 +240,7 @@ export default {
   // A composer's works and a performer's recordings, on their Aurral artist page.
   sections: { artist: (input) => artistSection(input) },
 
-  // Works and composers in Aurral's search.
+  // Works, composers and performers in Aurral's search.
   search: (input) => searchResults(input),
 
   // Works to suggest while Set classical work… is typed in.
