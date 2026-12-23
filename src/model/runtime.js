@@ -6,7 +6,7 @@ import { validateDatabase } from "./database.js";
 import { openCatalogue } from "./catalogue.js";
 import { Metadata } from "./metadata.js";
 import { ModelJobs } from "./jobs.js";
-import { autoMatchTaggedWorks, mergeDuplicateAutoWorks, mergeIntoOriginal, catalogueSubject, collectionTitle, isCollectionLike, joinCollection, namesCatalogueRange, resolvedName, splitTitle, titleHead, withoutComposer } from "./auto-match.js";
+import { autoMatchTaggedWorks, mergeDuplicateAutoWorks, mergeIntoOriginal, catalogueSubject, collectionTitle, isCollectionLike, joinCollection, namesCatalogueRange, resolvedName, splitTitle, titleHead, withArrangement, withoutComposer } from "./auto-match.js";
 import { originalVersion, topWork } from "../works.js";
 import { ClassicalResolver } from "../resolver.js";
 import { applyQueuedMutations } from "./work-pages.js";
@@ -131,7 +131,7 @@ async function englishWorkTitles(ctx, catalogue, albumId, { after = "", step }) 
     if (!current || current.source !== "derived") continue;
     try {
       const data = await ctx.mb.get("work", mbid, "aliases+artist-rels+work-rels");
-      const english = (data && ClassicalResolver.bestEnglishAlias(data.aliases)?.name) || headingFor(catalogue, work, albumId, JSON.parse(current.value));
+      const english = stillArranged(catalogue, work, JSON.parse(current.value), (data && ClassicalResolver.bestEnglishAlias(data.aliases)?.name) || headingFor(catalogue, work, albumId, JSON.parse(current.value)));
       if (english && english !== JSON.parse(current.value)) metadata.derived(work, "title", english);
     } catch (error) {
       ctx.log(`English work title skipped: ${error.message}`);
@@ -185,6 +185,11 @@ function headingFor(catalogue, work, albumId, title) {
   }
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
+
+// The name for an arrangement of a whole work, whose tracks MusicBrainz often
+// links to the original: the original's, still saying whose arrangement it is.
+const stillArranged = (catalogue, work, title, english) =>
+  english && hasMovements(catalogue, work) ? withArrangement(english, title) : english;
 
 // English work names, in the background: works matching titled from tags
 // in their own language (Hyperion's Liszt titles, "Zwei Konzertetüden,
@@ -303,8 +308,12 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
           // One piece of a set, titled as the set ("Bunte Reihe, S484" for
           // its No. 19bis): MusicBrainz's name for the piece.
           const piece = verified && !version && !hasMovements(catalogue, work) ? pieceTitle(entry, title) : null;
-          const english =
-            piece || (!version && ((entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name) || (entry && headingFor(catalogue, work, null, title))));
+          const english = stillArranged(
+            catalogue,
+            work,
+            title,
+            piece || (!version && ((entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name) || (entry && headingFor(catalogue, work, null, title)))),
+          );
           const same = verified || (catalogueSubject(title) && [entry?.title, english].some((name) => catalogueSubject(name || "") === catalogueSubject(title)));
           if (english && same && english !== title) {
             metadata.derived(work, "title", english);

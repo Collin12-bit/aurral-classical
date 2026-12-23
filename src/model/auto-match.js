@@ -4355,6 +4355,8 @@ function takeOut(catalogue, work, items, action, albumId, actor) {
 const ARRANGED_NOTE =
   /\s*(?:\s[-–—]\s*|[([]\s*)((?:arr(?:\.|anged|angement)?|transcr(?:\.|ibed|iption)?|version for|version pour|fassung f[üu]r)(?!\p{L})[^()[\]]*|\p{L}+ (?:transcription|arrangement))[)\]]?$/iu;
 const arrangedNote = (title) => clean(tidyName(clean(title)).match(ARRANGED_NOTE)?.[1]);
+// A name with the note an arrangement's title ends in, unless it says so itself.
+export const withArrangement = (name, title) => (arrangedNote(title) && !ARRANGEMENT.test(name) ? `${name} (${arrangedNote(title)})` : name);
 // The tracks of a work whose movements, one after another on a disc, all
 // carry the same note: it is the work's, not a movement's. One track alone (a
 // song, an encore) stays with its piece, and a transcription with a

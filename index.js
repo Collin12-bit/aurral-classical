@@ -41889,6 +41889,7 @@ function takeOut(catalogue, work, items, action, albumId, actor) {
 }
 var ARRANGED_NOTE = new RegExp("\\s*(?:\\s[-\u2013\u2014]\\s*|[([]\\s*)((?:arr(?:\\.|anged|angement)?|transcr(?:\\.|ibed|iption)?|version for|version pour|fassung f[\xFCu]r)(?!\\p{L})[^()[\\]]*|\\p{L}+ (?:transcription|arrangement))[)\\]]?$", "iu");
 var arrangedNote = (title) => clean2(tidyName(clean2(title)).match(ARRANGED_NOTE)?.[1]);
+var withArrangement = (name, title) => arrangedNote(title) && !ARRANGEMENT.test(name) ? `${name} (${arrangedNote(title)})` : name;
 function arrangedRuns(rows) {
   const found = /* @__PURE__ */ new Map();
   const read = rows.map((row3) => {
@@ -50734,7 +50735,7 @@ async function englishWorkTitles(ctx, catalogue, albumId, { after = "", step }) 
     if (!current2 || current2.source !== "derived") continue;
     try {
       const data = await ctx.mb.get("work", mbid, "aliases+artist-rels+work-rels");
-      const english = data && ClassicalResolver.bestEnglishAlias(data.aliases)?.name || headingFor(catalogue, work, albumId, JSON.parse(current2.value));
+      const english = stillArranged(catalogue, work, JSON.parse(current2.value), data && ClassicalResolver.bestEnglishAlias(data.aliases)?.name || headingFor(catalogue, work, albumId, JSON.parse(current2.value)));
       if (english && english !== JSON.parse(current2.value)) metadata.derived(work, "title", english);
     } catch (error) {
       ctx.log(`English work title skipped: ${error.message}`);
@@ -50775,6 +50776,7 @@ function headingFor(catalogue, work, albumId, title) {
   }
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
+var stillArranged = (catalogue, work, title, english) => english && hasMovements(catalogue, work) ? withArrangement(english, title) : english;
 var ENGLISH = "work_english";
 var ENGLISH_VERSION = "v5";
 var UNCHECKED_WORKS = `SELECT e.id FROM entity e JOIN metadata_target m ON m.entity_id=e.id JOIN field_resolution f ON f.target_id=m.id AND f.field='title'
@@ -50851,7 +50853,12 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
             progress.retired = (progress.retired || 0) + 1;
           }
           const piece = verified && !version2 && !hasMovements(catalogue, work) ? pieceTitle2(entry, title) : null;
-          const english = piece || !version2 && (entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name || entry && headingFor(catalogue, work, null, title));
+          const english = stillArranged(
+            catalogue,
+            work,
+            title,
+            piece || !version2 && (entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name || entry && headingFor(catalogue, work, null, title))
+          );
           const same4 = verified || catalogueSubject(title) && [entry?.title, english].some((name) => catalogueSubject(name || "") === catalogueSubject(title));
           if (english && same4 && english !== title) {
             metadata.derived(work, "title", english);

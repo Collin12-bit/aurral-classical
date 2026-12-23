@@ -17,11 +17,11 @@ const ENGLISH = "Two Concert Études, S. 145";
 const PARENT = "aaaaaaaa-0000-4000-8000-000000000145";
 const LEAVES = ["bbbbbbbb-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000002"];
 
-function fakeMb() {
+function fakeMb({ german = GERMAN, english = ENGLISH } = {}) {
   const works = {
-    [PARENT]: { id: PARENT, title: GERMAN, aliases: [{ name: ENGLISH, locale: "en", primary: true, type: "Work name" }], relations: [{ type: "composer", artist: { id: "liszt", name: "Franz Liszt" } }] },
+    [PARENT]: { id: PARENT, title: german, aliases: [{ name: english, locale: "en", primary: true, type: "Work name" }], relations: [{ type: "composer", artist: { id: "liszt", name: "Franz Liszt" } }] },
     ...Object.fromEntries(
-      LEAVES.map((id, i) => [id, { id, title: ["Waldesrauschen", "Gnomenreigen"][i], aliases: [], relations: [{ type: "parts", direction: "backward", work: { id: PARENT, title: GERMAN } }] }]),
+      LEAVES.map((id, i) => [id, { id, title: ["Waldesrauschen", "Gnomenreigen"][i], aliases: [], relations: [{ type: "parts", direction: "backward", work: { id: PARENT, title: german } }] }]),
     ),
   };
   const mb = {
@@ -38,16 +38,16 @@ function fakeMb() {
   return mb;
 }
 
-async function setup(t) {
+async function setup(t, { german = GERMAN, english = ENGLISH, note = "" } = {}) {
   const folders = await tempFolders();
   t.after(() => fs.rm(folders.root, { recursive: true, force: true }));
-  const mb = fakeMb();
+  const mb = fakeMb({ german, english });
   const ctx = { ...folders, settings: {}, log: () => {}, resolver: { resolve: async () => null }, mb };
   const album = await tagAlbum(path.join(folders.libraryFolder, "liszt"), {
     id: 801,
     title: "Liszt: Études",
     artist: "Leslie Howard",
-    tracks: ["Waldesrauschen", "Gnomenreigen"].map((movement) => ({ title: `${GERMAN}: ${movement}`, composer: ["Franz Liszt"], work: GERMAN })),
+    tracks: ["Waldesrauschen", "Gnomenreigen"].map((movement) => ({ title: `${german}: ${movement}${note}`, composer: ["Franz Liszt"], work: note ? "" : GERMAN })),
   });
   for (const [i, track] of album.tracks.entries()) await writeTags(track.path, { workId: [LEAVES[i]] });
   const titles = async () =>
@@ -123,4 +123,13 @@ test("a work titled as its set, identified as one piece of it, takes the piece's
   assert.equal(pieceTitle({ title: "Bunte Reihe, S. 484", relations: [{ type: "parts", direction: "forward", work: {} }] }, "Bunte Reihe, S484"), null);
   assert.equal(pieceTitle(piece, "Tanzmomente von Johann Herbeck, S492"), null);
   assert.equal(pieceTitle({ title: "Symphony no. 2 in E minor, op. 27", relations: [] }, "Symphony no. 2 in E minor, op. 27"), null);
+});
+
+test("an arrangement MusicBrainz links to the original takes its English name and still says whose it is", async (t) => {
+  const [german, english] = ["Zwei Konzertetüden, Op. 145", "Two Concert Études, Op. 145"];
+  const note = " (Arr. Somebody for Organ)";
+  const { ctx, titles } = await setup(t, { german, english, note });
+  assert.deepEqual(await titles(), [german + note]);
+  await runModelJobs(ctx, { budgetMs: 60_000 });
+  assert.deepEqual(await titles(), [english + note]);
 });
