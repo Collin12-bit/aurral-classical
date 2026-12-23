@@ -39311,8 +39311,10 @@ function candidates(catalogue, albumId = null, allowStructuredTitles = false, pr
     return names.length && (hints.composer?.length || !(dashedHeads.get(dashedHead(row3)) > 1)) ? lastWord(withoutComposer(hints.title, names), hints.work, (title) => knownWork(title, names), { composers: tagged.composer || [], styled: habitOf(row3.evidence.albumId).composerFirst }) : null;
   };
   const prepared2 = [];
+  const arranged = allowStructuredTitles ? arrangedRuns(rows) : /* @__PURE__ */ new Map();
   for (const row3 of rows) {
     const tagged = row3.evidence.hints || {};
+    const note = arranged.get(row3.id);
     const composer = composerOf(tagged, row3.evidence.albumId);
     const hints = { ...tagged, composer, title: withoutComposer(tagged.title, composer) };
     const beside = strays.has(row3.id) && providerMatches.get(strays.get(row3.id).like);
@@ -39320,7 +39322,7 @@ function candidates(catalogue, albumId = null, allowStructuredTitles = false, pr
     const own = offered ? trackSubject(tagged) : "";
     const heading = splitTitle(withoutComposer(tagged.title, tagged.composer)).head || "";
     const inCollection = offered && CATALOGUE_RANGE.test(clean2(offered.work)) && catalogueSubject(heading) && !CATALOGUE_RANGE.test(heading);
-    const provider = offered && own && provablyDifferent(own, catalogueSubject(clean2(offered.work))) || inCollection || offered && transcribed(tagged, clean2(offered.work)) ? null : offered;
+    const provider = offered && own && provablyDifferent(own, catalogueSubject(clean2(offered.work))) || inCollection || offered && transcribed(tagged, clean2(offered.work)) || offered && note && !ARRANGEMENT.test(offered.work) ? null : offered;
     const local = proposedWork(hints, true);
     const proposal = provider ? {
       // The tags' own title wins when it names the same catalogue number.
@@ -39337,6 +39339,10 @@ function candidates(catalogue, albumId = null, allowStructuredTitles = false, pr
     if (proposal && !provider && !catalogueNumber(proposal.title) && transcribed(tagged, proposal.title)) {
       const number = clean2(hints.title).split(/:\s/)[0].match(/,\s*([A-Z][A-Za-z]{0,2}\.?\s?\d+[a-z]*(?:\/\w+)?(?:\s+No\. ?\d+\w*)?)$/)?.[1];
       if (number && catalogueOwners(`x, ${number}`).length) proposal.title = `${proposal.title}, ${number}`;
+    }
+    if (proposal && note && !proposal.standalone && !ARRANGEMENT.test(proposal.title)) {
+      proposal.title = `${proposal.title} (${note})`;
+      proposal.arranged = note;
     }
     if (proposal && !provider && (proposal.evidence === "work-tag" && standalonePiece(hints, proposal.title) || proposal.evidence === "grouping-tag" && standalonePiece(hints, proposal.title, hints.grouping)))
       proposal.standalone = true;
@@ -39383,7 +39389,9 @@ function candidates(catalogue, albumId = null, allowStructuredTitles = false, pr
       // Likewise for composers read from the artist field.
       ...credit ? [`artist-field:${credit.confidence}`] : [],
       // And for a set named by WORK with its number in the titles.
-      ...proposal.catalogue ? [`catalogue:${proposal.catalogue}`] : []
+      ...proposal.catalogue ? [`catalogue:${proposal.catalogue}`] : [],
+      // And for an arrangement, whose number is the original's.
+      ...proposal.arranged ? [`arranged:${words3(proposal.arranged)}`] : []
     ]);
     const key = keyWith(workKey);
     const legacy = keyWith(legacyWorkKey);
@@ -39397,6 +39405,7 @@ function candidates(catalogue, albumId = null, allowStructuredTitles = false, pr
         evidence: proposal.evidence,
         catalogue: proposal.catalogue || null,
         standalone: !!proposal.standalone,
+        arranged: proposal.arranged || null,
         providerWorkId: proposal.identity || null,
         localTitle: provider && local ? local.title : null,
         ownSubject: provider ? own : "",
@@ -40411,7 +40420,7 @@ function createGroup(catalogue, group, actor, index) {
       const wanted2 = group.ownSubject || (group.localTitle ? catalogueSubject(group.localTitle) : "");
       return Boolean(wanted2) && provablyDifferent(wanted2, catalogueSubject(String(resolvedName(catalogue, id, "title") || "")));
     };
-    if (providerWork && heldElsewhere(providerWork)) providerWork = null;
+    if (providerWork && (heldElsewhere(providerWork) || !sameArrangement(group, String(resolvedName(catalogue, providerWork, "title") || "")))) providerWork = null;
     const otherComposer = (id) => catalogue.db.prepare("SELECT contributor_id FROM credit WHERE target_id=? AND role='composer' AND state='active'").all(id).some(({ contributor_id: person }) => {
       const mbid = group.composerIds?.[resolvedName(catalogue, person, "name")] || Object.entries(group.composerIds || {}).find(([name]) => index.people.get(words3(name))?.includes(person))?.[1];
       const held2 = artistIdOf2(catalogue, person);
@@ -40430,7 +40439,7 @@ function createGroup(catalogue, group, actor, index) {
         })
       )
     ].filter(
-      (id) => !otherComposer(id) && !heldElsewhere(id) && // A work already tied to a different MusicBrainz work is another piece.
+      (id) => !otherComposer(id) && !heldElsewhere(id) && sameArrangement(group, String(resolvedName(catalogue, id, "title") || "")) && // A work already tied to a different MusicBrainz work is another piece.
       !(group.providerWorkId && catalogue.db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND provider='musicbrainz' AND record_kind='work' AND state='active' AND record_id!=?").get(id, group.providerWorkId))
     );
     if (known2.length > 1) known2 = [chooseWork(catalogue, known2, group, actor, index)];
@@ -40517,7 +40526,7 @@ function createGroup(catalogue, group, actor, index) {
           group.providerWorkId,
           { evidence: { source: "parent-work" } }
         );
-      if (!catalogued2) index.works.set(workKey(group.work, group.composers), [work]);
+      if (!catalogued2) index.works.set(key, [...index.works.get(key) || [], work]);
     }
     if (group.standalone && !workMovements(catalogue, work).length) movements = [null];
     if ((group.untitled || group.lone && !numberedPart(ordered[0].parsedTitle, group.work)) && !movements) movements = ordered.map(() => null);
@@ -41384,7 +41393,7 @@ function mergeTwinWorks(catalogue, albumId, actor) {
     const lines = aligned(a, b);
     const book = lines.all && lines.same && lines.own > 2;
     const parts2 = (work) => book ? work.parts.replace(/\b(?:book|livre|heft|volume|vol)\b/g, "").trim() : work.parts;
-    if (parts2(a) !== parts2(b) || Boolean(ARRANGEMENT.test(a.title)) !== Boolean(ARRANGEMENT.test(b.title))) return false;
+    if (parts2(a) !== parts2(b) || ARRANGEMENT.test(a.title) !== ARRANGEMENT.test(b.title) || !sameArranger(a.title, b.title)) return false;
     if (a.key && b.key && a.key.replace(/ major$/, "") !== b.key.replace(/ major$/, "")) return false;
     const shared = [...a.numbers].filter(([system]) => b.numbers.has(system));
     if (shared.some(([system, number]) => b.numbers.get(system) !== number)) return false;
@@ -41522,7 +41531,7 @@ function joinSameMusic(catalogue, works, { auto }, actor) {
     for (const token of new Set(tracks.get(work.id).flatMap((track) => [track.leaf, headOf(track) && `${track.album}|${headOf(track)}`]).filter(Boolean)))
       holding.set(token, [...holding.get(token) || [], work]);
   const base = (number) => number.split(":")[0];
-  const alike = (a, b) => a.arranged === b.arranged && a.parts === b.parts && ARRANGEMENT.test(a.title) === ARRANGEMENT.test(b.title) && !(a.bracket && b.bracket && a.bracket !== b.bracket) && [...a.numbers].every(([system, number]) => {
+  const alike = (a, b) => a.arranged === b.arranged && a.parts === b.parts && ARRANGEMENT.test(a.title) === ARRANGEMENT.test(b.title) && sameArranger(a.title, b.title) && !(a.bracket && b.bracket && a.bracket !== b.bracket) && [...a.numbers].every(([system, number]) => {
     const other = b.numbers.get(system);
     return !other || other === number || base(other) === base(number) && (!other.includes(":") || !number.includes(":"));
   });
@@ -41629,7 +41638,7 @@ function mergeDuplicateAutoWorks(catalogue, { actor = null, albumId = null } = {
       for (const id of ids.filter((id2) => id2 !== keep))
         if (keptDistinct(catalogue, keep, id)) continue;
         else if (!hasAlbumWork(keep) || !hasAlbumWork(id) || severalEdited) continue;
-        else if (arrangement(catalogue, keep) !== arrangement(catalogue, id)) continue;
+        else if (arrangement(catalogue, keep) !== arrangement(catalogue, id) || !sameArranger(...[keep, id].map((work) => String(resolvedName(catalogue, work, "title") || "")))) continue;
         else if (!compatibleAutoWorks(catalogue, keep, id)) continue;
         else if (mergeWork(catalogue, keep, id, actor, { loose: true })) works++;
     }
@@ -41860,6 +41869,87 @@ function playsOriginal(item, title, composers, workIdsOf) {
   const others = workIdsOf(item.work, arranger);
   return others.size > 0 && !others.has(hints.workId);
 }
+function takeOut(catalogue, work, items, action, albumId, actor) {
+  const db = catalogue.db;
+  const played = db.prepare("SELECT 1 FROM realization_item WHERE movement_id=? LIMIT 1");
+  transaction(db, () => {
+    for (const { id } of items) catalogue.detachItem(id, { dropRecording: true });
+    for (const movement of new Set(items.map((item) => item.movement).filter(Boolean))) {
+      if (played.get(movement)) continue;
+      db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND state='active'").run(movement);
+      db.prepare("DELETE FROM relation WHERE kind='movement' AND source_id=? AND target_id=?").run(work, movement);
+      db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id=?").run(Date.now(), Date.now(), movement);
+    }
+    db.prepare(
+      `UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='embedded-tags' AND record_kind='album-work'
+       AND state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?`
+    ).run(work, String(JSON.parse(items[0].evidence).albumId));
+    catalogue.audit(action, work, { albumId, tracks: items.map((item) => item.track) }, actor);
+  });
+}
+var ARRANGED_NOTE = new RegExp("\\s*(?:\\s[-\u2013\u2014]\\s*|[([]\\s*)((?:arr(?:\\.|anged|angement)?|transcr(?:\\.|ibed|iption)?|version for|version pour|fassung f[\xFCu]r)(?!\\p{L})[^()[\\]]*|\\p{L}+ (?:transcription|arrangement))[)\\]]?$", "iu");
+var arrangedNote = (title) => clean2(tidyName(clean2(title)).match(ARRANGED_NOTE)?.[1]);
+function arrangedRuns(rows) {
+  const found = /* @__PURE__ */ new Map();
+  const read = rows.map((row3) => {
+    const hints = row3.evidence.hints || {};
+    const title = withoutComposer(hints.title, hints.composer);
+    const head = splitTitle(title).head || String(hints.work || "").split(/\s*:\s*/, 1)[0];
+    return { row: row3, album: String(row3.evidence.albumId), disc: Number(hints.discNumber) || 1, track: Number(hints.trackNumber), head: words3(head), note: arrangedNote(title), own: catalogueOwners(head).length > 0 };
+  }).filter((item) => item.head && Number.isSafeInteger(item.track)).sort((a, b) => a.album.localeCompare(b.album) || a.disc - b.disc || a.track - b.track);
+  let run = [];
+  const close = () => {
+    const notes = new Set(run.map((item) => words3(item.note)));
+    if (run.length > 1 && notes.size === 1 && run[0].note && !run[0].own) for (const { row: row3 } of run) found.set(row3.id, run[0].note);
+    run = [];
+  };
+  for (const item of read) {
+    const last2 = run.at(-1);
+    if (last2 && (last2.album !== item.album || last2.disc !== item.disc || last2.track + 1 !== item.track || last2.head !== item.head)) close();
+    run.push(item);
+  }
+  close();
+  return found;
+}
+var FORCES = /^(?:arr|arranged|arrangement|transcr|transcribed|transcription|version|fassung|by|von|par|for|f[uü]r|pour|and|und|et|solo|duo|duet|two|four|hands?|\d+|pianos?|pianoforte|violins?|violas?|cellos?|organ|guitar|orchestra|strings?|quartet|quintet|trio|ensemble|winds?|flute|clarinet|harp|voice)$/;
+function sameArranger(...titles) {
+  const [a, b] = titles.map((title) => words3(arrangedNote(title)).split(" ").filter((word) => word && !FORCES.test(word)));
+  return !a.length || !b.length || a.some((name) => b.includes(name));
+}
+function sameArrangement(group, title) {
+  if (group.standalone || group.lone) return true;
+  const other = arrangedNote(title);
+  if (!group.arranged) return !other || ARRANGEMENT.test(group.work);
+  if (!other) return ARRANGEMENT.test(title);
+  return sameArranger(group.work, title);
+}
+function separateArrangements(catalogue, albumId, actor) {
+  const db = catalogue.db;
+  const notes = arrangedRuns(albumTracks(catalogue, albumId));
+  if (!notes.size) return;
+  const itemsOf = db.prepare(
+    `SELECT i.id,i.movement_id AS movement,r.id AS realization,t.id AS track,t.evidence FROM realization r CROSS JOIN realization_item i ON i.realization_id=r.id
+     CROSS JOIN segment s ON s.id=i.segment_id CROSS JOIN track_link t ON t.id=s.track_link_id WHERE t.state='active' AND r.work_id=?`
+  );
+  const workOf = db.prepare("SELECT r.work_id AS id FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id WHERE s.track_link_id=?");
+  const picked = db.prepare("SELECT 1 FROM user_work_state WHERE picked_realization_id=? UNION SELECT 1 FROM admin_work_pick WHERE realization_id=?");
+  for (const work of new Set([...notes.keys()].flatMap((track) => workOf.all(track).map((row3) => row3.id)))) {
+    const title = String(resolvedName(catalogue, work, "title") || "");
+    const ids = [work, ...workMovements(catalogue, work).map((m) => m.id)];
+    if (ARRANGEMENT.test(title) || editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    const items = itemsOf.all(work);
+    const [note] = items.map((item) => notes.get(item.track)).filter(Boolean);
+    const own = items.filter((item) => notes.has(item.track));
+    if (own.length < 2) continue;
+    if (items.every((item) => words3(arrangedNote(JSON.parse(item.evidence).hints?.title)) === words3(note))) {
+      transaction(db, () => {
+        new Metadata(catalogue).derived(work, "title", `${title} (${note})`);
+        db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='musicbrainz' AND record_kind='work' AND state='active'").run(work);
+        catalogue.audit("work.name_arrangement", work, { albumId, note }, actor);
+      });
+    } else if (!own.some((item) => picked.get(item.realization, item.realization))) takeOut(catalogue, work, own, "work.separate_arrangements", albumId, actor);
+  }
+}
 function separateTranscriptions(catalogue, albumId, actor) {
   const db = catalogue.db;
   const rows = db.prepare(
@@ -41875,7 +41965,6 @@ function separateTranscriptions(catalogue, albumId, actor) {
     tracksOf.all(work).map((row3) => JSON.parse(row3.evidence).hints || {}).filter((hints) => hints.workId && catalogueOwners(hints.title).some((owners) => owners.some((name) => arranger.includes(name)))).map((hints) => hints.workId)
   );
   const picked = db.prepare("SELECT 1 FROM user_work_state WHERE picked_realization_id=? UNION SELECT 1 FROM admin_work_pick WHERE realization_id=?");
-  const played = db.prepare("SELECT 1 FROM realization_item WHERE movement_id=? LIMIT 1");
   let taken = 0;
   for (const [work, items] of Map.groupBy(rows, (row3) => row3.work)) {
     const title = String(resolvedName(catalogue, work, "title") || "");
@@ -41885,20 +41974,7 @@ function separateTranscriptions(catalogue, albumId, actor) {
     if (!stray.length) continue;
     const ids = [work, ...workMovements(catalogue, work).map((m) => m.id)];
     if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
-    transaction(db, () => {
-      for (const { id } of stray) catalogue.detachItem(id, { dropRecording: true });
-      for (const movement of new Set(stray.map((item) => item.movement).filter(Boolean))) {
-        if (played.get(movement)) continue;
-        db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND state='active'").run(movement);
-        db.prepare("DELETE FROM relation WHERE kind='movement' AND source_id=? AND target_id=?").run(work, movement);
-        db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id=?").run(Date.now(), Date.now(), movement);
-      }
-      db.prepare(
-        `UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='embedded-tags' AND record_kind='album-work'
-         AND state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?`
-      ).run(work, String(JSON.parse(stray[0].evidence).albumId));
-      catalogue.audit("work.separate_transcriptions", work, { albumId, tracks: stray.map((item) => item.track) }, actor);
-    });
+    takeOut(catalogue, work, stray, "work.separate_transcriptions", albumId, actor);
     taken += stray.length;
   }
   const albumWorks = db.prepare("SELECT state,json_extract(evidence,'$.providerWorkId') AS id FROM external_identity WHERE entity_id=? AND record_kind='album-work'");
@@ -42739,6 +42815,8 @@ function tidyTitles(catalogue, albumId) {
         if (/[,:]/.test(part2) && words3(part2.slice(0, part2.search(/[,:]/))) === words3(own) && MOVEMENT_NAME.test(rest)) part2 = rest;
       }
       if (ARRANGED_BY.test(part2) && recordings.get(movement.id).n > 1) part2 = tidyName(part2.replace(ARRANGED_BY, ""));
+      const note = words3(arrangedNote(part2));
+      if (note && note === words3(arrangedNote(name))) part2 = tidyName(part2.replace(ARRANGED_NOTE, ""));
       if (part2 && part2 !== given && !hasManualEdits(catalogue, [movement.id])) metadata.derived(movement.id, "title", part2);
     }
   }
@@ -42954,6 +43032,7 @@ function autoMatchTaggedWorks(catalogue, {
 } = {}) {
   repairCatalogueOwners(catalogue, albumId, actor, { rejoin: allowStructuredTitles });
   if (allowStructuredTitles) separateTranscriptions(catalogue, albumId, actor);
+  if (allowStructuredTitles && albumId != null) separateArrangements(catalogue, albumId, actor);
   repairCompletionSplits(catalogue, albumId, actor);
   if (allowStructuredTitles) repairUntitledRuns(catalogue, albumId, actor);
   const strays = albumId == null ? /* @__PURE__ */ new Map() : strayWorkTags(albumTracks(catalogue, albumId));

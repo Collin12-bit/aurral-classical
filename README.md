@@ -219,7 +219,10 @@ both spell is alike too, so Johann Christian and Johann Christoph Friedrich Bach
 two people, and an initial alone (J. S. Bach) is never taken for a name. A work known
 only from whole-work tracks joins the same work with movements. A title that names
 an arrangement ("version for 2 pianos", "transcr. Pletnev") is a different piece and
-stays a work of its own.
+stays a work of its own. So does a whole work arranged, when every movement's title says so
+("Symphony No. 6, Op. 68: I. … (Arr. Bagge for Piano 4-Hands)"): it is listed under
+the composer as "Symphony No. 6, Op. 68 (Arr. Bagge for Piano 4-Hands)". A short piece
+on one track stays with the original.
 
 Some box sets title every movement with the work alone: four tracks called
 "Symphony No. 1 in D Minor, Op. 13". Tracks like that, one after another on an album,

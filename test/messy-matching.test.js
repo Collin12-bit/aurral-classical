@@ -2447,3 +2447,61 @@ test("matching: pieces that only share a number, a book or a MusicBrainz link st
   matchAll(c, [...pairs.flat(), ...pairs.flat()]);
   for (const [a, b] of pairs) assert.notEqual(workOn(c, a)[0], workOn(c, b)[0], `${a} and ${b}`);
 });
+
+test("matching: an arrangement of a whole work has a work of its own, named for the arranger", async (t) => {
+  const moves = ["I. Allegro", "II. Szene am Bach", "III. Allegretto"];
+  const sixth = "Symphony No. 6 in F major, Op. 68";
+  const album = (id, note = "", workId) => albumOf(id, "Ludwig van Beethoven", moves.map((m, i) => [`${sixth}: ${m}${note}`, workId && `${workId}-${i}`]));
+  const albums = [
+    album("duo", " (Arr. Bagge for Piano 4-Hands)", "leaf"),
+    album("orchestra", "", "leaf"),
+    album("trio", " - Transcribed by Hummel"),
+    album("duo2", " [Arr. for Piano 4-Hands by Bagge]"),
+    album("orchestra2"),
+    albumOf("song", "Sergei Rachmaninoff", ["Vocalise, op. 34 no. 14"]),
+    albumOf("encore", "Sergei Rachmaninoff", ["Vocalise, op. 34 no. 14 (Arr. Somebody for Piano)"]),
+    // One movement's note is that movement's.
+    albumOf("mixed", "Ludwig van Beethoven", moves.map((m, i) => `Symphony No. 7 in A major, Op. 92: ${m}${i ? "" : " (Arr. Somebody)"}`)),
+  ];
+  const check = (c) => {
+    const [[duo], [orchestra], [trio], [duo2], [orchestra2]] = ["duo", "orchestra", "trio", "duo2", "orchestra2"].map((id) => workOn(c, id));
+    assert.equal(new Set([duo, orchestra, trio]).size, 3);
+    assert.deepEqual([duo2, orchestra2], [duo, orchestra]);
+    assert.equal(resolvedName(c, orchestra, "title"), sixth);
+    assert.match(resolvedName(c, duo, "title"), /^Symphony No\. 6 in F major, Op\. 68 \(Arr\. .*Bagge.*\)$/);
+    assert.equal(resolvedName(c, trio, "title"), `${sixth} (Transcribed by Hummel)`);
+    for (const work of [duo, orchestra, trio]) {
+      assert.deepEqual(workMovementTitles(c, work), moves);
+      assert.deepEqual(composersOn(c, work), ["Ludwig van Beethoven"]);
+    }
+  };
+  const ids = albums.map((entry) => entry.id);
+  for (const order of [ids, ids.toReversed()]) {
+    const c = await catalogueWith(t, albums);
+    matchAll(c, order);
+    check(c);
+    const before = ids.map((id) => workOn(c, id));
+    matchAll(c, order);
+    assert.deepEqual(ids.map((id) => workOn(c, id)), before);
+    assert.deepEqual(workOn(c, "encore"), workOn(c, "song"));
+    assert.equal(resolvedName(c, workOn(c, "mixed")[0], "title"), "Symphony No. 7 in A major, Op. 92");
+  }
+  // As an earlier version left them: both on one work, or the arrangement
+  // alone under the original's name.
+  const c = await catalogueWith(t, albums);
+  matchAll(c, ids);
+  const [[duo], [orchestra]] = [workOn(c, "duo"), workOn(c, "orchestra")];
+  c.db.prepare("UPDATE realization SET work_id=? WHERE work_id=?").run(orchestra, duo);
+  c.db.prepare("UPDATE relation SET target_id=? WHERE kind='performance_work' AND target_id=?").run(orchestra, duo);
+  c.db.prepare("UPDATE external_identity SET entity_id=? WHERE entity_id=? AND record_kind='album-work'").run(orchestra, duo);
+  c.db.prepare("UPDATE entity SET deleted_at=1 WHERE id=?").run(duo);
+  matchAll(c, ids);
+  check(c);
+  const alone = await catalogueWith(t, albums);
+  matchAll(alone, ["duo"]);
+  const [work] = workOn(alone, "duo");
+  new Metadata(alone).derived(work, "title", sixth);
+  matchAll(alone, ids);
+  check(alone);
+  assert.equal(workOn(alone, "duo")[0], work);
+});
