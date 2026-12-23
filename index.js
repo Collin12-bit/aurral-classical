@@ -38019,6 +38019,7 @@ function splitList(name) {
   return pieces.length > 1 && pieces.every((piece) => isEnsemble(piece) || personName(piece)) ? pieces : [name];
 }
 function ensembleRole(name) {
+  if (/\b(choirs?|chorus)\b/i.test(name) && !/orchest|orkest/i.test(name)) return "choir";
   if (/\b(orchestr\w*|orchester|orkest\w*|philharmoni\w*|symphon\w*|sinfoni\w*|staatskapelle|gewandhaus\w*)\b/i.test(name)) return "orchestra";
   if (/\b(choir\w*|chor\w*|coro|chorus|singers|voices)\b/i.test(name)) return "choir";
   return "ensemble";
@@ -44481,7 +44482,7 @@ var ModelJobs = class _ModelJobs {
 
 // src/model/performer-lookup.js
 var PERFORMERS = "performer_lookup";
-var LOOKUP_VERSION = "p3";
+var LOOKUP_VERSION = "p4";
 var PERFORMERS_PRIORITY = -1;
 var RETRY_MS = 60 * 60 * 1e3;
 var UNCHECKED = `WITH first AS (
@@ -44516,9 +44517,7 @@ var kindOf = (artist) => {
 };
 var ensembleRole2 = (artist) => {
   const type = String(artist?.type || "").toLowerCase();
-  if (type === "orchestra" || /\b(orchestr\w*|philharmoni\w*|symphon\w*|sinfoni\w*|staatskapelle)\b/i.test(artist?.name || "")) return "orchestra";
-  if (type === "choir" || /\b(choir\w*|chor\w*|coro|chorus|singers|voices)\b/i.test(artist?.name || "")) return "choir";
-  return "ensemble";
+  return ["orchestra", "choir"].includes(type) ? type : ensembleRole(artist?.name || "");
 };
 function recordingPerformers(recording, { composerIds = [] } = {}) {
   const out = [];

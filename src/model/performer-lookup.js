@@ -14,14 +14,15 @@
 import { transaction } from "./database.js";
 import { ModelJobs } from "./jobs.js";
 import { Metadata } from "./metadata.js";
-import { PERFORMING_ROLES, contributorFor, contributorIndex, contributorKey, performerNames } from "./contributors.js";
+import { PERFORMING_ROLES, contributorFor, contributorIndex, contributorKey, ensembleRole as roleByName, performerNames } from "./contributors.js";
 import { ENSEMBLE } from "./credits.js";
 import { resolvedName } from "./auto-match.js";
 
 export const PERFORMERS = "performer_lookup";
 // p2: also when the recording was first released. p3: also who only wrote or
-// arranged the music, of the people the artist tag names.
-export const LOOKUP_VERSION = "p3";
+// arranged the music, of the people the artist tag names. p4: choirs named
+// for their orchestra are choirs.
+export const LOOKUP_VERSION = "p4";
 export const PERFORMERS_PRIORITY = -1;
 const RETRY_MS = 60 * 60 * 1000;
 
@@ -74,9 +75,7 @@ const kindOf = (artist) => {
 };
 const ensembleRole = (artist) => {
   const type = String(artist?.type || "").toLowerCase();
-  if (type === "orchestra" || /\b(orchestr\w*|philharmoni\w*|symphon\w*|sinfoni\w*|staatskapelle)\b/i.test(artist?.name || "")) return "orchestra";
-  if (type === "choir" || /\b(choir\w*|chor\w*|coro|chorus|singers|voices)\b/i.test(artist?.name || "")) return "choir";
-  return "ensemble";
+  return ["orchestra", "choir"].includes(type) ? type : roleByName(artist?.name || "");
 };
 
 // What one MusicBrainz recording says about who plays it, without names in

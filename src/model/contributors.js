@@ -141,8 +141,10 @@ function splitList(name) {
       pieces.splice(i - 1, 2, `${pieces[i - 1]}, ${pieces[i]}`);
   return pieces.length > 1 && pieces.every((piece) => isEnsemble(piece) || personName(piece)) ? pieces : [name];
 }
-// An ensemble's role is in its name; everyone else simply performs.
-function ensembleRole(name) {
+// An ensemble's role is in its name; everyone else simply performs. A choir
+// may have its orchestra's name: "Stockholm Philharmonic Choir".
+export function ensembleRole(name) {
+  if (/\b(choirs?|chorus)\b/i.test(name) && !/orchest|orkest/i.test(name)) return "choir";
   if (/\b(orchestr\w*|orchester|orkest\w*|philharmoni\w*|symphon\w*|sinfoni\w*|staatskapelle|gewandhaus\w*)\b/i.test(name)) return "orchestra";
   if (/\b(choir\w*|chor\w*|coro|chorus|singers|voices)\b/i.test(name)) return "choir";
   return "ensemble";

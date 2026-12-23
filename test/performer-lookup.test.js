@@ -198,6 +198,17 @@ test("MusicBrainz relations read as parts: instruments, voices, soloists; compos
     ).map((entry) => [entry.artist.name, entry.role, entry.instrument]),
     [["Leopold Stokowski", "conductor", null], ["Ludwig van Beethoven", "soloist", "Piano"], ["The Philadelphia Orchestra", "orchestra", null]],
   );
+  // A choir with its orchestra's name is a choir, by its type or its name.
+  assert.deepEqual(
+    recordingPerformers({
+      relations: [
+        { type: "vocal", attributes: ["choir vocals"], artist: { id: "c", name: "Stockholm Philharmonic Choir", type: "Choir" } },
+        { type: "vocal", attributes: ["choir vocals"], artist: { id: "d", name: "Chicago Symphony Chorus", type: "Group" } },
+        { type: "performer", artist: { id: "e", name: "Orchestra and Chorus of the Opera", type: "Group" } },
+      ],
+    }).map((entry) => entry.role),
+    ["choir", "choir", "orchestra"],
+  );
 });
 
 test("whoever only arranged or completed the music isn't shown playing it", async (t) => {
