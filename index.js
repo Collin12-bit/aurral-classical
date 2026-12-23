@@ -49877,10 +49877,10 @@ function context(data, user, actions) {
     return tracks > 0 && tracks <= LIMITS.itemTrackIds ? action("work-play", "Play", { recording: recording.id }) : [];
   };
   const pickActions = (recording) => [
-    ...mine === recording.id ? action("work-unpick", "Clear my recording") : action("work-pick", "Make this my recording", {
+    ...mine === recording.id ? action("work-pick", "Clear my recording", { clear: true }) : action("work-pick", "Make this my recording", {
       recording: recording.id
     }),
-    ...user?.role === "admin" ? data.adminPickId === recording.id ? action("work-undefault", "Clear the default") : action("work-default", "Set as default", {
+    ...user?.role === "admin" ? data.adminPickId === recording.id ? action("work-default", "Clear the default", { clear: true }) : action("work-default", "Set as default", {
       recording: recording.id
     }) : []
   ].slice(0, LIMITS.rowActions);
@@ -50478,7 +50478,7 @@ async function fillPage(input, { declared = [] } = {}) {
   const request = await readFill(ctx, id);
   if (!request) return null;
   const can = pageActions(input, declared);
-  const button = (action, label) => can.has(action) ? [{ id: action, label }] : [];
+  const button = (action, label, payload) => can.has(action) ? [{ id: action, label, ...payload && { payload } }] : [];
   const counts = fillCounts(request);
   const looked = `${request.files.length} of ${plural3(request.tracks.length, "track")} looked up`;
   const working = request.state !== "done" && await isWorking(ctx, id);
@@ -50487,10 +50487,10 @@ async function fillPage(input, { declared = [] } = {}) {
   if (request.state === "done") detail = request.message;
   else if (request.state === "looking") {
     detail = request.unreachable && !working ? `MusicBrainz couldn't be reached. ${looked}.` : `Looking up MusicBrainz: ${looked}. ${working ? "Reload the page to see more." : "Keep looking goes on from there."}`;
-    if (!working) actions = [...button("classical-fill-continue", "Keep looking"), ...button("classical-fill-discard", "Discard")];
+    if (!working) actions = [...button("classical-fill-step", "Keep looking"), ...button("classical-fill-discard", "Discard")];
   } else {
     detail = counts.tags ? `${plural3(counts.tags, "blank tag")} to fill in on ${plural3(counts.tracks, "track")}. Nothing is written yet, and tags that have a value stay as they are.` : "No blank tags that MusicBrainz can fill in.";
-    if (!working) actions = [...counts.tags ? button("classical-fill-write", "Write these tags") : [], ...button("classical-fill-discard", "Discard")];
+    if (!working) actions = [...counts.tags ? button("classical-fill-step", "Write these tags", { write: true }) : [], ...button("classical-fill-discard", "Discard")];
   }
   const facts = [
     ...Object.entries(FILL_LABELS).filter(([field]) => counts.fields[field]).map(([field, label]) => ({ label, value: plural3(counts.fields[field], "track") })),
@@ -52028,9 +52028,7 @@ var WORK_PAGE_ACTIONS = [
   { id: "work-favourite", label: "Add to favourites", target: "page" },
   { id: "work-unfavourite", label: "Remove from favourites", target: "page" },
   { id: "work-pick", label: "Make this my recording", target: "page" },
-  { id: "work-unpick", label: "Clear my recording", target: "page" },
-  { id: "work-default", label: "Set as default", target: "page", admin: true },
-  { id: "work-undefault", label: "Clear the default", target: "page", admin: true }
+  { id: "work-default", label: "Set as default", target: "page", admin: true }
 ];
 var ADMIN_PAGE_ACTIONS = [
   { id: "classical-album-state", label: "Decide this album", target: "page", admin: true },
@@ -52038,8 +52036,7 @@ var ADMIN_PAGE_ACTIONS = [
   { id: "classical-conductor-tags", label: "Use the tags", target: "page", admin: true }
 ];
 var FILL_PAGE_ACTIONS = [
-  { id: "classical-fill-write", label: "Write these tags", target: "page", admin: true, background: true },
-  { id: "classical-fill-continue", label: "Keep looking", target: "page", admin: true, background: true },
+  { id: "classical-fill-step", label: "Write these tags", target: "page", admin: true, background: true },
   { id: "classical-fill-discard", label: "Discard", target: "page", admin: true }
 ];
 var PAGE_ACTIONS = [...WORK_PAGE_ACTIONS, ...ADMIN_PAGE_ACTIONS, ...FILL_PAGE_ACTIONS].map((action) => action.id);
@@ -52663,16 +52660,14 @@ var index_default = {
       await Promise.race([looking, new Promise((resolve) => timer = setTimeout(resolve, FILL_WAIT_MS))]).finally(() => clearTimeout(timer));
       return { destination: { type: "page", page: fillPageKey(request.id) } };
     },
-    async "classical-fill-continue"(input) {
+    // "Write these tags" writes; "Keep looking" goes on with the lookups.
+    async "classical-fill-step"(input) {
       requireAdmin(input);
+      if (input.payload?.write === true) return { message: await writeFill(makeContext(input), fillIdOf(input.page)), refresh: "page" };
       const request = await planFill(makeContext(input), fillIdOf(input.page), Date.now() + ACTION_BUDGET_MS);
       if (!request) throw new Error("These lookups are gone. Choose Fill in classical tags again.");
       const looked = `Looked up ${request.files.length} of ${plural5(request.tracks.length, "track")}.`;
       return { message: request.unreachable ? `${looked} MusicBrainz couldn't be reached.` : looked, refresh: "page" };
-    },
-    async "classical-fill-write"(input) {
-      requireAdmin(input);
-      return { message: await writeFill(makeContext(input), fillIdOf(input.page)), refresh: "page" };
     },
     async "classical-fill-discard"(input) {
       requireAdmin(input);
@@ -52729,10 +52724,8 @@ var index_default = {
     "work-play": (input) => playRecording(input),
     "work-favourite": (input) => workAction(input, "favourite", true, workWriter(input)),
     "work-unfavourite": (input) => workAction(input, "favourite", false, workWriter(input)),
-    "work-pick": (input) => workAction(input, "pick", true, workWriter(input)),
-    "work-unpick": (input) => workAction(input, "pick", false, workWriter(input)),
-    "work-default": (input) => workAction(input, "admin-pick", true, workWriter(input)),
-    "work-undefault": (input) => workAction(input, "admin-pick", false, workWriter(input)),
+    "work-pick": (input) => workAction(input, "pick", input.payload?.clear !== true, workWriter(input)),
+    "work-default": (input) => workAction(input, "admin-pick", input.payload?.clear !== true, workWriter(input)),
     // The admin page's buttons.
     "classical-album-state": (input) => adminAction(input, "album-state", workWriter(input)),
     "classical-album-rescan": (input) => adminAction(input, "album-rescan", workWriter(input)),

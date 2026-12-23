@@ -160,19 +160,8 @@
       "target": "page"
     },
     {
-      "id": "work-unpick",
-      "label": "Clear my recording",
-      "target": "page"
-    },
-    {
       "id": "work-default",
       "label": "Set as default",
-      "target": "page",
-      "admin": true
-    },
-    {
-      "id": "work-undefault",
-      "label": "Clear the default",
       "target": "page",
       "admin": true
     },
@@ -195,15 +184,8 @@
       "admin": true
     },
     {
-      "id": "classical-fill-write",
+      "id": "classical-fill-step",
       "label": "Write these tags",
-      "target": "page",
-      "admin": true,
-      "background": true
-    },
-    {
-      "id": "classical-fill-continue",
-      "label": "Keep looking",
       "target": "page",
       "admin": true,
       "background": true

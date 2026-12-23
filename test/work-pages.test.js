@@ -105,6 +105,7 @@ const recordingsOf = (page) =>
 
 test("the manifest stays on plugin API 1 and declares the pages' buttons, for the Aurral after 3.4.x", () => {
   assert.equal(manifest.api, 1);
+  assert.ok(manifest.actions.length <= 20, "Aurral loads no plugin with more");
   assert.ok(manifest.pages.home);
   assert.equal(typeof plugin.page, "function");
   const declared = manifest.actions.filter(
@@ -126,7 +127,6 @@ test("the manifest stays on plugin API 1 and declares the pages' buttons, for th
     declared.filter((action) => action.admin).map((action) => action.id),
     [
       "work-default",
-      "work-undefault",
       ...ADMIN_PAGE_ACTIONS.map((action) => action.id),
       ...FILL_PAGE_ACTIONS.map((action) => action.id),
     ],
@@ -681,12 +681,12 @@ test("picks: buttons on each recording's page and the full list, each with its u
   );
 
   // The buttons send the recording's page; the work is read from it.
-  const act = (id, user, recording, key = viennaPage) =>
+  const act = (id, user, recording, key = viennaPage, payload = recording ? { recording } : undefined) =>
     plugin.actions[id]({
       ...page(user),
       page: key,
       itemId: recording,
-      payload: recording ? { recording } : undefined,
+      payload,
     });
   assert.deepEqual(
     await act("work-play", LISTENER, vienna.id, `works/${work}`),
@@ -745,8 +745,8 @@ test("picks: buttons on each recording's page and the full list, each with its u
     "Wiener Philharmoniker · Your recording · 3 of 4 movements",
   );
   assert.deepEqual(
-    mine.header.actions.map((action) => action.id),
-    ["work-unpick"],
+    mine.header.actions,
+    [{ id: "work-pick", label: "Clear my recording", payload: { clear: true } }],
   );
   // Another listener's page is their own.
   const other = await open({ id: 3, role: "user" });
@@ -775,11 +775,11 @@ test("picks: buttons on each recording's page and the full list, each with its u
     partial.tracks.map((track) => track.id),
   );
   assert.deepEqual(
-    (await open(ADMIN, viennaPage)).header.actions.map((action) => action.id),
-    ["work-pick", "work-undefault"],
+    (await open(ADMIN, viennaPage)).header.actions.map((action) => [action.id, action.label]),
+    [["work-pick", "Make this my recording"], ["work-default", "Clear the default"]],
   );
-  await act("work-undefault", ADMIN);
-  await act("work-unpick", LISTENER);
+  await act("work-default", ADMIN, undefined, viennaPage, { clear: true });
+  await act("work-pick", LISTENER, undefined, viennaPage, { clear: true });
   await act("work-unfavourite", LISTENER, undefined, `works/${work}`);
   const after = await open(LISTENER);
   assert.deepEqual(

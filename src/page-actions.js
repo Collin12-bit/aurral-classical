@@ -5,6 +5,9 @@
 // manifest.json declares each of these; test/work-pages.test.js checks the
 // two agree.
 
+// Aurral takes 20 actions in all, menus included: a button that undoes another
+// shares its action and says so in its payload.
+
 // A work's page: playing one of its recordings (on a performer's page too), the listener's favourite and
 // recording, and the admin's default.
 export const WORK_PAGE_ACTIONS = [
@@ -12,9 +15,7 @@ export const WORK_PAGE_ACTIONS = [
   { id: "work-favourite", label: "Add to favourites", target: "page" },
   { id: "work-unfavourite", label: "Remove from favourites", target: "page" },
   { id: "work-pick", label: "Make this my recording", target: "page" },
-  { id: "work-unpick", label: "Clear my recording", target: "page" },
   { id: "work-default", label: "Set as default", target: "page", admin: true },
-  { id: "work-undefault", label: "Clear the default", target: "page", admin: true },
 ];
 
 // The admin page (src/model/admin-page.js). Each row names its album or
@@ -26,9 +27,9 @@ export const ADMIN_PAGE_ACTIONS = [
 ];
 
 // The page of blanks to fill in (src/fill-page.js), named by its page key.
+// It writes only for the button whose payload says to.
 export const FILL_PAGE_ACTIONS = [
-  { id: "classical-fill-write", label: "Write these tags", target: "page", admin: true, background: true },
-  { id: "classical-fill-continue", label: "Keep looking", target: "page", admin: true, background: true },
+  { id: "classical-fill-step", label: "Write these tags", target: "page", admin: true, background: true },
   { id: "classical-fill-discard", label: "Discard", target: "page", admin: true },
 ];
 

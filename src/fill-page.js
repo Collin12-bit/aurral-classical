@@ -26,7 +26,7 @@ export async function fillPage(input, { declared = [] } = {}) {
   const request = await readFill(ctx, id);
   if (!request) return null;
   const can = pageActions(input, declared);
-  const button = (action, label) => (can.has(action) ? [{ id: action, label }] : []);
+  const button = (action, label, payload) => (can.has(action) ? [{ id: action, label, ...(payload && { payload }) }] : []);
   const counts = fillCounts(request);
   const looked = `${request.files.length} of ${plural(request.tracks.length, "track")} looked up`;
   const working = request.state !== "done" && (await isWorking(ctx, id));
@@ -35,10 +35,10 @@ export async function fillPage(input, { declared = [] } = {}) {
   if (request.state === "done") detail = request.message;
   else if (request.state === "looking") {
     detail = request.unreachable && !working ? `MusicBrainz couldn't be reached. ${looked}.` : `Looking up MusicBrainz: ${looked}. ${working ? "Reload the page to see more." : "Keep looking goes on from there."}`;
-    if (!working) actions = [...button("classical-fill-continue", "Keep looking"), ...button("classical-fill-discard", "Discard")];
+    if (!working) actions = [...button("classical-fill-step", "Keep looking"), ...button("classical-fill-discard", "Discard")];
   } else {
     detail = counts.tags ? `${plural(counts.tags, "blank tag")} to fill in on ${plural(counts.tracks, "track")}. Nothing is written yet, and tags that have a value stay as they are.` : "No blank tags that MusicBrainz can fill in.";
-    if (!working) actions = [...(counts.tags ? button("classical-fill-write", "Write these tags") : []), ...button("classical-fill-discard", "Discard")];
+    if (!working) actions = [...(counts.tags ? button("classical-fill-step", "Write these tags", { write: true }) : []), ...button("classical-fill-discard", "Discard")];
   }
 
   const facts = [

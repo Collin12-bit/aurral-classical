@@ -51,7 +51,7 @@ async function setup(t, { extensions = ["flac"], data = entities(), settings = b
   const page = (id, extra = {}) => fillPage({ page: fillPageKey(id), user: ADMIN, dataFolder: folders.dataFolder, hostFeatures: ["pages", "actionResults"], ...extra }, { declared: PAGE_ACTIONS });
   return { ...folders, ctx, files, file: files[0], album, fill, page, fetchImpl };
 }
-const actionsOf = (page) => (page.header.actions || []).map((action) => action.id);
+const actionsOf = (page) => (page.header.actions || []).map((action) => (action.payload?.write ? `${action.id} write` : action.id));
 
 test("blanks are filled in on every format, and undone", async (t) => {
   const { ctx, files, fill, page } = await setup(t, { extensions: ["flac", "mp3", "m4a", "opus"] });
@@ -65,7 +65,7 @@ test("blanks are filled in on every format, and undone", async (t) => {
   const shown = await page(request.id);
   assert.deepEqual(pageProblems(shown), []);
   assert.match(shown.header.detail, /36 blank tags to fill in on 4 tracks\. Nothing is written yet/);
-  assert.deepEqual(actionsOf(shown), ["classical-fill-write", "classical-fill-discard"]);
+  assert.deepEqual(actionsOf(shown), ["classical-fill-step write", "classical-fill-discard"]);
 
   assert.equal(await writeFill(ctx, request.id), '"Symphony": filled in 36 tags on 4 tracks.');
   for (const [i, file] of files.entries()) assert.deepEqual(readValues(file, FIELDS), { ...before[i], ...EXPECTED }, file);
@@ -187,7 +187,7 @@ test("a lookup MusicBrainz can't answer waits, and goes on where it stopped", as
   ctx.mb.disabled = true;
   const stopped = await planFill(ctx, id, Date.now() + 30_000);
   assert.deepEqual([stopped.state, stopped.files.length, stopped.unreachable], ["looking", 0, true]);
-  assert.deepEqual(actionsOf(await page(id)), ["classical-fill-continue", "classical-fill-discard"]);
+  assert.deepEqual(actionsOf(await page(id)), ["classical-fill-step", "classical-fill-discard"]);
   assert.match(await writeFill(ctx, id), /Nothing was written/);
   ctx.mb.disabled = false;
   assert.equal((await planFill(ctx, id, Date.now() + 30_000)).state, "ready");
@@ -229,7 +229,9 @@ test("the menu items: look up, open the page, write, undo; for admins only", asy
   const { destination } = await plugin.actions["classical-fill"](input({ album }));
   assert.equal(destination.type, "page");
   assert.match((await plugin.page(input({ page: destination.page }))).header.detail, /9 blank tags/);
-  assert.match((await plugin.actions["classical-fill-write"](input({ page: destination.page }))).message, /filled in 9 tags/);
+  // Without the payload of "Write these tags", nothing is written.
+  assert.match((await plugin.actions["classical-fill-step"](input({ page: destination.page }))).message, /^Looked up/);
+  assert.match((await plugin.actions["classical-fill-step"](input({ page: destination.page, payload: { write: true } }))).message, /filled in 9 tags/);
   assert.deepEqual(readValues(files[0], ["conductor"]).conductor, EXPECTED.conductor);
   assert.match((await plugin.actions["classical-fill-undo"](input({ album }))).message, /cleared 9/);
 });

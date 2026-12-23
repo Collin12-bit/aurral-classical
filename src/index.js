@@ -278,16 +278,14 @@ export default {
       await Promise.race([looking, new Promise((resolve) => (timer = setTimeout(resolve, FILL_WAIT_MS)))]).finally(() => clearTimeout(timer));
       return { destination: { type: "page", page: fillPageKey(request.id) } };
     },
-    async "classical-fill-continue"(input) {
+    // "Write these tags" writes; "Keep looking" goes on with the lookups.
+    async "classical-fill-step"(input) {
       requireAdmin(input);
+      if (input.payload?.write === true) return { message: await writeFill(makeContext(input), fillIdOf(input.page)), refresh: "page" };
       const request = await planFill(makeContext(input), fillIdOf(input.page), Date.now() + ACTION_BUDGET_MS);
       if (!request) throw new Error("These lookups are gone. Choose Fill in classical tags again.");
       const looked = `Looked up ${request.files.length} of ${plural(request.tracks.length, "track")}.`;
       return { message: request.unreachable ? `${looked} MusicBrainz couldn't be reached.` : looked, refresh: "page" };
-    },
-    async "classical-fill-write"(input) {
-      requireAdmin(input);
-      return { message: await writeFill(makeContext(input), fillIdOf(input.page)), refresh: "page" };
     },
     async "classical-fill-discard"(input) {
       requireAdmin(input);
@@ -356,10 +354,8 @@ export default {
     "work-play": (input) => playRecording(input),
     "work-favourite": (input) => workAction(input, "favourite", true, workWriter(input)),
     "work-unfavourite": (input) => workAction(input, "favourite", false, workWriter(input)),
-    "work-pick": (input) => workAction(input, "pick", true, workWriter(input)),
-    "work-unpick": (input) => workAction(input, "pick", false, workWriter(input)),
-    "work-default": (input) => workAction(input, "admin-pick", true, workWriter(input)),
-    "work-undefault": (input) => workAction(input, "admin-pick", false, workWriter(input)),
+    "work-pick": (input) => workAction(input, "pick", input.payload?.clear !== true, workWriter(input)),
+    "work-default": (input) => workAction(input, "admin-pick", input.payload?.clear !== true, workWriter(input)),
 
     // The admin page's buttons.
     "classical-album-state": (input) => adminAction(input, "album-state", workWriter(input)),

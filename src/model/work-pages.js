@@ -564,13 +564,13 @@ function context(data, user, actions) {
   const pickActions = (recording) =>
     [
       ...(mine === recording.id
-        ? action("work-unpick", "Clear my recording")
+        ? action("work-pick", "Clear my recording", { clear: true })
         : action("work-pick", "Make this my recording", {
             recording: recording.id,
           })),
       ...(user?.role === "admin"
         ? data.adminPickId === recording.id
-          ? action("work-undefault", "Clear the default")
+          ? action("work-default", "Clear the default", { clear: true })
           : action("work-default", "Set as default", {
               recording: recording.id,
             })
