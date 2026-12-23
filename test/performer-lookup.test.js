@@ -8,6 +8,7 @@ import path from "node:path";
 import { tempFolders } from "./helpers.js";
 import { tagAlbum, fifth } from "./library-album.js";
 import { albumGroups } from "../src/model/album-groups.js";
+import { writeTags } from "../src/tags.js";
 import { runModelJobs } from "../src/model/runtime.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { ownedRecordings } from "../src/search/engine.js";
@@ -18,7 +19,7 @@ const KLEIBER = "aaaaaaaa-1111-4000-8000-000000000001";
 const VIENNA = "aaaaaaaa-1111-4000-8000-000000000002";
 const BEETHOVEN = "1f9df192-a621-4f54-8850-2c5373b7eac9";
 
-function fakeResolver({ relations }) {
+function fakeResolver({ relations, works = {} }) {
   const resolver = {
     calls: 0,
     down: false,
@@ -35,16 +36,25 @@ function fakeResolver({ relations }) {
       return { id: artist.id, name: artist.name, sortName: artist.name };
     },
   };
-  const mb = { lastResult: null };
+  const mb = {
+    lastResult: null,
+    asked: [],
+    async get(kind, id) {
+      mb.asked.push(id);
+      mb.lastResult = works[id] ? "ok" : "missing";
+      return works[id] ?? null;
+    },
+  };
   return { resolver, mb };
 }
 
-async function setup(t, relations) {
+async function setup(t, relations, { works, artist = "Wiener Philharmoniker, Carlos Kleiber", workId } = {}) {
   const folders = await tempFolders();
   t.after(() => fs.rm(folders.root, { recursive: true, force: true }));
-  const { resolver, mb } = fakeResolver({ relations });
+  const { resolver, mb } = fakeResolver({ relations, works });
   const ctx = { ...folders, settings: {}, log: () => {}, resolver, mb };
-  const album = await tagAlbum(path.join(folders.libraryFolder, "fifth"), { id: 901, ...fifth(), artist: "Wiener Philharmoniker, Carlos Kleiber" });
+  const album = await tagAlbum(path.join(folders.libraryFolder, "fifth"), { id: 901, ...fifth(), artist });
+  if (workId) for (const track of album.tracks) await writeTags(track.path, { workId: [workId] });
   await albumGroups({ settings: {}, libraryFolder: folders.libraryFolder, dataFolder: folders.dataFolder, user: { id: 2, role: "user" }, album }, { startWorker: () => {} });
   await runModelJobs(ctx, { budgetMs: 60_000, crawl: false });
   const credits = async () => {
@@ -64,6 +74,8 @@ async function setup(t, relations) {
       c.close();
     }
   };
+  const page = async () =>
+    [...new Set((await albumGroups({ settings: {}, libraryFolder: folders.libraryFolder, dataFolder: folders.dataFolder, user: { id: 2, role: "user" }, album }, { startWorker: () => {} })).groups.flatMap((group) => group.tracks.map((track) => track.artist)))];
   const unchecked = async () => {
     const c = await openCatalogue(path.join(folders.dataFolder, "model"));
     try {
@@ -72,7 +84,7 @@ async function setup(t, relations) {
       c.close();
     }
   };
-  return { ctx, resolver, credits, unchecked };
+  return { ctx, mb, resolver, credits, page, unchecked };
 }
 
 const KLEIBER_CONDUCTS = [
@@ -185,4 +197,39 @@ test("MusicBrainz relations read as parts: instruments, voices, soloists; compos
     ).map((entry) => [entry.artist.name, entry.role, entry.instrument]),
     [["Leopold Stokowski", "conductor", null], ["Ludwig van Beethoven", "soloist", "Piano"], ["The Philadelphia Orchestra", "orchestra", null]],
   );
+});
+
+test("whoever only arranged or completed the music isn't shown playing it", async (t) => {
+  const person = (id, name) => ({ id, name, type: "Person", "sort-name": name.replace(/(\S+) (\S+)/, "$2, $1") });
+  const works = {
+    movement: { id: "movement", relations: [{ type: "composer", artist: person(BEETHOVEN, "Ludwig van Beethoven") }, { type: "composer", artist: person("sus", "Franz Süßmayr") }, { type: "parts", direction: "backward", work: { id: "whole" } }] },
+    whole: { id: "whole", relations: [{ type: "arranger", artist: person("bagge", "Selmar Bagge") }, { type: "arranger", artist: person(KLEIBER, "Carlos Kleiber") }] },
+  };
+  const { ctx, mb, credits, page } = await setup(t, KLEIBER_CONDUCTS, { works, workId: "movement", artist: "Ludwig van Beethoven — Selmar Bagge — Franz Süßmayr — Anna Example — Wiener Philharmoniker — Carlos Kleiber" });
+  assert.deepEqual(await page(), ["Selmar Bagge, Franz Süßmayr, Anna Example, Wiener Philharmoniker, Carlos Kleiber"]);
+  mb.asked.length = 0;
+  await runModelJobs(ctx, { budgetMs: 60_000 });
+  // The singer MusicBrainz's recording leaves out stays; the arranger who
+  // conducts it too.
+  assert.deepEqual(await page(), ["Anna Example, Wiener Philharmoniker, Carlos Kleiber"]);
+  assert.deepEqual((await credits()).map(({ name, role }) => [name, role]).sort(), [["Carlos Kleiber", "conductor"], ["Selmar Bagge", "arranger"], ["Wiener Philharmoniker", "orchestra"]]);
+  const c = await openCatalogue(path.join(ctx.dataFolder, "model"));
+  assert.deepEqual(ownedRecordings(c).map((recording) => recording.performerNames), [["Carlos Kleiber", "Wiener Philharmoniker"]]);
+  c.close();
+});
+
+test("an arranger the tags have playing is taken off where MusicBrainz names no player", async (t) => {
+  const works = { whole: { id: "whole", relations: [{ type: "arranger", artist: { id: "bagge", name: "Selmar Bagge", type: "Person" } }] } };
+  const { ctx, credits } = await setup(t, [], { works, workId: "whole", artist: "Ludwig van Beethoven — Selmar Bagge — Anna Example" });
+  await runModelJobs(ctx, { budgetMs: 60_000 });
+  assert.deepEqual((await credits()).map(({ name, role }) => [name, role]).sort(), [["Anna Example", "performer"], ["Selmar Bagge", "arranger"]]);
+});
+
+test("a track whose tags name only the composer, in other letters, shows the catalogue's name for them", async (t) => {
+  const { ctx, page } = await setup(t, [], { artist: "Людвиг ван Бетховен" });
+  assert.deepEqual(await page(), ["Людвиг ван Бетховен"]);
+  const c = await openCatalogue(path.join(ctx.dataFolder, "model"));
+  c.alias(c.db.prepare("SELECT contributor_id AS id FROM credit WHERE role='composer' AND state='active' LIMIT 1").get().id, "Людвиг ван Бетховен");
+  c.close();
+  assert.deepEqual(await page(), ["Ludwig van Beethoven"]);
 });

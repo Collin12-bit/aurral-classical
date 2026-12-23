@@ -86,6 +86,7 @@ const ROLES = {
   orchestra: "Orchestra",
   ensemble: "Ensemble",
   choir: "Choir",
+  arranger: "Arranger",
 };
 export const part = (credit) => {
   const instrument =

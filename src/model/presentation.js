@@ -4,7 +4,7 @@ import { NUMBERED_SET, listHasGaps, looseHead, namesWhole, numberedPiece, moveme
 import { catalogueNumber, foldedCatalogue } from "../works.js";
 import { composersOf } from "./credits.js";
 import { groupRecordings, ownedRecordings, reissueState } from "../search/engine.js";
-import { PERFORMING_ROLES, performerNames, whoPlays } from "./contributors.js";
+import { PERFORMING_ROLES, contributorKey, partsOf, performerNames, whoPlays } from "./contributors.js";
 
 const text = (value, fallback) =>
   typeof value === "string" && value.trim() ? value.trim() : fallback;
@@ -91,17 +91,18 @@ const words = (value) =>
   String(value || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 // "Ludwig van Beethoven — Igor Levit" -> "Igor Levit": the composer already
 // heads the work, so rows name only who plays.
-function performerOf(hints) {
+function performerOf(hints, parts = null) {
   const artist = text(hints?.artist, text(hints?.albumArtist, ""));
-  const performers = performerNames(hints || {}, composersOf(hints || {}), words);
-  return performers.length ? performers.join(", ") : artist;
+  const performers = performerNames(hints || {}, composersOf(hints || {}), words, parts);
+  // The composer alone, by the name shown for them elsewhere.
+  return performers.length ? performers.join(", ") : parts?.composed.get(contributorKey(artist)) || artist;
 }
 
 // `workTitle` is given when this track is one of several parts of one
 // movement ("Ia. Maestoso", "Ib. Allegro…"): the row names its own part.
 // `ofWork`, the work's title, shortens a movement an earlier scan named with
 // the track's whole title ("Sonata No.1 …, Op.45, MWV Q27, Andante").
-function queueItem(metadata, row, workTitle = null, ofWork = "") {
+function queueItem(metadata, row, workTitle = null, ofWork = "", parts = null) {
   const evidence = evidenceOf(row);
   const movementName = (id) => {
     const name = entityValue(metadata, id, "title", trackTitle(evidence));
@@ -123,7 +124,7 @@ function queueItem(metadata, row, workTitle = null, ofWork = "") {
             (ofWork && movementTitle({ title: withoutComposer(trackTitle(evidence), composersOf(evidence.hints || {})), work: evidence.hints?.work }, ofWork)) ||
             trackTitle(evidence),
     artist: text(evidence.hints?.artist, text(evidence.hints?.albumArtist, "")),
-    performer: performerOf(evidence.hints),
+    performer: performerOf(evidence.hints, parts),
     album: text(evidence.hints?.album, ""),
     durationMs: Number(evidence.durationMs) || null,
     startMs: row.start_ms,
@@ -319,6 +320,7 @@ export function renderAlbumPresentation(c, albumId) {
     .sort((a, b) => a - b)
     .filter((position, index, all) => position !== all[index - 1]);
   const following = new Map(positions.map((position, index) => [position, positions[index + 1]]));
+  const performanceOf = c.db.prepare("SELECT source_id FROM relation WHERE id=?");
   const works = [...grouped.entries()].flatMap(([realizationId, rows]) => {
     const workId = rows[0].work_id;
     const movements = workMovements(c, metadata, workId);
@@ -354,6 +356,7 @@ export function renderAlbumPresentation(c, albumId) {
           .prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work' AND json_extract(evidence,'$.albumId')=? AND json_extract(evidence,'$.excerpt')=1")
           .get(workId, album),
       );
+    const parts = partsOf(c, performanceOf.get(rows[0].performance_work_id)?.source_id);
     return runs.map((run, index) => ({
       id: index ? `${realizationId}:${index}` : realizationId,
       workId,
@@ -370,6 +373,7 @@ export function renderAlbumPresentation(c, albumId) {
             ? entityValue(metadata, workId, "title", "")
             : null,
           name,
+          parts,
         ),
         movementNumbers: row.movement_ids.map((id) => order.get(id)).filter(Boolean),
       })),
@@ -496,12 +500,13 @@ function recordingEntry(c, metadata, workId, movements, id, entries, fact, relea
   const all = credits(c, metadata, performanceId);
   const playing = new Set(whoPlays(c, workId, all.filter((credit) => PERFORMING_ROLES.has(credit.role))));
   const credited = all.filter((credit) => !PERFORMING_ROLES.has(credit.role) || playing.has(credit));
-  const performers = credited.filter((credit) => credit.role !== "composer");
+  const performers = credited.filter((credit) => PERFORMING_ROLES.has(credit.role));
+  const parts = partsOf(c, performanceId);
   const first = evidenceOf(entries[0]);
   const album = text(entries[0].realization_label, text(first.hints?.album, ""));
   const artist = performers.length
     ? [...new Set(performers.map((credit) => credit.name))].join(", ")
-    : performerNames(first.hints || {}, composersOf(first.hints || {}), words).join(", ");
+    : performerNames(first.hints || {}, composersOf(first.hints || {}), words, parts).join(", ");
   const items = entries.map((entry) =>
     queueItem(
       metadata,
@@ -510,6 +515,7 @@ function recordingEntry(c, metadata, workId, movements, id, entries, fact, relea
         ? entityValue(metadata, workId, "title", "")
         : null,
       entityValue(metadata, workId, "title", ""),
+      parts,
     ),
   );
   // One track titled with the work alone has all of it, though other

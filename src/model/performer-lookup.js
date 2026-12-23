@@ -14,12 +14,14 @@
 import { transaction } from "./database.js";
 import { ModelJobs } from "./jobs.js";
 import { Metadata } from "./metadata.js";
-import { PERFORMING_ROLES, contributorFor, contributorIndex } from "./contributors.js";
+import { PERFORMING_ROLES, contributorFor, contributorIndex, contributorKey, performerNames } from "./contributors.js";
 import { ENSEMBLE } from "./credits.js";
+import { resolvedName } from "./auto-match.js";
 
 export const PERFORMERS = "performer_lookup";
-// p2: also when the recording was first released.
-export const LOOKUP_VERSION = "p2";
+// p2: also when the recording was first released. p3: also who only wrote or
+// arranged the music, of the people the artist tag names.
+export const LOOKUP_VERSION = "p3";
 export const PERFORMERS_PRIORITY = -1;
 const RETRY_MS = 60 * 60 * 1000;
 
@@ -143,6 +145,90 @@ export function replacePerformers(catalogue, performance, performers, { index = 
   });
 }
 
+// Who of the people the artist tag names only wrote, arranged or completed
+// the music: this plugin and MusicBrainz's own taggers list them beside the
+// players ("Bach — Busoni — Ólafsson"). A name MusicBrainz has playing is
+// passed over; each other one is looked for on the work of the first track
+// that has it, and the works above, so a recording costs a request or two
+// and most none. Returns { arrangers: [artist], names: [every name of all] }.
+const WRITING = new Set(["composer", "writer", "lyricist", "librettist", "translator", "reconstructed by", "revised by"]);
+const ARRANGING = new Set(["arranger", "instrument arranger", "orchestrator", "vocal arranger"]);
+const WORK_INC = "aliases+artist-rels+work-rels";
+async function whoWrote(ctx, tracks, recording, performers) {
+  const nameKeys = (artist, shown) => {
+    const [surname, given] = String(artist["sort-name"] || "").split(/,\s*/);
+    return [shown, artist.name, given && `${given} ${surname}`].filter(Boolean).map(contributorKey);
+  };
+  const plays = new Set(performers.flatMap((entry) => nameKeys(entry.artist, entry.name)));
+  const playing = new Set([...performers.map((entry) => entry.artist.id), ...(recording?.["artist-credit"] || []).map((credit) => credit.artist?.id)]);
+  const wrote = new Set();
+  const arrangers = new Map();
+  const add = async (artist, arranged) => {
+    if (!artist?.id || playing.has(artist.id)) return;
+    const person = await ctx.resolver.person(artist);
+    for (const key of nameKeys(artist, person?.name)) wrote.add(key);
+    if (arranged) arrangers.set(artist.id, { artist, name: person?.name || artist.name });
+  };
+  for (const rel of recording?.relations || []) if (ARRANGING.has(rel.type)) await add(rel.artist, true);
+  const asked = new Set();
+  // Each work read, with the works above it.
+  const read = new Map();
+  for (const hints of tracks) {
+    const names = performerNames(hints).map(contributorKey).filter((key) => key && !plays.has(key) && !wrote.has(key) && !asked.has(key));
+    if (!names.length || !hints.workId) continue;
+    let above = [hints.workId];
+    for (let depth = 0; depth < 4 && above.length && names.some((key) => !wrote.has(key)); depth++) {
+      const next = [];
+      for (const id of above) {
+        if (read.has(id)) {
+          next.push(...read.get(id));
+          continue;
+        }
+        const work = await ctx.mb.get("work", id, WORK_INC);
+        if (!work && ctx.mb.lastResult === "failed") throw new Error(`MusicBrainz didn't answer for work ${id}`);
+        for (const rel of work?.relations || []) {
+          if (WRITING.has(rel.type) || ARRANGING.has(rel.type)) await add(rel.artist, ARRANGING.has(rel.type));
+        }
+        const parents = (work?.relations || []).filter((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id).map((rel) => rel.work.id);
+        read.set(id, parents);
+        next.push(...parents);
+      }
+      above = next;
+    }
+    for (const key of names) asked.add(key);
+  }
+  return { arrangers: [...arrangers.values()], names: [...wrote].filter((key) => key && !plays.has(key)) };
+}
+const tracksOf = (catalogue, performance) =>
+  catalogue.db
+    .prepare(
+      `SELECT t.evidence FROM relation pw JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id
+       JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+       WHERE pw.kind='performance_work' AND pw.source_id=? ORDER BY r.id,i.sequence`,
+    )
+    .all(performance)
+    .map((row) => JSON.parse(row.evidence).hints || {});
+// Kept with the performance, for the pages that read the artist tag, and
+// its arrangers credited as that. An admin's credits stay as they are.
+function keepWriters(catalogue, performance, { arrangers, names }, { index, metadata = new Metadata(catalogue) }) {
+  const db = catalogue.db;
+  transaction(db, () => {
+    db.prepare("UPDATE entity SET data=json_set(data,'$.wrote',json(?)) WHERE id=?").run(JSON.stringify(names), performance);
+    // What the tags had them playing, where MusicBrainz names no player.
+    const roles = [...PERFORMING_ROLES].map((role) => `'${role}'`).join(",");
+    const playing = db.prepare(`SELECT id,contributor_id AS person,source FROM credit WHERE target_id=? AND state='active' AND role IN (${roles})`).all(performance);
+    const writers = playing.filter((credit) => credit.source === "derived" && names.includes(contributorKey(resolvedName(catalogue, credit.person, "name"))));
+    if (writers.length < playing.length) for (const { id } of writers) db.prepare("DELETE FROM credit WHERE id=?").run(id);
+    if (db.prepare("SELECT 1 FROM credit WHERE target_id=? AND role='arranger' AND (source='manual' OR state='removed') LIMIT 1").get(performance)) return;
+    db.prepare("DELETE FROM credit WHERE target_id=? AND role='arranger' AND source='provider'").run(performance);
+    let position = db.prepare("SELECT coalesce(max(position),0) AS n FROM credit WHERE target_id=?").get(performance).n;
+    for (const { artist, name } of arrangers) {
+      const contributor = kindOf(artist) === "person" && contributorFor(catalogue, index, name, { mbid: artist.id, metadata });
+      if (contributor) catalogue.credit(performance, contributor, "arranger", { position: ++position, source: "provider" });
+    }
+  });
+}
+
 const markChecked = (catalogue, performance, recording, released = null) =>
   catalogue.db
     .prepare("UPDATE entity SET data=json_set(data,'$.performersChecked',?,'$.firstReleased',?) WHERE id=?")
@@ -184,7 +270,9 @@ export async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, in
           const person = await ctx.resolver.person(entry.artist);
           if (person?.name) performers.push({ ...entry, name: person.name, mbid: entry.artist.id });
         }
+        const writers = found ? await whoWrote(ctx, tracksOf(catalogue, performance), found, performers) : null;
         index ??= contributorIndex(catalogue);
+        if (writers) keepWriters(catalogue, performance, writers, { index });
         progress.credited += replacePerformers(catalogue, performance, performers, { index });
         markChecked(catalogue, performance, recording, found?.["first-release-date"]);
         failures = 0;

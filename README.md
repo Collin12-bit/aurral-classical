@@ -206,7 +206,9 @@ whose performers an admin edited keeps the admin's. When MusicBrainz doesn't ans
 the tags stay and it tries again an hour later. A file's MusicBrainz artist ID is
 taken for a performer only when the artist tag names one artist: with several, the
 IDs' order needn't match the names' (the plugin's own **Name order** reorders the
-names), so the names are matched by name until MusicBrainz's credits arrive. A name
+names), so the names are matched by name until MusicBrainz's credits arrive. Someone
+who only arranged or completed the music, by the title or by MusicBrainz's credits for
+the work, isn't shown playing it beside those who do; the page lists arrangers as that. A name
 two people share, with nothing to tell them apart, is credited to neither. It has the buttons to make
 it your recording or (for admins) the household pick. **Play** at the top of a work plays your recording, else the
 household pick, else the first complete one. A list holds up to 50 recordings and

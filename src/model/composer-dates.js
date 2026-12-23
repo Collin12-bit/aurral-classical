@@ -7,6 +7,7 @@
 import { ModelJobs } from "./jobs.js";
 import { OWNED_WORKS } from "./composers.js";
 import { findComposer, giveArtistId, markNamed, unidentifiedComposers } from "./composer-ids.js";
+import { latinName } from "./contributors.js";
 
 export const DATES = "composer_dates";
 export const DATES_VERSION = "d1";
@@ -85,6 +86,8 @@ export async function runComposerDates(ctx, catalogue, jobs, job, deadline, inte
       }
       const artist = await ctx.resolver.getArtist(mbid);
       if (artist || ctx.mb.lastResult === "missing") {
+        const person = artist && (await ctx.resolver.person?.(artist));
+        if (person?.name) latinName(catalogue, composer, person.name);
         save.run(JSON.stringify({ checked: `${DATES_VERSION}:${mbid}`, ...lifeOf(artist) }), composer);
         progress.asked++;
         failures = 0;

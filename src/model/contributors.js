@@ -32,25 +32,78 @@ export const PERFORMING_ROLES = new Set(["soloist", "performer", "accompanist", 
 // the comparison, so each caller keeps its own notion of the same name. A
 // track whose work was set by hand still leaves out the composer its own tags
 // name ("Johannes Brahms — Mischa Maisky" on a Mendelssohn sonata's movement).
-export function performerNames(hints = {}, composers = list(hints.composer), key = words) {
+// `parts` is what the catalogue knows of who plays and who only wrote
+// (partsOf), beside what the title says.
+export function performerNames(hints = {}, composers = list(hints.composer), key = words, parts = null) {
   const skip = new Set([...composers, ...list(hints.tagged?.composer)].map(key));
-  const others = (names) => names.filter((name) => !skip.has(key(name)));
+  const others = (names) => names.filter((name) => !skip.has(key(name)) && !parts?.composed.has(contributorKey(name)));
   let names = others(creditParts(text(hints.artist) || text(hints.albumArtist), GENERIC_PARTS));
   // An artist tag naming the composer alone, as many stores and rippers write
   // it: the PERFORMER and conductor tags say who plays, the composer among
   // them or not; without those, the album's artist, unless that is the
-  // composer again.
+  // composer again, or isn't in Latin letters as the artist tag is, when nothing
+  // tells whether it is.
   if (!names.length && text(hints.artist)) {
     names = [...new Set([...list(hints.performers).map((name) => name.match(PLAYER)?.[1] ?? name), text(hints.conductor)].filter(Boolean))];
     const surnames = [...skip].map((name) => words(name).split(" ").at(-1)).filter(Boolean);
     if (!names.length)
-      names = others(creditParts(text(hints.albumArtist), GENERIC_PARTS)).filter((name) => !NO_ARTIST.test(name) && !surnames.some((surname) => words(name).split(" ").includes(surname)));
+      names = others(creditParts(text(hints.albumArtist), GENERIC_PARTS)).filter((name) => !NO_ARTIST.test(name) && (NOT_LATIN.test(text(hints.artist)) || !NOT_LATIN.test(name)) && !surnames.some((surname) => words(name).split(" ").includes(surname)));
   }
   // Nor the one whose catalogue numbers the piece: Liszt, beside Howard, on
   // his transcription of a Beethoven symphony (S. 464).
   const owners = catalogueOwner(`${text(hints.title)} ${text(hints.work)}`);
   const players = owners.length ? names.filter((name) => !owners.includes(words(name).split(" ").at(-1))) : names;
-  return players.length ? players : names;
+  // Nor an arranger or completer, beside those who do: MusicBrainz's word
+  // for it, or the title's ("transcr. by Ferruccio Busoni").
+  const noted = arrangersNoted(hints);
+  const playing = players.filter((name) => {
+    const own = contributorKey(name);
+    return parts?.plays.has(own) || !(parts?.wrote.has(own) || noted(name));
+  });
+  return playing.length ? playing : players.length ? players : names;
+}
+
+// Whether a title says someone arranged its music: "(Arr. Bagge for Piano
+// 4-Hands)", "[Orch. M. Ravel]", "reworked by Christian Badzura", "(Busoni
+// transcription)". A PERFORMER tag naming them has them playing it too.
+const ARRANGED = /(?<!\p{L})(?:arr|arranged|arrangement|arrangiert|transcr|transcribed|transcription|orch|orchestrated|orchestration|reworked|adapted|bearb|bearbeitet|bearbeitung)(?!\p{L})/iu;
+const ARRANGED_BY = new RegExp(`${ARRANGED.source}\\.?\\s+(?:(?:by|von|par)\\s+)?[^,:;()[\\]]+`, "giu");
+function arrangersNoted(hints) {
+  const notes = [text(hints.title), text(hints.work)].flatMap((title) => [
+    ...[...title.matchAll(/[([]([^()[\]]*)[)\]]/g)].map((match) => match[1]).filter((note) => ARRANGED.test(note)),
+    ...title.replace(/[([][^()[\]]*[)\]]/g, " ").match(ARRANGED_BY) || [],
+  ]).map((note) => ` ${words(note)} `);
+  if (!notes.length) return () => false;
+  const played = ` ${list(hints.performers).map(words).join(" ")} ${words(hints.conductor)} `;
+  return (name) => {
+    const surname = words(name).split(" ").at(-1);
+    return surname.length > 2 && !isEnsemble(name) && notes.some((note) => note.includes(` ${surname} `)) && !played.includes(` ${surname} `);
+  };
+}
+
+// Who plays a performance, who composed its work, and who only wrote or
+// arranged some of it, by every name the catalogue has for them. The last is
+// MusicBrainz's answer (performer-lookup.js).
+export function partsOf(c, performance) {
+  const roles = [...PERFORMING_ROLES];
+  const people = c.db
+    .prepare(`SELECT DISTINCT contributor_id AS id FROM credit WHERE target_id=? AND state='active' AND source!='derived' AND role IN (${roles.map(() => "?").join(",")})`)
+    .all(performance ?? "", ...roles);
+  const aliases = c.db.prepare("SELECT text AS name FROM alias WHERE entity_id=?");
+  const composers = c.db
+    .prepare("SELECT DISTINCT k.contributor_id AS id FROM relation pw JOIN credit k ON k.target_id=pw.target_id AND k.role='composer' AND k.state='active' WHERE pw.kind='performance_work' AND pw.source_id=?")
+    .all(performance ?? "");
+  // Each of their names, with the one shown for them.
+  const everyName = (rows) => new Map(rows.flatMap(({ id }) => {
+    const shown = String(resolvedName(c, id, "name") ?? "");
+    return [{ name: shown }, ...aliases.all(id)].map(({ name }) => [contributorKey(name), shown]);
+  }).filter(([own]) => own));
+  const data = c.db.prepare("SELECT json_extract(data,'$.wrote') AS wrote FROM entity WHERE id=?").get(performance ?? "")?.wrote;
+  return {
+    plays: everyName(people),
+    composed: everyName(composers),
+    wrote: new Set(data ? JSON.parse(data) : []),
+  };
 }
 
 // Of a recording's performing credits, those who can be playing on it. Many
@@ -148,6 +201,25 @@ export function trackCredits(hints = {}) {
 // "[anonymous]", as MusicBrainz writes who has no name, reads "Anonymous".
 export const unbracketed = (name) => String(name).trim().replace(/^\[(\p{L})(\p{L}[^\]]*)\]$/u, (all, first, rest) => first.toUpperCase() + rest);
 
+// "Дмитрий Дмитриевич Шостакович", as one file's tags have him, is shown by
+// the name other files give him in Latin letters. `name` is one to use, as
+// MusicBrainz gives it in English. A name an admin gave stays.
+const NOT_LATIN = /(?!\p{Script=Latin})\p{L}/u;
+export function latinName(c, id, name = null) {
+  const shown = String(resolvedName(c, id, "name") ?? "");
+  if (!NOT_LATIN.test(shown)) return false;
+  if (c.db.prepare("SELECT 1 FROM audit_event WHERE target_id=? AND action='metadata.manual' LIMIT 1").get(id)) return false;
+  const other = resolvedName(c, id, "aliases");
+  const known = c.db.prepare("SELECT text FROM alias WHERE entity_id=? ORDER BY rowid").all(id).map((row) => row.text);
+  // A full name before a surname alone.
+  const latin = [name, ...known, ...(Array.isArray(other) ? other : [])].filter((value) => typeof value === "string" && /\p{L}/u.test(value) && !NOT_LATIN.test(value));
+  const chosen = latin.find((value) => /\S\s+\S/.test(value)) ?? latin[0];
+  if (!chosen) return false;
+  new Metadata(c).derived(id, "name", chosen);
+  if (!known.includes(shown)) c.alias(id, shown);
+  return true;
+}
+
 // Records the names above make one: an ensemble the tags also listed as a
 // person, and one under two spellings. Of several, the one with a
 // MusicBrainz ID is kept; two IDs are two groups, and namesakes who are
@@ -160,6 +232,7 @@ export function joinTwinNames(c, actor) {
   const edited = c.db.prepare("SELECT 1 FROM audit_event WHERE target_id=? AND (action='metadata.manual' OR action LIKE 'editor.%') LIMIT 1");
   const metadata = new Metadata(c);
   let joined = 0;
+  for (const person of people) if (latinName(c, person.id)) person.name = String(resolvedName(c, person.id, "name"));
   for (const person of people) if (unbracketed(person.name) !== person.name && !edited.get(person.id)) metadata.derived(person.id, "name", unbracketed(person.name));
   for (const twins of Map.groupBy(people, (person) => contributorKey(person.name)).values()) {
     if (twins.length < 2 || !twins.some((twin) => twin.kind === "ensemble") || !contributorKey(twins[0].name)) continue;
@@ -216,7 +289,10 @@ export function contributorFor(c, index, name, { mbid = null, kind = "person", m
          WHERE x.provider='musicbrainz' AND x.record_kind='artist' AND x.record_id=? AND x.state='active' AND e.deleted_at IS NULL AND e.kind=?`,
       )
       .get(mbid, kind)?.entity_id;
-    if (known) return known;
+    if (known) {
+      latinName(c, known, name);
+      return known;
+    }
     const unidentified = existing.filter((id) => !artistIdOf(c, id));
     if (unidentified.length === 1) {
       c.externalIdentity(unidentified[0], "musicbrainz", "artist", mbid, { evidence: { source: "tags" } });
@@ -257,7 +333,15 @@ export function deriveCredits(c, { albumId = null } = {}) {
   let index = null;
   let metadata = null;
   let added = 0;
+  const given = c.db.prepare(`SELECT id,contributor_id AS person,source FROM credit WHERE target_id=? AND state='active' AND role IN (${[...PERFORMING_ROLES].map(() => "?").join(",")})`);
   for (const performance of performances) {
+    // An arranger the titles name, whom an earlier version had playing.
+    const playing = given.all(performance, ...PERFORMING_ROLES);
+    if (playing.length > 1 && playing.every((credit) => credit.source === "derived")) {
+      const noted = tracksOf.all(performance).map((row) => arrangersNoted(JSON.parse(row.evidence).hints || {}));
+      const arrangers = playing.filter((credit) => noted.length && noted.every((names) => names(String(resolvedName(c, credit.person, "name") ?? ""))));
+      if (arrangers.length < playing.length) for (const { id } of arrangers) c.db.prepare("DELETE FROM credit WHERE id=?").run(id);
+    }
     if (credited.get(performance, ...PERFORMING_ROLES)) continue;
     const perTrack = tracksOf.all(performance).map((row) => trackCredits(JSON.parse(row.evidence).hints || {}));
     if (!perTrack.length) continue;

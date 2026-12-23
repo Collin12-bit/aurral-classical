@@ -8,7 +8,7 @@ import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, classify } from "../src/model/reconcile.js";
 import { autoMatchTaggedWorks } from "../src/model/auto-match.js";
-import { contributorFor, contributorIndex, deriveCredits, joinTwinNames, performerNames, trackCredits } from "../src/model/contributors.js";
+import { contributorFor, contributorIndex, deriveCredits, joinTwinNames, latinName, performerNames, trackCredits } from "../src/model/contributors.js";
 import { workData } from "../src/model/presentation.js";
 
 async function catalogueWith(t, albums) {
@@ -353,4 +353,61 @@ test("an artist tag naming only the composer gives way to whoever else the tags 
   for (const albumArtist of ["", "Various Artists", "Maurice Ravel", "Ravel & Friends"]) assert.deepEqual(performerNames({ ...maurice, albumArtist }), []);
   // The composer conducts.
   assert.deepEqual(performerNames({ artist: "John Example", composer: ["John Example"], albumArtist: "John Example", performers: ["Studio Orchestra"], conductor: "John Example" }), ["Studio Orchestra", "John Example"]);
+});
+
+test("an arranger the title names isn't shown playing beside those who do", () => {
+  const bach = { composer: ["Johann Sebastian Bach"] };
+  const names = (title, artist, more = {}) => performerNames({ ...bach, title, artist: `Johann Sebastian Bach — ${artist}`, ...more });
+  for (const title of ["Chorale Prelude, BWV 659 (transcr. by Ferruccio Busoni)", "Chorale Prelude, BWV 659 [Arr. Busoni for Piano]", "Chorale Prelude, BWV 659 (Busoni transcription)", "Chorale Prelude, arr. for piano by Ferruccio Busoni: I. Largo", "Chorale Prelude (reworked by F. Busoni)"])
+    assert.deepEqual(names(title, "Ferruccio Busoni — Some Pianist"), ["Some Pianist"], title);
+  // Alone, or tagged as playing, the arranger plays; and an orchestra is no arranger.
+  assert.deepEqual(names("Suite (transcr. Some Pianist)", "Some Pianist"), ["Some Pianist"]);
+  assert.deepEqual(names("Suite (arr. Babayan for 2 pianos)", "Sergei Babayan — Some Pianist", { performers: ["Sergei Babayan (piano)", "Some Pianist (piano)"] }), ["Sergei Babayan", "Some Pianist"]);
+  assert.deepEqual(names("Suite for Piano and Orch. (Philadelphia)", "Philadelphia Orchestra — Some Pianist"), ["Philadelphia Orchestra", "Some Pianist"]);
+  // A name in the title that isn't its arranger's.
+  assert.deepEqual(names("Variations on a Theme of Kreisler", "Fritz Kreisler — Some Pianist"), ["Fritz Kreisler", "Some Pianist"]);
+  // The catalogue's word goes first, both ways.
+  const parts = { plays: new Set(["sergei babayan"]), wrote: new Set(["selmar bagge"]), composed: new Set(["иоганн себастьян бах"]) };
+  assert.deepEqual(performerNames({ ...bach, title: "Suite", artist: "Иоганн Себастьян Бах", albumArtist: "Some Pianist" }, bach.composer, undefined, parts), ["Some Pianist"], "the composer under another name");
+  assert.deepEqual(performerNames({ artist: "Sergei Prokofiev", albumArtist: "Сергей Сергеевич Прокофьев", composer: ["Sergei Prokofiev"] }), [], "the composer in other letters");
+  assert.deepEqual(performerNames({ ...bach, title: "Suite (arr. Babayan)", artist: "Selmar Bagge — Sergei Babayan — Some Pianist" }, bach.composer, undefined, parts), ["Sergei Babayan", "Some Pianist"]);
+});
+
+test("an arranger an earlier version had playing is taken off the recording", async (t) => {
+  const titles = ["I. Allegro", "II. Andante"].map((m) => ({ title: `Symphony No. 6 in F major, Op. 68: ${m} (Arr. Bagge for Piano 4-Hands)`, composer: ["Ludwig van Beethoven"] }));
+  const c = await catalogueWith(t, [{ id: "duo", artist: "Ludwig van Beethoven — Selmar Bagge — First Pianist — Second Pianist", titles }]);
+  match(c);
+  assert.deepEqual(credits(c, "duo").map((credit) => credit.name), ["First Pianist", "Second Pianist"]);
+  const performance = c.db.prepare("SELECT source_id AS id FROM relation WHERE kind='performance_work'").get().id;
+  c.credit(performance, contributorFor(c, contributorIndex(c), "Selmar Bagge"), "performer", { position: 9, source: "derived" });
+  assert.equal(credits(c, "duo").length, 3);
+  match(c, "duo");
+  assert.deepEqual(credits(c, "duo").map((credit) => credit.name), ["First Pianist", "Second Pianist"]);
+});
+
+test("a name in another alphabet is shown in Latin letters where the catalogue knows them", async (t) => {
+  const c = await catalogueWith(t, []);
+  const metadata = new Metadata(c);
+  const add = (name, ...aliases) => {
+    const id = c.createEntity("person");
+    metadata.derived(id, "name", name);
+    for (const alias of aliases) c.alias(id, alias);
+    return id;
+  };
+  const cyrillic = "Дмитрий Дмитриевич Шостакович";
+  const shostakovich = add(cyrillic, "Shostakovich", "Dmitri Shostakovich");
+  const cui = add("Цезарь Антонович Кюи");
+  const bartok = add("Bartók Béla", "Béla Bartók");
+  const edited = add(cyrillic, "Someone Else");
+  metadata.manual(edited, "name", cyrillic, { actor: "admin" });
+  joinTwinNames(c, "test");
+  const shown = (id) => metadata.resolve(id, "name").value;
+  assert.deepEqual([shostakovich, cui, bartok, edited].map(shown), ["Dmitri Shostakovich", "Цезарь Антонович Кюи", "Bartók Béla", cyrillic]);
+  // Still found by the name the other files have.
+  assert.equal(contributorFor(c, contributorIndex(c), "Дмитрий Дмитриевич Шостакович".toUpperCase(), {}), null, "two records share it");
+  c.externalIdentity(cui, "musicbrainz", "artist", "cui");
+  assert.equal(contributorFor(c, contributorIndex(c), "César Cui", { mbid: "cui" }), cui);
+  assert.equal(shown(cui), "César Cui");
+  assert.equal(contributorFor(c, contributorIndex(c), "Цезарь Антонович Кюи"), cui);
+  assert.equal(latinName(c, cui, "Another Name"), false);
 });
