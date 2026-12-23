@@ -342,3 +342,15 @@ test("one name for an ensemble, however the tags write it or whatever they take 
   assert.equal(contributorFor(c, index, "St Louis Symphony Orchestra", { kind: "person" }), saint);
   assert.equal(contributorFor(c, index, "[anonymous]"), nobody);
 });
+
+test("an artist tag naming only the composer gives way to whoever else the tags say plays", () => {
+  const maurice = { artist: "Maurice Ravel", composer: ["Maurice Ravel"], albumArtist: "Mischa Maisky" };
+  assert.deepEqual(performerNames({ ...maurice, performers: ["Daria Hovora (piano)", "Mischa Maisky (cello)"] }), ["Daria Hovora", "Mischa Maisky"]);
+  assert.deepEqual(performerNames({ ...maurice, performers: ["Berliner Philharmoniker (orchestra)"], conductor: "Zubin Mehta" }), ["Berliner Philharmoniker", "Zubin Mehta"]);
+  assert.deepEqual(performerNames(maurice), ["Mischa Maisky"]);
+  assert.deepEqual(performerNames({ ...maurice, albumArtist: "Maurice Ravel; Orchestra" }), ["Orchestra"]);
+  // Nobody else named, a compilation, or the composer's own album.
+  for (const albumArtist of ["", "Various Artists", "Maurice Ravel", "Ravel & Friends"]) assert.deepEqual(performerNames({ ...maurice, albumArtist }), []);
+  // The composer conducts.
+  assert.deepEqual(performerNames({ artist: "John Example", composer: ["John Example"], albumArtist: "John Example", performers: ["Studio Orchestra"], conductor: "John Example" }), ["Studio Orchestra", "John Example"]);
+});

@@ -20,6 +20,9 @@ const list = (value) => (Array.isArray(value) ? value : value ? [value] : []).ma
 // Where other taggers split a credit; the plugin's own separator comes from
 // its settings (own-credit.js).
 const GENERIC_PARTS = /\s+[—–]\s+|\s*;\s*/;
+// "Mischa Maisky (cello)", as a PERFORMER tag names a player.
+const PLAYER = /^(.*?)\s*\(([^()]+)\)\s*$/;
+const NO_ARTIST = /^(?:various(?: artists)?|verschiedene(?: interpreten| künstler)?|artistes divers|unknown(?: artist)?|va)$/i;
 
 // Roles that say who performs, as opposed to who wrote the music.
 export const PERFORMING_ROLES = new Set(["soloist", "performer", "accompanist", "conductor", "orchestra", "ensemble", "choir"]);
@@ -31,7 +34,18 @@ export const PERFORMING_ROLES = new Set(["soloist", "performer", "accompanist", 
 // name ("Johannes Brahms — Mischa Maisky" on a Mendelssohn sonata's movement).
 export function performerNames(hints = {}, composers = list(hints.composer), key = words) {
   const skip = new Set([...composers, ...list(hints.tagged?.composer)].map(key));
-  const names = creditParts(text(hints.artist) || text(hints.albumArtist), GENERIC_PARTS).filter((name) => !skip.has(key(name)));
+  const others = (names) => names.filter((name) => !skip.has(key(name)));
+  let names = others(creditParts(text(hints.artist) || text(hints.albumArtist), GENERIC_PARTS));
+  // An artist tag naming the composer alone, as many stores and rippers write
+  // it: the PERFORMER and conductor tags say who plays, the composer among
+  // them or not; without those, the album's artist, unless that is the
+  // composer again.
+  if (!names.length && text(hints.artist)) {
+    names = [...new Set([...list(hints.performers).map((name) => name.match(PLAYER)?.[1] ?? name), text(hints.conductor)].filter(Boolean))];
+    const surnames = [...skip].map((name) => words(name).split(" ").at(-1)).filter(Boolean);
+    if (!names.length)
+      names = others(creditParts(text(hints.albumArtist), GENERIC_PARTS)).filter((name) => !NO_ARTIST.test(name) && !surnames.some((surname) => words(name).split(" ").includes(surname)));
+  }
   // Nor the one whose catalogue numbers the piece: Liszt, beside Howard, on
   // his transcription of a Beethoven symphony (S. 464).
   const owners = catalogueOwner(`${text(hints.title)} ${text(hints.work)}`);
@@ -98,7 +112,6 @@ export function artistIds(hints) {
 // Barenboim", performed by "Daniil Trifonov") is the artist's, whom the
 // album and the Library go by. An orchestra or a group in the artist tag
 // may well be the tagged players'.
-const PLAYER = /^(.*?)\s*\(([^()]+)\)\s*$/;
 function playersTagged(hints) {
   const tagged = list(hints.performers);
   const artists = performerNames(hints).flatMap(splitList);

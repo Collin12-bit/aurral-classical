@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { Metadata } from "./metadata.js";
 import { prepared as prepareOnce, transaction } from "./database.js";
 import { catalogueNumber, catalogueOwner, catalogueOwners, cataloguePiece, foldedCatalogue, tidyName, wholeWorkName } from "../works.js";
-import { artistCredits, composersOf } from "./credits.js";
+import { ENSEMBLE, artistCredits, composersOf } from "./credits.js";
+import { familiarName } from "./work-names.js";
 import { corrected, publishedOrder } from "./corrections.js";
 import { creditParts } from "./own-credit.js";
 import { artistIds, contributorIndex, deriveCredits, contributorKey, joinTwinNames, performerNames } from "./contributors.js";
@@ -396,6 +397,10 @@ function catalogueOwnerCredit(title, hints, composers) {
   // Any of its numbers: "Preludes and Fugues by J. S. Bach, S. 462: No. 2,
   // BWV 545" is numbered in both men's catalogues.
   const all = [catalogueOwner(title), ...catalogueOwners(title)].filter((owners) => owners.length && !composers.some((name) => owners.includes(surnameOf(name))));
+  // A track called a transcription, without a number, on a disc of Liszt's:
+  // "Symphony No. 7, Op. 92: I. (Partial transcription) Poco sostenuto".
+  if (!all.length && /\btranscription\b/i.test(hints?.title || "") && !composers.some((name) => surnameOf(name) === "liszt"))
+    return clean(hints?.albumArtist).split(/\s*;\s*/).find((name) => surnameOf(name) === "liszt") || null;
   if (!all.length) return null;
   const credited = [hints?.artist, hints?.albumArtist, ...(Array.isArray(hints?.artists) ? hints.artists : [])]
     .filter((value) => typeof value === "string")
@@ -418,6 +423,13 @@ function transcribed(hints, workTitle, workComposers = []) {
   if (!owner) return false;
   const surname = surnameOf(owner);
   return !catalogueOwners(workTitle).some((owners) => owners.includes(surname)) || workComposers.length > 0;
+}
+
+// Whether a title carries only numbers of someone else's catalogue: "Symphony
+// No. 5, Op. 67, S. 463a" under Beethoven.
+function numberedByAnother(title, composers) {
+  const owners = catalogueOwners(title);
+  return owners.length > 0 && !composers.some((name) => owners.some((surnames) => surnames.includes(surnameOf(name))));
 }
 
 // The names a track credits: its composer tag and its artist fields.
@@ -3595,7 +3607,11 @@ function mergeTwinWorks(catalogue, albumId, actor) {
     people.set(id, [...(people.get(id) || []), person]);
   const works = [...people].flatMap(([id, by]) => {
     const title = resolvedName(catalogue, id, "title");
-    return typeof title === "string" ? [{ id, by: by.join(), title, ...twinName(title) }] : [];
+    if (typeof title !== "string") return [];
+    const composers = composerNames(catalogue, id);
+    const twin = twinName(title);
+    const familiar = familiarName(twin.name, composers);
+    return [{ id, by: by.join(), title, arranged: numberedByAnother(title, composers), ...twin, spelled: twin.name, ...(familiar && { familiar, name: familiar, distinctive: true, parts: "" }) }];
   });
   const movementsOf = new Map();
   const movements = (id) => movementsOf.get(id) || movementsOf.set(id, workMovements(catalogue, id)).get(id);
@@ -3619,6 +3635,11 @@ function mergeTwinWorks(catalogue, albumId, actor) {
   };
   const twins = (a, b) => {
     if (a.bracket && b.bracket && a.bracket !== b.bracket) return false;
+    // A transcription still under the original's composer is not the original.
+    if (a.arranged !== b.arranged) return false;
+    // "Pictures at an Exhibition (Orch. M. Ravel)" is the "Pictures at an
+    // Exhibition" of a Library where only orchestras play it.
+    if (orchestrated(a, b) || orchestrated(b, a)) return true;
     const lines = aligned(a, b);
     // "Préludes" with Book 1's twelve, by name, is Book 1.
     const book = lines.all && lines.same && lines.own > 2;
@@ -3627,6 +3648,10 @@ function mergeTwinWorks(catalogue, albumId, actor) {
     if (a.key && b.key && a.key.replace(/ major$/, "") !== b.key.replace(/ major$/, "")) return false;
     const shared = [...a.numbers].filter(([system]) => b.numbers.has(system));
     if (shared.some(([system, number]) => b.numbers.get(system) !== number)) return false;
+    // "The Carnival of the Animals" and "Le Carnaval des animaux".
+    if (a.familiar && a.familiar === b.familiar && a.spelled !== b.spelled) return true;
+    // "Lincoln Portrait" and "Lincoln Portraits".
+    if (a.name !== b.name && a.distinctive && b.distinctive && a.name.includes(" ") && a.name.replace(/s$/, "") === b.name.replace(/s$/, "")) return lines.count === 0;
     // The same number, and a name in common.
     if (shared.length) return a.name === b.name || (sharesWord(a.name, b.name) && (lines.count === 0 || lines.all || lines.count > 2));
     // Lesure numbered Debussy's works twice, L. and later CD: one catalogue.
@@ -3638,6 +3663,18 @@ function mergeTwinWorks(catalogue, albumId, actor) {
   const auto = (id) => {
     const ids = [id, ...movements(id).map((m) => m.id)];
     return !editedInEditor(catalogue, ids) && !hasManualEdits(catalogue, ids);
+  };
+  const artistsOf = prepareOnce(
+    db,
+    `SELECT DISTINCT json_extract(t.evidence,'$.hints.artist') AS name FROM realization r CROSS JOIN realization_item i ON i.realization_id=r.id
+     CROSS JOIN segment s ON s.id=i.segment_id CROSS JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=? AND t.state='active' AND (SELECT count(*) FROM realization_item o WHERE o.realization_id=r.id)>1`,
+  );
+  const ORCHESTRATED = /\s*\((?:orch\.|orchestrated)[^()]*\)\s*$/i;
+  const orchestrated = (version, plain) => {
+    if (!ORCHESTRATED.test(version.title) || ARRANGEMENT.test(plain.title) || words(version.title.replace(ORCHESTRATED, "")) !== words(plain.title)) return false;
+    // Whole recordings: an excerpt's tag may name the conductor alone.
+    const artists = artistsOf.all(plain.id);
+    return artists.length > 0 && artists.every((row) => ENSEMBLE.test(row.name || ""));
   };
   // MusicBrainz can hold a work twice (Rachmaninoff's Second beside a "catch-all
   // for arrangements" of it), its movements parts of both: two verified works
@@ -3697,7 +3734,7 @@ function mergeTwinWorks(catalogue, albumId, actor) {
       const before = merged;
       for (const other of rest) {
         const { id } = other;
-        if (auto(id) && !keptDistinct(catalogue, keep.id, id) && (compatibleAutoWorks(catalogue, keep.id, id) || sameWork(keep, other)) && mergeWork(catalogue, keep.id, id, actor, { loose: true })) merged++;
+        if (auto(id) && !keptDistinct(catalogue, keep.id, id) && (compatibleAutoWorks(catalogue, keep.id, id) || sameWork(keep, other)) && ((keep.familiar && keep.spelled !== other.spelled) || orchestrated(keep, other) || orchestrated(other, keep) ? joinWhole(catalogue, keep.id, id, actor) : mergeWork(catalogue, keep.id, id, actor, { loose: true }))) merged++;
       }
       // Named by the title that says which work it is.
       const [numbered] = rest
@@ -3706,7 +3743,135 @@ function mergeTwinWorks(catalogue, albumId, actor) {
       if (merged > before && numbered) new Metadata(catalogue).derived(keep.id, "title", numbered.title);
     }
   }
-  return merged + joinSetPieces(catalogue, works, { movements, auto }, actor);
+  const joined = joinSetPieces(catalogue, works, { movements, auto }, actor);
+  return merged + joined + joinSameMusic(catalogue, works, { auto }, actor);
+}
+
+// Two entries of one work whose movements are named in two languages, or of
+// which each has some the other lacks: paired by MusicBrainz work, name or
+// number, and the rest added in the order of their numbers.
+function joinWhole(catalogue, keep, drop, actor, leaves = new Map()) {
+  const db = catalogue.db;
+  const [kept, dropMovements] = [workMovements(catalogue, keep), workMovements(catalogue, drop)];
+  const squashed = (movement) => movement.text.replace(/ /g, "");
+  const number = (movement) => movement.index ?? pieceNo(movement.title);
+  const found = new Map();
+  // The surest way first, over all of them, so a number two movements share
+  // ("VIII. Catacombae", "VIII. Con mortuis") goes to the one it names.
+  for (const fits of [
+    (m, other) => leaves.has(m.id) && leaves.get(m.id) === leaves.get(other.id),
+    (m, other) => m.text && squashed(m) === squashed(other) && (number(m) == null || number(other) == null || number(m) === number(other)),
+    (m, other) => number(m) === number(other) && sharesWord(m.text, other.text),
+    (m, other) => number(m) != null && number(m) === number(other),
+    (m, other) => sharesWord(m.text.replace(/ [ivx]+$/, ""), other.text),
+  ])
+    for (const m of dropMovements) {
+      const other = !found.has(m.id) && kept.find((one) => ![...found.values()].includes(one.id) && fits(m, one));
+      if (other) found.set(m.id, other.id);
+    }
+  const mapped = dropMovements.map((m) => found.get(m.id) ?? null);
+  // Its other name still finds it, in a search and for the next album.
+  const [title, other] = [keep, drop].map((id) => String(resolvedName(catalogue, id, "title") || ""));
+  const names = [keep, drop].flatMap((id) => resolvedName(catalogue, id, "aliases") || []);
+  if (!mergeWork(catalogue, keep, drop, actor, { addMissing: true, mapping: { dropMovements, mapped } })) return false;
+  if (words(other) !== words(title)) new Metadata(catalogue).derived(keep, "aliases", [...new Set([...names, other])].filter((name) => name !== title));
+  const all = workMovements(catalogue, keep);
+  if (mapped.includes(null) && all.every((movement) => number(movement) != null)) {
+    db.prepare("UPDATE relation SET position=position+4000000 WHERE kind='movement' AND source_id=?").run(keep);
+    all.sort((a, b) => number(a) - number(b)).forEach((movement, i) => db.prepare("UPDATE relation SET position=? WHERE kind='movement' AND source_id=? AND target_id=?").run(i + 1, keep, movement.id));
+  }
+  return true;
+}
+
+// One work under two titles that nothing in the titles joins, though the
+// files say it is one:
+// - every track of the one is, by MusicBrainz's work IDs, music the other has
+//   too: "Cinq Morceaux de fantaisie, op. 3 no. 1" and the set's first piece;
+// - one album heads both alike, with a number, and tags the WORK of only some:
+//   the last variations of "Ah, vous dirai-je, maman", Wf 12/2;
+// - a symphony or requiem someone completed, credited to the two of them on one
+//   album and to its composer on another (Mahler's Tenth).
+function joinSameMusic(catalogue, works, { auto }, actor) {
+  const db = catalogue.db;
+  const tracksOf = prepareOnce(
+    db,
+    `SELECT i.id AS item,i.segment_id AS segment,i.movement_id AS movement,json_extract(t.evidence,'$.albumId') AS album,json_extract(t.evidence,'$.hints.title') AS title,
+       json_extract(t.evidence,'$.hints.composer') AS composer,json_extract(t.evidence,'$.hints.workId') AS leaf
+     FROM realization r CROSS JOIN realization_item i ON i.realization_id=r.id CROSS JOIN segment s ON s.id=i.segment_id CROSS JOIN track_link t ON t.id=s.track_link_id
+     WHERE r.work_id=? AND t.state='active'`,
+  );
+  const live = prepareOnce(db, "SELECT 1 FROM entity WHERE id=? AND deleted_at IS NULL");
+  const composersIn = prepareOnce(db, "SELECT contributor_id AS id FROM credit WHERE target_id=? AND role='composer' AND state='active' ORDER BY position");
+  const left = works.filter((work) => live.get(work.id));
+  const tracks = new Map(left.map((work) => [work.id, tracksOf.all(work.id)]));
+  const authors = new Map(left.map((work) => [work.id, composersIn.all(work.id).map((row) => row.id)]));
+  const headOf = ({ title, composer }) => {
+    const head = splitTitle(withoutComposer(title || "", composer ? JSON.parse(composer) : [])).head || "";
+    return /\d/.test(head) ? words(head) : "";
+  };
+  const holding = new Map();
+  for (const work of left)
+    for (const token of new Set(tracks.get(work.id).flatMap((track) => [track.leaf, headOf(track) && `${track.album}|${headOf(track)}`]).filter(Boolean)))
+      holding.set(token, [...(holding.get(token) || []), work]);
+  // A piece and its set share the set's number ("op. 3 no. 1", "op. 3").
+  const base = (number) => number.split(":")[0];
+  const alike = (a, b) =>
+    a.arranged === b.arranged &&
+    a.parts === b.parts &&
+    ARRANGEMENT.test(a.title) === ARRANGEMENT.test(b.title) &&
+    !(a.bracket && b.bracket && a.bracket !== b.bracket) &&
+    [...a.numbers].every(([system, number]) => {
+      const other = b.numbers.get(system);
+      return !other || other === number || (base(other) === base(number) && (!other.includes(":") || !number.includes(":")));
+    });
+  const sameLeaves = (a, b) => {
+    const has = new Set(tracks.get(b.id).map((track) => track.leaf));
+    const own = tracks.get(a.id);
+    return own.length > 0 && own.every((track) => track.leaf && has.has(track.leaf));
+  };
+  const sameHeads = (a, b) => {
+    const [own, others] = [tracks.get(a.id), tracks.get(b.id)];
+    const heads = new Set([...own, ...others].map((track) => `${track.album}|${headOf(track)}`));
+    const names = new Set(others.map((track) => words(track.title)));
+    return own.length > 0 && others.length > 0 && heads.size === 1 && Boolean(headOf(own[0])) && own.every((track) => !names.has(words(track.title)));
+  };
+  const completed = (a, b) =>
+    authors.get(a.id).length > 1 && authors.get(b.id).length === 1 && authors.get(a.id)[0] === authors.get(b.id)[0] && /^(?:symphon|sinfoni|requiem)/.test(a.name) && titleKey(a.title) === titleKey(b.title) && /\d|requiem/.test(titleKey(a.title));
+  let joined = 0;
+  const join = (keep, drop) => {
+    if (!live.get(keep.id) || !live.get(drop.id) || !auto(keep.id) || !auto(drop.id) || keptDistinct(catalogue, keep.id, drop.id) || !compatibleAutoWorks(catalogue, keep.id, drop.id)) return false;
+    const leaves = new Map([keep, drop].flatMap((work) => tracks.get(work.id).filter((track) => track.movement && track.leaf).map((track) => [track.movement, track.leaf])));
+    const byLeaf = new Map(tracks.get(keep.id).filter((track) => track.movement && track.leaf).map((track) => [track.leaf, track.movement]));
+    if (!joinWhole(catalogue, keep.id, drop.id, actor, leaves)) return false;
+    // A piece on its own takes its place among the set's.
+    for (const track of tracks.get(drop.id)) {
+      const movement = !track.movement && byLeaf.get(track.leaf);
+      if (!movement) continue;
+      db.prepare("UPDATE realization_item SET movement_id=? WHERE id=?").run(movement, track.item);
+      db.prepare("UPDATE recording_content SET movement_id=? WHERE movement_id IS NULL AND id IN (SELECT content_id FROM segment_content WHERE segment_id=?)").run(movement, track.segment);
+    }
+    tracks.set(keep.id, tracksOf.all(keep.id));
+    return Boolean(++joined);
+  };
+  for (const work of left) {
+    if (!live.get(work.id)) continue;
+    const near = [...new Set(tracks.get(work.id).flatMap((track) => [track.leaf, `${track.album}|${headOf(track)}`]).flatMap((token) => holding.get(token) || []))];
+    const found = near.filter((other) => other !== work && other.by === work.by && live.get(other.id) && alike(work, other) && (sameLeaves(work, other) || sameHeads(work, other)));
+    if (found.length === 1) {
+      const [other] = found;
+      // Kept: the one with more movements, more recordings, a fuller title.
+      const size = (one) => [workMovements(catalogue, one.id).length, tracks.get(one.id).length, one.numbers.size, one.title.length];
+      const [a, b] = [size(other), size(work)];
+      const at = a.findIndex((n, i) => n !== b[i]);
+      if (at >= 0 && b[at] > a[at] && (sameLeaves(other, work) || sameHeads(other, work))) join(work, other);
+      else join(other, work);
+    }
+  }
+  for (const work of left.filter((one) => authors.get(one.id).length > 1 && live.get(one.id))) {
+    const found = left.filter((other) => live.get(other.id) && completed(work, other) && alike(work, other));
+    if (found.length === 1) join(found[0], work);
+  }
+  return joined;
 }
 
 // One piece an album titles with its set's name and number, "4 Impromptus,
@@ -3715,15 +3880,35 @@ function mergeTwinWorks(catalogue, albumId, actor) {
 function joinSetPieces(catalogue, works, { movements, auto }, actor) {
   const db = catalogue.db;
   const live = prepareOnce(db, "SELECT 1 FROM entity WHERE id=? AND deleted_at IS NULL");
+  const tagged = prepareOnce(
+    db,
+    `SELECT json_extract(t.evidence,'$.hints.work') AS work FROM realization r CROSS JOIN realization_item i ON i.realization_id=r.id
+     CROSS JOIN segment s ON s.id=i.segment_id CROSS JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=? AND t.state='active' AND work!=''`,
+  );
   let joined = 0;
   for (const piece of works) {
+    if (movements(piece.id).length > 1 || !live.get(piece.id) || ARRANGEMENT.test(piece.title)) continue;
     const [system, number] = [...piece.numbers].find(([, value]) => /^\d+[a-z]*:\d+$/.test(value)) || [];
-    if (!system || !/^\d+\s+\p{L}/u.test(piece.title) || movements(piece.id).length > 1 || !live.get(piece.id)) continue;
-    const [base, place] = number.split(":");
-    const sets = works.filter((work) => work.by === piece.by && work !== piece && work.name === piece.name && work.numbers.get(system) === base && movements(work.id).length > 1 && live.get(work.id));
+    const [base, place] = number?.split(":") || [];
+    const others = works.filter((work) => work.by === piece.by && work !== piece && work.arranged === piece.arranged && live.get(work.id));
+    const listed = system && /^\d+\s+\p{L}/u.test(piece.title);
+    // "Candide (Overture)" is Candide's overture.
+    const [, name, part] = piece.title.match(/^(.*\S)\s*\(([^()]*)\)\s*$/) || [];
+    const placed = (set) => {
+      if (listed && set.name === piece.name && set.numbers.get(system) === base && movements(set.id).length > 1)
+        return movements(set.id).filter((m) => movementPiece(m, catalogueSubject(set.title)) === Number(place));
+      // "Lullaby, Op. 16 No. 1" is No. 1 of the 6 Songs, op. 16, whatever
+      // either calls it: a piece numbered so, not a sonata's first movement,
+      // nor one whose WORK tag has another number (an orchestral version). One
+      // named by its form alone, nickname or not ("Nocturne, Op. 9 No. 2", the
+      // "Revolutionary" Étude), is a work of its own.
+      if (system && twinName(piece.title.replace(/["“][^"”]*["”]/g, " ")).distinctive && !tagged.all(piece.id).some((row) => provablyDifferent(catalogueSubject(row.work), catalogueSubject(set.title))) && set.numbers.get(system) === base && !ARRANGEMENT.test(set.title)) return movements(set.id).filter((m) => pieceNo(m.title) === Number(place));
+      if (part && words(name) === words(set.title)) return movements(set.id).filter((m) => m.text && m.text === words(part));
+      return [];
+    };
+    const sets = others.map((set) => ({ set, own: placed(set) })).filter(({ own }) => own.length);
     if (sets.length !== 1) continue;
-    const [set] = sets;
-    const own = movements(set.id).filter((m) => movementPiece(m, catalogueSubject(set.title)) === Number(place));
+    const [{ set, own }] = sets;
     if (own.length !== 1 || !auto(set.id) || !auto(piece.id) || keptDistinct(catalogue, set.id, piece.id)) continue;
     // The piece's MusicBrainz work isn't the set's.
     db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND record_kind='work'").run(piece.id);
@@ -4041,7 +4226,7 @@ function repairCatalogueOwners(catalogue, albumId, actor, { rejoin = false } = {
   const works = db
     .prepare(
       `SELECT DISTINCT r.work_id AS id FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
-       JOIN track_link t ON t.id=s.track_link_id JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL
+       JOIN track_link t ON t.id=s.track_link_id AND t.state='active' JOIN entity w ON w.id=r.work_id AND w.deleted_at IS NULL
        ${albumId == null ? "" : "WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?"}`,
     )
     .all(...(albumId == null ? [] : [String(albumId)]))
@@ -4056,7 +4241,7 @@ function repairCatalogueOwners(catalogue, albumId, actor, { rejoin = false } = {
     const owners = db
       .prepare(
         `SELECT t.evidence FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
-         JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=?`,
+         JOIN track_link t ON t.id=s.track_link_id AND t.state='active' WHERE r.work_id=?`,
       )
       .all(id)
       .map((row) => catalogueOwnerCredit(title, JSON.parse(row.evidence).hints || {}, composers));
@@ -4112,6 +4297,23 @@ function otherVersion(items, title) {
   return other;
 }
 
+// The other way round: a recording of the original an earlier version filed
+// under its transcription, "Symphony no. 6, op. 68" with an orchestra under
+// Liszt's S. 464 No. 6. Its title numbers the piece, but not as the arranger
+// does; no tag credits the arranger; and MusicBrainz has it as another work
+// than the one the transcription's own tracks play. (An encore of the
+// transcription titled as the song it sets is the same work there.)
+function playsOriginal(item, title, composers, workIdsOf) {
+  const arranger = catalogueOwner(title);
+  if (!arranger.length || !composers.some((name) => arranger.includes(surnameOf(name)))) return false;
+  const { hints } = item;
+  const tagged = (Array.isArray(hints.composer) ? hints.composer : []).map(clean).filter(Boolean);
+  if (!tagged.length || !hints.workId || !catalogueSubject(String(hints.title)) || catalogueOwners(hints.title).some((owners) => owners.some((name) => arranger.includes(name)))) return false;
+  if (creditedNames(hints, tagged).some((name) => arranger.includes(surnameOf(name)))) return false;
+  const others = workIdsOf(item.work, arranger);
+  return others.size > 0 && !others.has(hints.workId);
+}
+
 function separateTranscriptions(catalogue, albumId, actor) {
   const db = catalogue.db;
   const rows = db
@@ -4121,8 +4323,20 @@ function separateTranscriptions(catalogue, albumId, actor) {
        WHERE t.state='active' ${albumId == null ? "" : "AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?"}`,
     )
     .all(...(albumId == null ? [] : [String(albumId)]))
-    .map((row) => ({ ...row, hints: JSON.parse(row.evidence).hints || {} }))
-    .filter((row) => catalogueOwners(row.hints.title).length);
+    .map((row) => ({ ...row, hints: JSON.parse(row.evidence).hints || {} }));
+  const tracksOf = db.prepare(
+    `SELECT t.evidence FROM realization r CROSS JOIN realization_item i ON i.realization_id=r.id CROSS JOIN segment s ON s.id=i.segment_id
+     CROSS JOIN track_link t ON t.id=s.track_link_id WHERE t.state='active' AND r.work_id=?`,
+  );
+  // The MusicBrainz works of a work's tracks that carry the arranger's number.
+  const workIdsOf = (work, arranger) =>
+    new Set(
+      tracksOf
+        .all(work)
+        .map((row) => JSON.parse(row.evidence).hints || {})
+        .filter((hints) => hints.workId && catalogueOwners(hints.title).some((owners) => owners.some((name) => arranger.includes(name))))
+        .map((hints) => hints.workId),
+    );
   const picked = db.prepare("SELECT 1 FROM user_work_state WHERE picked_realization_id=? UNION SELECT 1 FROM admin_work_pick WHERE realization_id=?");
   const played = db.prepare("SELECT 1 FROM realization_item WHERE movement_id=? LIMIT 1");
   let taken = 0;
@@ -4130,7 +4344,7 @@ function separateTranscriptions(catalogue, albumId, actor) {
     const title = String(resolvedName(catalogue, work, "title") || "");
     const composers = composerNames(catalogue, work);
     const versions = new Set(otherVersion(items, title));
-    const stray = items.filter((item) => (versions.has(item) || transcribed(item.hints, title, composers)) && !picked.get(item.realization, item.realization));
+    const stray = items.filter((item) => (versions.has(item) || transcribed(item.hints, title, composers) || playsOriginal(item, title, composers, workIdsOf)) && !picked.get(item.realization, item.realization));
     if (!stray.length) continue;
     const ids = [work, ...workMovements(catalogue, work).map((m) => m.id)];
     if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
@@ -4148,17 +4362,26 @@ function separateTranscriptions(catalogue, albumId, actor) {
         `UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='embedded-tags' AND record_kind='album-work'
          AND state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?`,
       ).run(work, String(JSON.parse(stray[0].evidence).albumId));
-      // The original is not titled with the transcription's number.
-      const borrowed = (part) => {
-        const owners = catalogueOwners(part);
-        return owners.length > 0 && !composers.some((name) => owners.some((surnames) => surnames.includes(surnameOf(name))));
-      };
-      const parts = title.split(/,\s+/);
-      const own = parts.filter((part, n) => !n || !borrowed(part));
-      if (own.length < parts.length) new Metadata(catalogue).derived(work, "title", own.join(", "));
       catalogue.audit("work.separate_transcriptions", work, { albumId, tracks: stray.map((item) => item.track) }, actor);
     });
     taken += stray.length;
+  }
+  // What a transcription left on its original, now or under an earlier
+  // version: its number in the title, which none of the work's tracks has,
+  // and its MusicBrainz work, which no album still filed there gave.
+  const albumWorks = db.prepare("SELECT state,json_extract(evidence,'$.providerWorkId') AS id FROM external_identity WHERE entity_id=? AND record_kind='album-work'");
+  const separated = db.prepare("SELECT 1 FROM audit_event WHERE target_id=? AND action='work.separate_transcriptions' LIMIT 1");
+  for (const work of new Set(rows.map((row) => row.work))) {
+    if (!separated.get(work) || editedInEditor(catalogue, [work]) || hasManualEdits(catalogue, [work])) continue;
+    const composers = composerNames(catalogue, work);
+    const parts = String(resolvedName(catalogue, work, "title") || "").split(/,\s+/);
+    const titles = tracksOf.all(work).map((row) => words(JSON.parse(row.evidence).hints?.title));
+    const own = parts.filter((part, n) => !n || !numberedByAnother(part, composers) || titles.some((title) => ` ${title} `.includes(` ${words(part)} `)));
+    if (own.length < parts.length) new Metadata(catalogue).derived(work, "title", own.join(", "));
+    const given = albumWorks.all(work);
+    const kept = new Set(given.filter((row) => row.state === "active").map((row) => row.id));
+    for (const { id } of given)
+      if (id && !kept.has(id)) db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='musicbrainz' AND record_kind='work' AND record_id=?").run(work, id);
   }
   return taken;
 }
@@ -4669,7 +4892,12 @@ function fullerTitle(fromTitle, shorter) {
   if (!shorter) return fromTitle;
   const long = words(fromTitle);
   const short = words(shorter);
-  return short && long !== short && long.endsWith(` ${short}`) ? fromTitle : shorter;
+  if (!short || long === short || !long.endsWith(` ${short}`)) return shorter;
+  // Unless what it says more is another name of the work, with its number:
+  // "Cinq Morceaux de fantaisie, op. 3 no. 1: Élégie" in the "Morceaux de
+  // fantaisie, op. 3".
+  const cut = String(fromTitle).lastIndexOf(": ");
+  return cut > 0 && twinName(String(fromTitle).slice(0, cut)).numbers.size ? shorter : fromTitle;
 }
 
 export function repairMovementTitles(catalogue, { albumId = null } = {}) {

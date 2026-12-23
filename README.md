@@ -245,6 +245,12 @@ Danse des coupes" is "No. 8 Goblet Dance") or the same name before its tempo
 with no number ("Prelude"), a work MusicBrainz tells apart, or one someone edited or
 made by hand stays a work of its own. None of this waits on a question.
 
+Titles that share nothing join too where the files say they are one work: every track of
+the one is, by MusicBrainz's work IDs, music the other has; its number says it is a piece
+of the other ("Lullaby, Op. 16 No. 1" of the 6 Songs, op. 16); or only someone who
+completed it is credited beside the composer (Mahler's Tenth). A few famous works are
+known under names in two languages (`src/model/work-names.js`).
+
 The same holds when an album's titles fit two works. Copies of one work under a
 title and the same title with a subtitle in brackets ("Catfish Row" and "Catfish Row
 (Suite from Porgy and Bess)") merge when every movement lines up; brackets naming a

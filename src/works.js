@@ -9,6 +9,9 @@ const CATALOGUES = [
   // Before "D": the "D1" in Telemann's "TWV 55:D1" is a key, not a D number.
   [/\bTWV\s*(\d+(?:\s*:\s*[A-Za-z]{0,3}\d+[a-z]?)?)/i, "TWV"],
   [/\bBWV\s*(\d+[a-z]?)/i, "BWV"],
+  // Schmieder's own initial, as older tags have it ("Suite no. 1, S. 1007").
+  // Searle's numbers for Liszt stop before 1000.
+  [/\bS(?:\.\s*|(?=\d))(1[01]\d\d[a-z]?)\b/, "BWV"],
   [/\bHWV\s*(\d+[a-z]?)/i, "HWV"],
   [/\bRV\s*(\d+[a-z]?)/i, "RV"],
   [/\bK(?:V|\.)?\s*(\d+[a-z]?)\b/, "K"],
@@ -45,10 +48,10 @@ function catalogueMatch(title) {
 // Whose catalogue each prefix numbers, by surname: a piece with a Searle
 // number is Liszt's even when it transcribes Schubert. Opus and WoO numbers
 // belong to everyone, and K. is Scarlatti's (Kirkpatrick) as well as
-// Mozart's, so an owner is only ever taken when the track credits them.
+// Mozart's, as S. is Ives's (Sinclair), so an owner is only ever taken when the track credits them.
 const OWNERS = {
   TWV: ["telemann"], BWV: ["bach"], HWV: ["handel", "haendel"], RV: ["vivaldi"], K: ["mozart"], D: ["schubert"],
-  Hob: ["haydn"], S: ["liszt"], Sz: ["bartok"], BB: ["bartok"], TrV: ["strauss"], L: ["debussy"], FP: ["poulenc"], M: ["ravel"],
+  Hob: ["haydn"], S: ["liszt", "ives"], Sz: ["bartok"], BB: ["bartok"], TrV: ["strauss"], L: ["debussy"], FP: ["poulenc"], M: ["ravel"],
 };
 // The surnames whose catalogue numbers this title, or [].
 export function catalogueOwner(title) {

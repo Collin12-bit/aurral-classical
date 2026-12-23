@@ -2349,3 +2349,101 @@ test("matching: what a release adds to a title is no part of a work's or movemen
   const slips = { "The The Nutcracker Suite, op. 71a": "The Nutcracker Suite, op. 71a", "Marche héroïque, op. 34,": "Marche héroïque, op. 34", "Liebeslied {Widmung}, S566": "Liebeslied (Widmung), S566", "Schnitterchor (Pastorale, S507a": "Schnitterchor (Pastorale, S507a)", "XIII. The Swan (with Ivan Ivanov, Petr Petrov)": "XIII. The Swan" };
   assert.deepEqual(Object.keys(slips).map(wholeWorkName), Object.values(slips));
 });
+
+const albumOf = (id, composer, titles, extra = {}) => ({
+  id, album: `Album ${id}`, albumArtist: extra.albumArtist || "Orchestra", artist: extra.artist || "Orchestra",
+  titles: titles.map((entry) => ({ composer: [composer].flat(), genres: ["Classical"], ...(typeof entry === "string" ? { title: entry } : { title: entry[0], workId: entry[1], ...entry[2] }) })),
+});
+const matchAll = (c, ids) => { for (const albumId of ids) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true, settled: true }); };
+const workOn = (c, id) => renderAlbumPresentation(c, id).groups.map((group) => group.workId);
+const composersOn = (c, work) => c.db.prepare("SELECT contributor_id AS id FROM credit WHERE target_id=? AND role='composer' AND state='active' ORDER BY position").all(work).map((row) => resolvedName(c, row.id, "name"));
+
+test("matching: a symphony filed as its transcription, or titled with its number, is the composer's again", async (t) => {
+  const moves = ["I. Allegro", "II. Andante"];
+  const sixth = "Symphony No. 6 in F major, Op. 68";
+  const liszt = { artist: "Ludwig van Beethoven — Franz Liszt — Pianist", albumArtist: "Franz Liszt; Pianist" };
+  const c = await catalogueWith(t, [
+    albumOf("box", "Ludwig van Beethoven", [
+      ...moves.map((m, i) => [`${sixth}, S. 464 No. 6: ${m}`, `leaf-s464-${i}`, liszt]),
+      ["Symphony No. 7 in A major, Op. 92: I. (Partial transcription) Poco sostenuto", "leaf-s463d", { ...liszt, artist: "Ludwig van Beethoven — Pianist" }],
+    ]),
+    albumOf("sixth", "Ludwig van Beethoven", moves.map((m, i) => [`${sixth}: ${m}`, `leaf-op68-${i}`]), { artist: "Ludwig van Beethoven — Orchestra" }),
+    albumOf("seventh", "Ludwig van Beethoven", ["I. Poco sostenuto", "II. Allegretto"].map((m) => `Symphony No. 7 in A major, Op. 92: ${m}`)),
+  ]);
+  matchAll(c, ["box", "sixth", "seventh"]);
+  const [piano, fragment] = workOn(c, "box");
+  const [[original], [seventh]] = [workOn(c, "sixth"), workOn(c, "seventh")];
+  assert.deepEqual([piano, fragment, original, seventh].map((work) => composersOn(c, work)), [["Franz Liszt"], ["Franz Liszt"], ["Ludwig van Beethoven"], ["Ludwig van Beethoven"]]);
+  assert.equal(new Set([piano, fragment, original, seventh]).size, 4);
+  // As an earlier version left it: the orchestra's recording under Liszt's
+  // work, with the symphony's MusicBrainz work.
+  c.db.prepare("UPDATE realization SET work_id=? WHERE work_id=?").run(piano, original);
+  c.db.prepare("UPDATE relation SET target_id=? WHERE kind='performance_work' AND target_id=?").run(piano, original);
+  c.db.prepare("UPDATE external_identity SET entity_id=?,evidence=json_set(evidence,'$.providerWorkId','mb-op68') WHERE entity_id=? AND record_kind='album-work'").run(piano, original);
+  c.externalIdentity(piano, "musicbrainz", "work", "mb-op68", { evidence: { source: "parent-work" } });
+  c.db.prepare("UPDATE entity SET deleted_at=1 WHERE id=?").run(original);
+  matchAll(c, ["sixth"]);
+  const [again] = workOn(c, "sixth");
+  assert.notEqual(again, piano);
+  assert.deepEqual(composersOn(c, again), ["Ludwig van Beethoven"]);
+  assert.equal(workOn(c, "box")[0], piano);
+  assert.equal(c.db.prepare("SELECT state FROM external_identity WHERE record_id='mb-op68'").get().state, "stale");
+  // And titled with the transcription's number, which none of its tracks has.
+  c.audit("work.separate_transcriptions", again, {}, "admin");
+  new Metadata(c).derived(again, "title", `${sixth}, S. 464 No. 6`);
+  matchAll(c, ["sixth"]);
+  assert.equal(resolvedName(c, workOn(c, "sixth")[0], "title"), sixth);
+  // Ives has S. numbers too, and keeps them.
+  const ives = await catalogueWith(t, [albumOf("ives", "Charles Ives", ['Variations on "America", S. 140', "Symphony No. 2, S. 2"])]);
+  matchAll(ives, ["ives", "ives"]);
+  assert.match(resolvedName(ives, workOn(ives, "ives")[0], "title"), /S\. 140/);
+});
+
+test("matching: one work under two titles is joined by MusicBrainz's work, its number, or a name everyone knows", async (t) => {
+  const c = await catalogueWith(t, [
+    albumOf("titan", "Gustav Mahler", [["Symphony no. 1 “Titan”: I. Langsam", "m1"], ["Symphony no. 1 “Titan”: II. Kräftig bewegt", "m2"]]),
+    albumOf("first", "Gustav Mahler", [["Symphonie no. 1: 1. Langsam. Schleppend", "m1"], ["Symphonie no. 1: 2. Kräftig bewegt", "m2"]]),
+    albumOf("set", "Sergei Rachmaninoff", [["Morceaux de fantaisie, op. 3: No. 1. Élégie", "r1"], ["Morceaux de fantaisie, op. 3: No. 2. Prelude", "r2"], ["Morceaux de fantaisie, op. 3: No. 3. Mélodie", "r3"]]),
+    albumOf("pieces", "Sergei Rachmaninoff", [["Cinq Morceaux de fantaisie, op. 3 no. 1: Elegy in E-flat minor", "r1"], ["Cinq Morceaux de fantaisie, op. 3 no. 3: Melody in E major", "r3"]]),
+    albumOf("country", "Bedřich Smetana", ["No. 2, Vltava", "No. 4, From Bohemia's Woods"].map((m) => [`My Country: ${m}`, null, { work: "My Country" }])),
+    albumOf("vlast", "Bedřich Smetana", ["Má vlast, JB 1:112: No. 1, Vyšehrad", "Má vlast, JB 1:112: No. 2, Vltava (Moldau)", "Má vlast, JB 1:112: No. 3, Šárka"]),
+    albumOf("songs", "Pyotr Tchaikovsky", ["6 Songs, op. 16: No. 1. Cradle Song", "6 Songs, op. 16: No. 2. Wait"]),
+    albumOf("lullaby", "Pyotr Tchaikovsky", ["Lullaby, Op. 16 No. 1"]),
+    albumOf("bach", "Johann Sebastian Bach", ["Cello Suite No. 1 in G major, BWV 1007: I. Prélude", "Cello Suite No. 1 in G major, BWV 1007: II. Allemande"]),
+    albumOf("schmieder", "Johann Sebastian Bach", ["Suite no. 1, S. 1007: I. Prélude", "Suite no. 1, S. 1007: II. Allemande"]),
+    albumOf("candide", "Leonard Bernstein", ["Candide: Overture", "Candide: Glitter and Be Gay"]),
+    albumOf("overture", "Leonard Bernstein", ["Candide (Overture): Overture"]),
+    albumOf("tenth", "Gustav Mahler", ["Symphony no. 10: III. Purgatorio"]),
+    albumOf("completed", ["Gustav Mahler", "Some Completer"], ["Symphony no. 10: I. Adagio", "Symphony no. 10: II. Scherzo"]),
+  ]);
+  const pairs = [["titan", "first"], ["set", "pieces"], ["vlast", "country"], ["songs", "lullaby"], ["bach", "schmieder"], ["candide", "overture"], ["tenth", "completed"]];
+  matchAll(c, [...pairs.flat(), ...pairs.flat()]);
+  for (const [a, b] of pairs) assert.deepEqual([...new Set(workOn(c, b))], [...new Set(workOn(c, a))], `${a} and ${b}`);
+  const placed = (id) => renderAlbumPresentation(c, id).groups.flatMap((group) => group.items.flatMap((item) => item.movementNumbers));
+  assert.deepEqual(placed("pieces"), [1, 3]);
+  assert.deepEqual(workMovementTitles(c, workOn(c, "set")[0]).filter((title) => /Cinq/.test(title)), []);
+  assert.deepEqual(workMovementTitles(c, workOn(c, "vlast")[0]).map((title) => Number(title.match(/\d/)[0])), [1, 2, 3, 4]);
+  assert.deepEqual(placed("country"), [2, 4]);
+  assert.deepEqual(resolvedName(c, workOn(c, "vlast")[0], "aliases"), ["My Country"]);
+  assert.deepEqual(placed("lullaby"), [1]);
+  assert.deepEqual(workMovementTitles(c, workOn(c, "tenth")[0]), ["I. Adagio", "II. Scherzo", "III. Purgatorio"]);
+  assert.deepEqual(composersOn(c, workOn(c, "tenth")[0]), ["Gustav Mahler"]);
+});
+
+test("matching: pieces that only share a number, a book or a MusicBrainz link stay apart", async (t) => {
+  const c = await catalogueWith(t, [
+    albumOf("sonata", "Ludwig van Beethoven", ["I. Allegro", "II. Adagio"].map((m) => `Piano Sonata no. 1 in F minor, op. 2 no. 1: ${m}`)),
+    albumOf("other", "Ludwig van Beethoven", ["I. Allegro vivace", "II. Largo"].map((m) => `Piano Sonata no. 2 in A major, op. 2 no. 2: ${m}`)),
+    albumOf("ballet", "Pyotr Tchaikovsky", [["The Nutcracker, op. 71: March", "n1"], ["The Nutcracker, op. 71: Trepak", "n2"], ["The Nutcracker, op. 71: Coffee", "n3"]]),
+    albumOf("suite", "Pyotr Tchaikovsky", [["The Nutcracker Suite, op. 71a: March", "n1"], ["The Nutcracker Suite, op. 71a: Trepak", "n2"]]),
+    albumOf("pictures", "Modest Mussorgsky", ["Promenade", "I. Gnomus"].map((m) => `Pictures at an Exhibition: ${m}`), { artist: "Some Pianist", albumArtist: "Some Pianist" }),
+    albumOf("nocturnes", "Frédéric Chopin", ["No. 1 in B-flat minor", "No. 2 in E-flat major"].map((m) => `Nocturnes, Op. 9: ${m}`)),
+    albumOf("nocturne", "Frédéric Chopin", ["Nocturne in E-flat major, Op. 9 No. 2"]),
+    albumOf("rhapsodies", "Franz Liszt", ["No. 1 in C-sharp minor", "No. 2 in C-sharp minor"].map((m) => `Hungarian Rhapsodies, S. 244: ${m}`)),
+    albumOf("orchestral", "Franz Liszt", [["Hungarian Rhapsody no. 2 in C-sharp minor, S. 244/2", null, { work: "Hungarian Rhapsody for Orchestra no. 4 in D minor, S. 359/4" }]]),
+    albumOf("ravel", "Modest Mussorgsky", ["Promenade", "I. Gnomus"].map((m) => `Pictures at an Exhibition (Orch. M. Ravel): ${m}`)),
+  ]);
+  const pairs = [["sonata", "other"], ["ballet", "suite"], ["pictures", "ravel"], ["rhapsodies", "orchestral"], ["nocturne", "nocturnes"]];
+  matchAll(c, [...pairs.flat(), ...pairs.flat()]);
+  for (const [a, b] of pairs) assert.notEqual(workOn(c, a)[0], workOn(c, b)[0], `${a} and ${b}`);
+});

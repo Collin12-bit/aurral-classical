@@ -115,7 +115,7 @@ async function englishWorkTitles(ctx, catalogue, albumId, { after = "", step }) 
   const rows = catalogue.db
     .prepare(
       `SELECT DISTINCT r.work_id AS work,x.record_id AS mbid FROM realization r
-       JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+       JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
        JOIN external_identity x ON x.entity_id=r.work_id AND x.provider='musicbrainz' AND x.record_kind='work' AND x.state='active'
        WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=? AND r.work_id>? ORDER BY r.work_id,x.record_id`,
     )
@@ -176,7 +176,7 @@ function headingFor(catalogue, work, albumId, title) {
   for (const { evidence } of catalogue.db
     .prepare(
       `SELECT t.evidence FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
-       JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=?${albumId == null ? "" : " AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?"}`,
+       JOIN track_link t ON t.id=s.track_link_id AND t.state='active' WHERE r.work_id=?${albumId == null ? "" : " AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?"}`,
     )
     .all(work, ...(albumId == null ? [] : [String(albumId)]))) {
     const hints = JSON.parse(evidence).hints || {};
