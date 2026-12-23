@@ -104,3 +104,13 @@ test("a match that outlasts the job's lease still counts", async (t) => {
   assert.deepEqual({ ...c.db.prepare("SELECT state,attempt FROM model_job WHERE key=?").get(`${IDENTIFY}:slow`) }, { state: "done", attempt: 1 });
   c.close();
 });
+
+test("matching never reads the whole audit log, which grows with every scan", async (t) => {
+  const folders = await tempFolders();
+  t.after(() => fs.rm(folders.root, { recursive: true, force: true }));
+  const c = await openCatalogue(path.join(folders.dataFolder, "model"));
+  const plan = (sql) => c.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map((row) => row.detail).join("; ");
+  for (const where of ["action LIKE 'editor.%' AND target_id IN (?,?)", "action IN ('work.merge','person.merge') AND target_id=?"])
+    assert.match(plan(`SELECT 1 FROM audit_event WHERE ${where} LIMIT 1`), /^SEARCH audit_event USING (?:COVERING )?INDEX audit_event_target/);
+  c.close();
+});

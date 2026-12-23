@@ -312,4 +312,12 @@ DELETE FROM model_job WHERE key='library_crawl' AND state='done' AND EXISTS(SELE
 DROP TABLE rescan;
 `,
   },
+  // Matching asks, for each work and movement, whether anyone edited it: the
+  // whole audit log was read every time, 77,000 rows on one Library.
+  {
+    version: 10,
+    sql: `
+CREATE INDEX audit_event_target ON audit_event(target_id,action);
+`,
+  },
 ];

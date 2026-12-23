@@ -347,7 +347,7 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
   }
 }
 
-// Matching a box set of 1,460 tracks takes over a minute on a slow server, and
+// Matching a box set of 1,460 tracks can take over a minute on a slow server, and
 // nothing can renew the job's lease meanwhile: one that ran out threw the
 // finished match away and started it over, until the job gave up.
 const MATCH_LEASE_MS = 10 * 60_000;

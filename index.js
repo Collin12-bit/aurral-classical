@@ -36624,11 +36624,19 @@ UPDATE crawl_artist SET listed_at=0
 DELETE FROM model_job WHERE key='library_crawl' AND state='done' AND EXISTS(SELECT 1 FROM rescan);
 DROP TABLE rescan;
 `
+  },
+  // Matching asks, for each work and movement, whether anyone edited it: the
+  // whole audit log was read every time, 77,000 rows on one Library.
+  {
+    version: 10,
+    sql: `
+CREATE INDEX audit_event_target ON audit_event(target_id,action);
+`
   }
 ];
 
 // src/model/database.js
-var SCHEMA_VERSION = 9;
+var SCHEMA_VERSION = 10;
 function validateDatabase(db) {
   if (db.prepare("PRAGMA integrity_check").get().integrity_check !== "ok" || db.prepare("PRAGMA foreign_key_check").all().length)
     throw new Error("Classical database integrity check failed");
