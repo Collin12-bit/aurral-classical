@@ -4,6 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { File, TagTypes, Id3v2UserTextInformationFrame } from "node-taglib-sharp";
 import plugin, { makeContext, waitForBackgroundTagging, waitForScheduledTagging } from "../src/index.js";
+import { DEFAULT_ORDER, ROLES } from "../src/roles.js";
+import { parseOrder } from "../src/settings.js";
 import { readTags, readValues, writeTags } from "../src/tags.js";
 import { enqueue, readProcessed, runQueue, withTagging } from "../src/tagger.js";
 import { baseSettings, copyFixture, EXPECTED_ARTIST, fakeFetch, RECORDING, symphonyEntities, tempFolders, waitFor } from "./helpers.js";
@@ -309,6 +311,27 @@ test("changing Name order or Separator has the Library pass tag files again in t
   assert.equal(readTags(file).artist, "Herbert von Karajan / Berlin Philharmonic / Ludwig van Beethoven");
   // Back to the defaults: tagged again the default way.
   await plugin.scheduled(input());
+  assert.equal(readTags(file).artist, EXPECTED_ARTIST);
+});
+
+test("Name order is chips: the default and the suggestions are the plugin's own roles", async () => {
+  const manifest = JSON.parse(await fs.readFile(new URL("../manifest.json", import.meta.url), "utf8"));
+  const setting = manifest.settings.find((entry) => entry.key === "nameOrder");
+  assert.equal(setting.type, "tags");
+  assert.deepEqual([...setting.suggestions, "credited"], ROLES);
+  assert.deepEqual(parseOrder(setting.default), DEFAULT_ORDER);
+  assert.equal(setting.placeholder, setting.default);
+  assert.ok(setting.placeholder.length <= 60 && setting.help.length <= 300, "Aurral's limits");
+});
+
+test("a file tagged with no Name order set isn't tagged again for the manifest's default", async () => {
+  const manifest = JSON.parse(await fs.readFile(new URL("../manifest.json", import.meta.url), "utf8"));
+  const nameOrder = manifest.settings.find((entry) => entry.key === "nameOrder").default;
+  const file = await copyFixture("sine.flac", path.join(folders.libraryFolder, "chips.flac"));
+  await plugin.scheduled(input());
+  const { mtimeMs } = await fs.stat(file);
+  await plugin.scheduled(input({ settings: { ...baseSettings, nameOrder } }));
+  assert.equal((await fs.stat(file)).mtimeMs, mtimeMs);
   assert.equal(readTags(file).artist, EXPECTED_ARTIST);
 });
 

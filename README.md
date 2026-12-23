@@ -35,7 +35,7 @@ refuses to load a plugin that declares any. On 3.4.x, stay on Aurral Classical 3
 | MusicBrainz mirror | Optional, e.g. `http://musicbrainz.lan:5000`. musicbrainz.org allows 1 request a second; a mirror has no limit. |
 | slskd URL, API key | Your slskd, e.g. `http://slskd:5030`. Needed only for downloads. |
 | slskd download folder | slskd's completed-downloads folder, as Aurral's container sees it. |
-| Name order | Roles in the artist tag, in order; roles you leave out aren't included. Default `composers, arrangers, soloists, ensembles, conductors`. |
+| Name order | Roles in the artist tag, as chips in order: type two letters to pick a role. Click the field to edit the order as text. Roles you leave out aren't included; empty means the default, `composers, arrangers, soloists, ensembles, conductors`. |
 | Separator | Between names. Default ` — `. |
 
 Changing Name order or Separator re-tags the Library in the new format over time (with

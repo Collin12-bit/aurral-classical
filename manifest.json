@@ -44,8 +44,11 @@
     {
       "key": "nameOrder",
       "label": "Name order",
-      "type": "text",
-      "help": "Roles in the artist tag, in order; roles you leave out aren't included. Default: composers, arrangers, soloists, ensembles, conductors"
+      "type": "tags",
+      "help": "Roles in the artist tag, in the order of the chips; roles you leave out aren't included. Type two letters to pick one. Empty means the default: composers, arrangers, soloists, ensembles, conductors",
+      "placeholder": "composers, arrangers, soloists, ensembles, conductors",
+      "default": "composers, arrangers, soloists, ensembles, conductors",
+      "suggestions": ["composers", "arrangers", "soloists", "ensembles", "conductors"]
     },
     {
       "key": "separator",
