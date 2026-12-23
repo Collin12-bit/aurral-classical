@@ -43505,7 +43505,7 @@ function renderAlbumPresentation(c, albumId) {
   if (!groups.some((group) => group.workId || group.items.length > 1)) return null;
   return { version: 1, albumId: album, supportsToggle: true, groups: groups.map(fitGroup) };
 }
-function workData(c, workId, user) {
+function workData(c, workId, user, { reissues = reissueState(c) } = {}) {
   c.entity(workId, "work");
   const metadata = new DisplayValues(c);
   const movements = workMovements2(c, metadata, workId);
@@ -43517,7 +43517,7 @@ function workData(c, workId, user) {
     byRealization.set(row3.realization_id, current2);
   }
   const state = c.db.prepare("SELECT * FROM user_work_state WHERE user_id=? AND work_id=?").get(user.id, workId);
-  const recordings = recordingsOf(c, metadata, workId, movements, byRealization);
+  const recordings = recordingsOf(c, metadata, workId, movements, byRealization, reissues);
   const shown = (realization) => recordings.find((r) => r.id === realization || r.releases.some((release) => release.realizationId === realization))?.id ?? realization;
   const userPick = state?.picked_realization_id ? shown(state.picked_realization_id) : null;
   const rawAdminPick = c.db.prepare("SELECT realization_id FROM admin_work_pick WHERE work_id=?").get(workId)?.realization_id;
@@ -43551,9 +43551,9 @@ function workData(c, workId, user) {
     recordings
   };
 }
-function recordingsOf(c, metadata, workId, movements, byRealization) {
+function recordingsOf(c, metadata, workId, movements, byRealization, reissues) {
   const facts = new Map(ownedRecordings(c, void 0, void 0, { workId }).map((r) => [r.id, r]));
-  const groups = groupRecordings([...byRealization.keys()].map((id) => facts.get(id)).filter(Boolean), reissueState(c));
+  const groups = groupRecordings([...byRealization.keys()].map((id) => facts.get(id)).filter(Boolean), reissues);
   const grouped = new Map(groups.flatMap((group) => group.realizations.map((r) => [r.id, group])));
   const seen = /* @__PURE__ */ new Set();
   const out = [];
@@ -49850,8 +49850,8 @@ var pickedOf = ({ recordings, pickedRealizationId }) => recordings.find((recordi
 var leadOf = (data) => pickedOf(data) || data.recordings.find(
   (recording) => recording.complete && recording.items.length
 ) || null;
-function leadTrackIds(c, workId, user) {
-  const data = workData(c, workId, user);
+function leadTrackIds(c, workId, user, reads) {
+  const data = workData(c, workId, user, reads);
   const lead = leadOf(data);
   const positions = new Map(
     data.work.movements.map((movement, index) => [movement.id, index])
@@ -51612,11 +51612,12 @@ function recentWorks(works, albums) {
   return [...first, ...later].slice(0, SHELF2);
 }
 function withTracks(c, shelves, user) {
+  const reads = { reissues: reissueState(c) };
   const used = /* @__PURE__ */ new Set();
   const tracks = /* @__PURE__ */ new Map();
   for (const { id } of shelves.flat()) {
     if (tracks.has(id)) continue;
-    const ids = leadTrackIds(c, id, user);
+    const ids = leadTrackIds(c, id, user, reads);
     const fits = ids.length && (/* @__PURE__ */ new Set([...used, ...ids])).size <= LIMITS.pageTrackIds;
     if (fits) ids.forEach((track) => used.add(track));
     tracks.set(id, fits ? ids : void 0);
@@ -51729,18 +51730,20 @@ function buildHome({ works, composerTotal, favourites, recent, composers, perfor
     sections: sections.filter(Boolean).map(compact)
   };
 }
-async function portraitsByName(api, people) {
+async function portraitsByName(api, people, waitMs) {
   if (!people.length || !api?.url || !api?.key) return /* @__PURE__ */ new Map();
-  const artists2 = await libraryArtists(api, { waitMs: 600 });
+  const artists2 = await libraryArtists(api, { waitMs: Math.min(600, waitMs()) });
   const known2 = people.flatMap(({ id, name }) => {
     const named = artistsNamed(artists2, name);
     return named.length === 1 && named[0][1].mbid ? [[id, named[0][1].mbid.toLowerCase()]] : [];
   });
-  const { portraits } = await pagePictures(api, { composers: known2.map(([, mbid]) => mbid) }, { waitMs: 900 });
+  const { portraits } = await pagePictures(api, { composers: known2.map(([, mbid]) => mbid) }, { waitMs: Math.min(900, waitMs()) });
   return new Map(known2.map(([id, mbid]) => [id, portraits.get(mbid)]));
 }
+var ANSWER_BY_MS2 = 3500;
 var EMPTY = { works: 0, composerTotal: 0, favourites: [], recent: [], composers: [], performers: [], periods: [], instruments: [], forms: [] };
 async function homePage(input) {
+  const started = Date.now();
   const key = parsePageKey(input?.page);
   if (key?.view !== "home" && !key?.view.startsWith("browse-")) return null;
   const user = listener(input.user);
@@ -51756,12 +51759,17 @@ async function homePage(input) {
   }
   if (!data) return null;
   const people = [...data.composers || [], ...data.people || [], ...(data.performers || []).flatMap((shelf) => shelf.people)];
+  const waitMs = () => Math.max(1, Math.min(1500, started + ANSWER_BY_MS2 - Date.now()));
   const [{ covers, portraits }, named] = await Promise.all([
-    pagePictures(input.api, {
-      albums: home ? [...data.favourites, ...data.recent].map((work) => work.album).filter(Boolean) : [],
-      composers: people.map((person) => person.mbid).filter(Boolean)
-    }),
-    portraitsByName(input.api, people.filter((person) => !person.mbid))
+    pagePictures(
+      input.api,
+      {
+        albums: home ? [...data.favourites, ...data.recent].map((work) => work.album).filter(Boolean) : [],
+        composers: people.map((person) => person.mbid).filter(Boolean)
+      },
+      { waitMs: waitMs() }
+    ),
+    portraitsByName(input.api, people.filter((person) => !person.mbid), waitMs)
   ]);
   const portrait2 = (person) => portraits.get(person.mbid) || named.get(person.id) || void 0;
   if (home) return buildHome(data, { covers, portrait: portrait2, admin: Boolean(c) && user.role === "admin" });

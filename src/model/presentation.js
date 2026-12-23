@@ -392,7 +392,9 @@ export function renderAlbumPresentation(c, albumId) {
 
 // Everything a work's page shows, uncut: work-pages.js lays it out as an
 // Aurral plugin page and fits it to Aurral's limits there.
-export function workData(c, workId, user) {
+// `reissues` is reissueState(c), which reads the whole history: a page that
+// reads several works passes one for all.
+export function workData(c, workId, user, { reissues = reissueState(c) } = {}) {
   c.entity(workId, "work");
   const metadata = new DisplayValues(c);
   const movements = workMovements(c, metadata, workId);
@@ -406,7 +408,7 @@ export function workData(c, workId, user) {
   const state = c.db
     .prepare("SELECT * FROM user_work_state WHERE user_id=? AND work_id=?")
     .get(user.id, workId);
-  const recordings = recordingsOf(c, metadata, workId, movements, byRealization);
+  const recordings = recordingsOf(c, metadata, workId, movements, byRealization, reissues);
   // A pick names a realization; one heard on another release of the same
   // recording points at the entry shown for it.
   const shown = (realization) => recordings.find((r) => r.id === realization || r.releases.some((release) => release.realizationId === realization))?.id ?? realization;
@@ -457,9 +459,9 @@ export function workData(c, workId, user) {
 // same MusicBrainz recordings, or the same performers with every part
 // within two seconds; never two on one album). It plays from the
 // release with most of it, else the first; picks keep naming that realization.
-function recordingsOf(c, metadata, workId, movements, byRealization) {
+function recordingsOf(c, metadata, workId, movements, byRealization, reissues) {
   const facts = new Map(ownedRecordings(c, undefined, undefined, { workId }).map((r) => [r.id, r]));
-  const groups = groupRecordings([...byRealization.keys()].map((id) => facts.get(id)).filter(Boolean), reissueState(c));
+  const groups = groupRecordings([...byRealization.keys()].map((id) => facts.get(id)).filter(Boolean), reissues);
   const grouped = new Map(groups.flatMap((group) => group.realizations.map((r) => [r.id, group])));
   const seen = new Set();
   const out = [];

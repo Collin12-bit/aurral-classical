@@ -524,8 +524,8 @@ const leadOf = (data) =>
   null;
 
 // The tracks Play on a work's page plays; [] when no recording is complete.
-export function leadTrackIds(c, workId, user) {
-  const data = workData(c, workId, user);
+export function leadTrackIds(c, workId, user, reads) {
+  const data = workData(c, workId, user, reads);
   const lead = leadOf(data);
   const positions = new Map(
     data.work.movements.map((movement, index) => [movement.id, index]),

@@ -19,6 +19,7 @@ import { periodKeys, periodName, periodYears, periodsOf } from "./periods.js";
 import { withScoring } from "./scoring.js";
 import { browseComposersPageKey, browseFormPageKey, browseInstrumentPageKey, browsePerformersPageKey, browsePeriodPageKey, composerPageKey, parsePageKey, personPageKey, workPageKey } from "./page-keys.js";
 import { LIMITS, SIZE, compact, fit, leadTrackIds, libraryArtists, listener, pagePictures, plural } from "./work-pages.js";
+import { reissueState } from "../search/engine.js";
 import { fold } from "../search/normalize.js";
 
 const PER_PAGE = LIMITS.items;
@@ -157,11 +158,12 @@ function recentWorks(works, albums) {
 // Each work with the tracks its cover's play button plays, as Play on its own
 // page does. A work past the page's limit of tracks has no button.
 function withTracks(c, shelves, user) {
+  const reads = { reissues: reissueState(c) };
   const used = new Set();
   const tracks = new Map();
   for (const { id } of shelves.flat()) {
     if (tracks.has(id)) continue;
-    const ids = leadTrackIds(c, id, user);
+    const ids = leadTrackIds(c, id, user, reads);
     const fits = ids.length && new Set([...used, ...ids]).size <= LIMITS.pageTrackIds;
     if (fits) ids.forEach((track) => used.add(track));
     tracks.set(id, fits ? ids : undefined);
@@ -299,22 +301,24 @@ function buildHome({ works, composerTotal, favourites, recent, composers, perfor
 // Portraits of people the catalogue has no MusicBrainz ID for, by the
 // Library's artist of that name. Like the other pictures, a page waits only
 // so long; the next one has the rest.
-async function portraitsByName(api, people) {
+async function portraitsByName(api, people, waitMs) {
   if (!people.length || !api?.url || !api?.key) return new Map();
-  const artists = await libraryArtists(api, { waitMs: 600 });
+  const artists = await libraryArtists(api, { waitMs: Math.min(600, waitMs()) });
   const known = people.flatMap(({ id, name }) => {
     const named = artistsNamed(artists, name);
     return named.length === 1 && named[0][1].mbid ? [[id, named[0][1].mbid.toLowerCase()]] : [];
   });
-  const { portraits } = await pagePictures(api, { composers: known.map(([, mbid]) => mbid) }, { waitMs: 900 });
+  const { portraits } = await pagePictures(api, { composers: known.map(([, mbid]) => mbid) }, { waitMs: Math.min(900, waitMs()) });
   return new Map(known.map(([id, mbid]) => [id, portraits.get(mbid)]));
 }
 
+const ANSWER_BY_MS = 3500;
 const EMPTY = { works: 0, composerTotal: 0, favourites: [], recent: [], composers: [], performers: [], periods: [], instruments: [], forms: [] };
 
 // page({ page: "home" | "browse/…" }): null past a list's last page, or for
 // a form, period or instrument with nothing in it.
 export async function homePage(input) {
+  const started = Date.now();
   const key = parsePageKey(input?.page);
   if (key?.view !== "home" && !key?.view.startsWith("browse-")) return null;
   const user = listener(input.user);
@@ -331,12 +335,19 @@ export async function homePage(input) {
   if (!data) return null;
   // Composers first: a page waits only so long for its pictures.
   const people = [...(data.composers || []), ...(data.people || []), ...(data.performers || []).flatMap((shelf) => shelf.people)];
+  // What is left of the call's 5 seconds, less a margin for a plugin that
+  // had to start first.
+  const waitMs = () => Math.max(1, Math.min(1500, started + ANSWER_BY_MS - Date.now()));
   const [{ covers, portraits }, named] = await Promise.all([
-    pagePictures(input.api, {
-      albums: home ? [...data.favourites, ...data.recent].map((work) => work.album).filter(Boolean) : [],
-      composers: people.map((person) => person.mbid).filter(Boolean),
-    }),
-    portraitsByName(input.api, people.filter((person) => !person.mbid)),
+    pagePictures(
+      input.api,
+      {
+        albums: home ? [...data.favourites, ...data.recent].map((work) => work.album).filter(Boolean) : [],
+        composers: people.map((person) => person.mbid).filter(Boolean),
+      },
+      { waitMs: waitMs() },
+    ),
+    portraitsByName(input.api, people.filter((person) => !person.mbid), waitMs),
   ]);
   const portrait = (person) => portraits.get(person.mbid) || named.get(person.id) || undefined;
   if (home) return buildHome(data, { covers, portrait, admin: Boolean(c) && user.role === "admin" });
