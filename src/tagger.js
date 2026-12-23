@@ -135,6 +135,8 @@ class State {
     this.originalPaths = new Map();
     for (const [file, backup] of Object.entries(originals)) this.keepOriginal(file, backup);
     this.excluded = await readJson(excludedFile(this.ctx), {});
+    // What Fill in classical tags wrote (src/fill-tags.js, which saves it).
+    this.fills = await readJson(path.join(this.ctx.dataFolder, "fills.json"), {});
   }
 
   keepOriginal(file, backup) {

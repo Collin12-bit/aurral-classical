@@ -10,6 +10,7 @@ import { pageProblems } from "./page-schema.js";
 import plugin, { waitForModel } from "../src/index.js";
 import {
   ADMIN_PAGE_ACTIONS,
+  FILL_PAGE_ACTIONS,
   PAGE_ACTIONS,
   WORK_PAGE_ACTIONS,
 } from "../src/page-actions.js";
@@ -111,7 +112,7 @@ test("the manifest stays on plugin API 1 and declares the pages' buttons, for th
   );
   assert.deepEqual(
     declared,
-    [...WORK_PAGE_ACTIONS, ...ADMIN_PAGE_ACTIONS],
+    [...WORK_PAGE_ACTIONS, ...ADMIN_PAGE_ACTIONS, ...FILL_PAGE_ACTIONS],
     "src/page-actions.js lists what the manifest declares",
   );
   assert.deepEqual(
@@ -127,6 +128,7 @@ test("the manifest stays on plugin API 1 and declares the pages' buttons, for th
       "work-default",
       "work-undefault",
       ...ADMIN_PAGE_ACTIONS.map((action) => action.id),
+      ...FILL_PAGE_ACTIONS.map((action) => action.id),
     ],
   );
 });

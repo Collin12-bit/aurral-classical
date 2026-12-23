@@ -86,6 +86,19 @@
       "background": true
     },
     {
+      "id": "classical-fill",
+      "label": "Fill in classical tags",
+      "target": "album",
+      "admin": true
+    },
+    {
+      "id": "classical-fill-undo",
+      "label": "Undo filled-in tags",
+      "target": "album",
+      "admin": true,
+      "background": true
+    },
+    {
       "id": "tag-artist",
       "label": "Tag as classical",
       "target": "artist",
@@ -178,6 +191,26 @@
     {
       "id": "classical-conductor-tags",
       "label": "Use the tags",
+      "target": "page",
+      "admin": true
+    },
+    {
+      "id": "classical-fill-write",
+      "label": "Write these tags",
+      "target": "page",
+      "admin": true,
+      "background": true
+    },
+    {
+      "id": "classical-fill-continue",
+      "label": "Keep looking",
+      "target": "page",
+      "admin": true,
+      "background": true
+    },
+    {
+      "id": "classical-fill-discard",
+      "label": "Discard",
       "target": "page",
       "admin": true
     }

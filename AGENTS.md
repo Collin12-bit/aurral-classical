@@ -13,6 +13,7 @@ rules a change must keep.
 | `src/resolver.js` | MusicBrainz lookups and the "is this classical?" check; builds the artist credit |
 | `src/tagger.js` | Background and menu tagging, the queue, originals kept for Remove, file locks |
 | `src/tag-requests.js` | Plans what a menu action writes, then writes it |
+| `src/fill-tags.js`, `src/fill-page.js` | **Fill in classical tags**: finds an album's blank tags, writes them once confirmed, undoes them from its own record (`fills.json`); and the page (`fill/…`, admins only) that shows them first |
 | `src/tags.js` | Reading and writing tags (node-taglib-sharp) |
 | `src/source.js` | The slskd download source: search ladder, folder matching, downloads, fallback |
 | `src/slskd-ranking.js` | Search steps and folder scoring |
@@ -53,7 +54,7 @@ CI runs the tests on Node 22 and 24 and fails if `index.js` doesn't match `src/`
 - **Aurral installs no packages.** Everything is bundled into `index.js` by `build.mjs`. Rebuild and commit it after any change in `src/`.
 - **Only classical music.** Tagging and the download source act only on recordings the resolver accepts as classical. When in doubt, change nothing and return nothing.
 - **Never search by composer alone.** Every search the plugin builds names who plays (words a person types into Manual Search are searched as typed), and a folder that names none of the performers is rejected. Folders must line up with the album (`LENGTH_TOLERANCE_MS`, one outlier per `OUTLIER_MS`).
-- **Files are safe.** Write only the tags in `TAG_FIELDS` and the identifying tags on downloads; never re-encode; edit a copy and rename it into place. Never write to read-only folders. Keep each file's original values before the first change, so Remove can restore them.
+- **Files are safe.** Write only the tags in `TAG_FIELDS`, the identifying tags on downloads, and the blank tags in `FILL_LABELS` that an admin confirmed (never over a value); never re-encode; edit a copy and rename it into place. Never write to read-only folders. Keep each file's original values before the first change, so Remove can restore them.
 - **Respect the services.** musicbrainz.org allows 1 request a second (`src/mb.js` throttles and caches; keep its User-Agent). Keep Soulseek searches few: cache them and cap them per track.
 - **Stay inside Aurral's limits.** A search call has 1 minute, an album groups call, a page and a section 5 seconds, an action 2 (30 in the background), a scheduled run 10, and Aurral stops the plugin's process 5 idle minutes after its last call. `albumGroups`, `page` and `sections` only read the catalogue and never create or migrate it; scans, the crawl and MusicBrainz lookups run on the model worker thread. A call that runs over gets the whole process stopped, so search, status and discard calls give their MusicBrainz and slskd clients a deadline (`mb.deadline`, `new Slskd(..., { deadline })`) that every request, retry and wait keeps to.
 - **Keep `"api": 1`.** The plugin needs the Aurral after 3.4.x (3.4.x rejects the page buttons it declares). Optional capabilities still go behind `hostFeatures` (an absent list is empty), each on its own.

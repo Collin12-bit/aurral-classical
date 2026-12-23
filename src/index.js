@@ -9,6 +9,8 @@ import { setManualWork, suggestWorks } from "./model/manual-works.js";
 import { discardDownload, downloadStatus, retryCancellations, searchAlbum, searchTrack, startDownload } from "./source.js";
 import { applyRequest, requestTags } from "./tag-requests.js";
 import { describeStats, enqueue, libraryIndex, runQueue, runScheduled } from "./tagger.js";
+import { fillIdOf, fillPage, fillPageKey } from "./fill-page.js";
+import { discardFill, planFill, startFill, undoFills, writeFill } from "./fill-tags.js";
 import { pruneCache } from "./store.js";
 import { albumGroups } from "./model/album-groups.js";
 import { playRecording, workAction, workPage } from "./model/work-pages.js";
@@ -30,6 +32,9 @@ const BACKGROUND_BUDGET_MS = 4 * 60_000; // the process stops 5 idle minutes aft
 const ACTION_BUDGET_MS = 25 * 60_000; // a background action has 30 minutes
 // A foreground action has 2 minutes; the album is read again within one.
 const SET_WORK_BUDGET_MS = 60_000;
+// Fill in classical tags opens its page after this long, and looks the rest
+// of the album up behind it.
+const FILL_WAIT_MS = 20_000;
 // A scheduled run has 10 minutes, every 15, and Aurral stops the plugin's
 // process 5 minutes after its last call. The Library pass answers the run
 // at 9.5 minutes and keeps working until 13.5, ending before that stop and
@@ -220,9 +225,10 @@ export default {
   albumGroups: (input) => albumGroups(input, { startWorker: () => modelInBackground(makeContext(input)), log }),
 
   // A work's pages (`works/<workId>`), a composer's (`composers/<id>`), a
-  // performer's (`people/<id>`), the home page and its lists, and the admin
-  // page (`admin`).
+  // performer's (`people/<id>`), the home page and its lists, the admin page
+  // (`admin`), and an album's blank tags to fill in (`fill/<request>`).
   page(input) {
+    if (fillIdOf(input?.page)) return fillPage(input, { declared: PAGE_ACTIONS });
     if (input?.page === ADMIN_PAGE) return adminPage(input, { declared: PAGE_ACTIONS });
     const key = parsePageKey(input?.page);
     if (key?.composerId) return composerPage(input);
@@ -254,6 +260,43 @@ export default {
       const ctx = makeContext(input);
       const what = `"${input.album.title}"`;
       return { message: await tagNow(ctx, albumPaths(input.album), { mode: "restore", what, actor: input.user, target: `album:${input.album.id}` }) };
+    },
+
+    // Looks up the album's blank classical tags and opens a page of what
+    // would be written; that page's buttons write or discard it.
+    async "classical-fill"(input) {
+      requireAdmin(input);
+      if (!hostHas(input, "pages") || !hostHas(input, "actionResults")) return { message: "This Aurral can't show what would be written. Update Aurral to fill in classical tags." };
+      const ctx = makeContext(input);
+      if (!albumPaths(input.album).length) return { message: `No files in "${input.album.title}"` };
+      const request = await startFill(ctx, input.album);
+      const looking = planFill(ctx, request.id, Date.now() + BACKGROUND_BUDGET_MS);
+      looking.catch((error) => console.warn(`Looking up blank tags stopped: ${error.message}`));
+      let timer;
+      await Promise.race([looking, new Promise((resolve) => (timer = setTimeout(resolve, FILL_WAIT_MS)))]).finally(() => clearTimeout(timer));
+      return { destination: { type: "page", page: fillPageKey(request.id) } };
+    },
+    async "classical-fill-continue"(input) {
+      requireAdmin(input);
+      const request = await planFill(makeContext(input), fillIdOf(input.page), Date.now() + ACTION_BUDGET_MS);
+      if (!request) throw new Error("These lookups are gone. Choose Fill in classical tags again.");
+      const looked = `Looked up ${request.files.length} of ${plural(request.tracks.length, "track")}.`;
+      return { message: request.unreachable ? `${looked} MusicBrainz couldn't be reached.` : looked, refresh: "page" };
+    },
+    async "classical-fill-write"(input) {
+      requireAdmin(input);
+      return { message: await writeFill(makeContext(input), fillIdOf(input.page)), refresh: "page" };
+    },
+    async "classical-fill-discard"(input) {
+      requireAdmin(input);
+      await discardFill(makeContext(input), fillIdOf(input.page));
+      return { message: "Discarded. No tags were written.", destination: { type: "page", page: "home" } };
+    },
+
+    // Clears what was filled in, and only that.
+    async "classical-fill-undo"(input) {
+      requireAdmin(input);
+      return { message: await undoFills(makeContext(input), albumPaths(input.album), `"${input.album.title}"`) };
     },
 
     // Reads this album's files again now, groups it, and looks its unplaced

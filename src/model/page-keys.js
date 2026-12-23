@@ -16,6 +16,7 @@
 //   home                                    favourites, recently added, composers and forms
 //   browse/composers/<n>                    page n of every composer, A to Z
 //   browse/form/<form>[/<n>]                page n of the works of one form
+//   fill/<request>                          blank tags to fill in on an album (src/fill-page.js)
 import { isForm } from "./forms.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

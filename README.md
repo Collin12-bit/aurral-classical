@@ -6,6 +6,7 @@ and downloads classical albums from Soulseek through your slskd.
 
 - **Tagging**: artist tags like `Ludwig van Beethoven — Berlin Philharmonic — Herbert von Karajan`, plus composer and work, from MusicBrainz.
 - **Tag as classical / Remove classical tags**: menu items to tag an album or artist, and to undo it.
+- **Fill in classical tags**: a menu item that adds the classical tags an album lacks and changes none it has.
 - **By work**: a tab on classical albums that heads each work with its composer and lists its movements.
 - **Work pages**: a page for each work, with every recording of it in your Library, your favourites and your recording of each.
 - **Home page**: **Classical** in your Library, with your favourites, what was added last, every composer and every form.
@@ -89,12 +90,48 @@ takes a while, because musicbrainz.org limits how fast the plugin can look files
   saved before it first changed each file, and leaves those recordings alone until
   they're tagged as classical again. It can also recover the MusicBrainz track
   credit for files whose tags match the plugin's output when the original is missing.
+- **Fill in classical tags** (album menu, admins): adds what's missing and changes
+  nothing you've tagged. See [Filling in tags](#filling-in-tags).
+- **Undo filled-in tags** (album menu, admins): clears what that wrote, and only that.
 - **Go to work** (track menu): opens the [page](#work-pages) of the work the track plays.
   When it plays several, it opens the first and names the others.
 - **Classical catalogue** (album menu, admins): opens the [admin page](#admin-page).
 
 Both tag items write at once, without a preview. Reload Aurral's web page after turning the
 plugin on to see the menu items. [By work](#by-work) adds four more.
+
+## Filling in tags
+
+**Tag as classical** writes the plugin's answer over what's there. **Fill in classical
+tags** is for files you've tagged your own way: it looks the album up on MusicBrainz and
+opens a page of the blank tags it could fill in, track by track. Nothing is written until
+you choose **Write these tags** there, and a tag that has a value stays as it is, the
+artist and album artist included.
+
+| Tag | FLAC, Ogg and Opus | MP3 | M4A |
+| --- | --- | --- | --- |
+| Composer, conductor | `COMPOSER`, `CONDUCTOR` | `TCOM`, `TPE3` | `©wrt`, `©con` |
+| Performers, with instrument | `PERFORMER` | `TMCL` (`IPLS` in ID3v2.3) | `PERFORMER` |
+| Work, MusicBrainz work ID | `WORK`, `MUSICBRAINZ_WORKID` | the same, as `TXXX` | `©wrk`, freeform |
+| Movement name, number, total | `MOVEMENTNAME`, `MOVEMENT`, `MOVEMENTTOTAL` | `MVNM`, `MVIN` | `©mvn`, `©mvi`, `©mvc` |
+| Parent work | `PARENTWORK` | the same, as `TXXX` | freeform |
+
+There is no standard tag for the parent work, the symphony a movement belongs to, so
+`PARENTWORK` is the plugin's own. Soloists are performers with their instrument.
+
+It writes only what MusicBrainz says of the exact recording, so a file needs a
+MusicBrainz recording ID. Left alone are files in read-only folders, music that isn't
+classical, and files whose composer tag or opus number disagrees with MusicBrainz, where
+the recording ID may be the wrong one. A track that plays several movements gets no work
+or movement tags. Movement tags are filled in together, and only when all are blank.
+
+A large album takes a while at one request a second: the page says how far it is, and
+**Keep looking** goes on from there. Results are kept for a week.
+
+**Undo filled-in tags** keeps any you've changed since. It needs the plugin's own record
+of what it wrote, which uninstalling deletes. **By work** doesn't count filled-in
+values as evidence, so a wrong match can't confirm itself. With automatic tagging on, the
+Library pass still writes its own tags over new and changed files.
 
 ## By work
 
@@ -523,7 +560,8 @@ without it the download stops, or the file goes to Aurral untagged.
 ## Data folder
 
 The plugin keeps its queue, the files it has processed, the original tags of files it
-changed, recent searches and a MusicBrainz cache in its Aurral data folder. The
+changed, the tags it filled in, recent searches and a MusicBrainz cache in its Aurral
+data folder. The
 By work catalogue is `model/classical.sqlite` there; deleting the `model` folder
 makes the plugin read the Library again from the start.
 

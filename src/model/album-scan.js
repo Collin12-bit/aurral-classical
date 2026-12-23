@@ -5,6 +5,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { ownFills } from "../fill-tags.js";
 import { readTags } from "../tags.js";
 import { transaction } from "./database.js";
 import { ModelJobs } from "./jobs.js";
@@ -272,7 +273,9 @@ const OUTSIDE = "OUTSIDE_ROOTS";
 // A scan reads tags only. Audio is never hashed: Aurral's track id, the
 // file's path and its length say which recording a file is, and a library's
 // worth of audio (hundreds of gigabytes) is never read for it.
-export async function scanFile(file, roots, prior) {
+// `withoutFills` takes out the values the plugin itself filled in, which are
+// no evidence of its own matches (src/fill-tags.js).
+export async function scanFile(file, roots, prior, withoutFills = async (_, tags) => tags) {
   const real = await fs.realpath(file.readPath || file.path);
   if (!roots.some((root) => inside(root, real)))
     throw Object.assign(new Error("Indexed model file is outside the Library and read-only folders"), { code: OUTSIDE });
@@ -292,7 +295,7 @@ export async function scanFile(file, roots, prior) {
   if (unchanged && prior.hints && !prior.hints.tagsUnreadable && prior.ctimeMs != null && LISTED.every((key) => prior[key] === file[key]))
     return { ...prior, ...file, ino: before.ino, durationMs: prior.durationMs, [REUSED]: true };
   const parsed = readModelTags(real);
-  const tags = parsed || emptyTags();
+  const tags = parsed ? await withoutFills(real, parsed) : emptyTags();
   const after = await fs.stat(real);
   if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ino !== after.ino)
     throw new Error("Library file changed during model scan; retry required");
@@ -362,6 +365,7 @@ export async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, {
     const instance = catalogueInstance(catalogue);
     // Works set by hand for these files (Set classical work…).
     const manual = await readManualWorks(ctx);
+    const withoutFills = ownFills(ctx);
     let cursor = job.progress.cursor || 0;
     let chunks = job.progress.chunks || 0;
     const collected = jobs.chunks(job.id, chunks);
@@ -418,7 +422,7 @@ export async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, {
         const file = input.files[cursor];
         const prior = previous.get(JSON.stringify([file.coreId, file.fileId]));
         try {
-          const evidence = withManualWork(await scanFile(file, roots, prior), manual[file.path]);
+          const evidence = withManualWork(await scanFile(file, roots, prior, withoutFills), manual[file.path]);
           if (evidence[REUSED]) reused++;
           collected.push(evidence);
         } catch (error) {

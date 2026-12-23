@@ -10,8 +10,12 @@ import {
   ByteVector,
   File,
   Id3v2FrameClassType,
+  Id3v2FrameIdentifier,
+  Id3v2FrameIdentifiers,
   Id3v2Settings,
+  Id3v2UnknownFrame,
   Id3v2UserTextInformationFrame,
+  Mpeg4AppleDataBoxFlagType,
   ReadStyle,
   StringType,
   TagTypes,
@@ -92,23 +96,130 @@ const workIdField = textField("MUSICBRAINZ_WORKID", "MusicBrainz Work Id", { nam
 const artistIdsField = textField("MUSICBRAINZ_ARTISTID", "MusicBrainz Artist Id", { name: "MusicBrainz Artist Id" });
 const albumArtistIdsField = textField("MUSICBRAINZ_ALBUMARTISTID", "MusicBrainz Album Artist Id", { name: "MusicBrainz Album Artist Id" });
 
-// v0.3 8.2. Movement fields as Picard writes them to Vorbis comments.
-// Picard's ID3 frames for them (MVNM, MVIN) are not frames node-taglib-sharp
-// can write, so MP3 leaves them out (FORMAT_FIELDS). A work's catalogue
-// number has no Picard field (CATALOGNUMBER is the release's): it is the
-// plugin's own CLASSICAL_CATALOGUE.
-const movementNameField = textField("MOVEMENTNAME", "MOVEMENTNAME", { name: "MOVEMENTNAME" });
-const movementNumberField = textField("MOVEMENT", "MOVEMENT", { name: "MOVEMENT" });
-const movementTotalField = textField("MOVEMENTTOTAL", "MOVEMENTTOTAL", { name: "MOVEMENTTOTAL" });
-const catalogueField = textField("CLASSICAL_CATALOGUE", "CLASSICAL_CATALOGUE", { name: "CLASSICAL_CATALOGUE" });
+// taglib has no property for these ID3 frames, so they are read and written
+// as their own bytes: a text encoding, then texts separated by a null.
+const isFrame = (frame, name) => frame.frameId.toString() === name;
+function frameTexts(id3, name) {
+  const frame = id3.frames.find((entry) => isFrame(entry, name));
+  if (!frame) return [];
+  // The frame as the file has it, after its 10-byte header. Reading a text
+  // frame's own `text` would make taglib write it back its own way.
+  const bytes = Buffer.from(frame.render(id3.version).toByteArray()).subarray(10);
+  const body = bytes.subarray(1);
+  if (bytes[0] === 0) return body.toString("latin1").split("\0");
+  if (bytes[0] === 3) return body.toString("utf8").split("\0");
+  // UTF-16: each text may start with its byte order.
+  const swapped = bytes[0] === 2 || (body[0] === 0xfe && body[1] === 0xff);
+  const even = Buffer.from(body.subarray(0, body.length - (body.length % 2)));
+  return (swapped ? even.swap16() : even)
+    .toString("utf16le")
+    .split("\0")
+    .map((value) => value.replace(/^\ufeff/, ""));
+}
+const dropFrames = (id3, name) => {
+  for (const frame of id3.frames.filter((entry) => isFrame(entry, name))) id3.removeFrame(frame);
+};
+function setFrameTexts(id3, identifier, values) {
+  dropFrames(id3, identifier.toString());
+  if (!values.length) return;
+  const encoding = id3.version >= 4 ? StringType.UTF8 : StringType.UTF16;
+  const parts = [ByteVector.fromByte(encoding)];
+  values.forEach((value, i) => {
+    if (i) parts.push(ByteVector.getTextDelimiter(encoding));
+    parts.push(ByteVector.fromString(value, encoding));
+  });
+  id3.addFrame(Id3v2UnknownFrame.fromData(identifier, ByteVector.concatenate(...parts)));
+}
 
-// Performers as Picard writes them to Vorbis comments: PERFORMER, one value
-// each, "Name (instrument)". Picard's ID3 frame for them (TMCL) is dropped by
-// node-taglib-sharp when it saves, so MP3 leaves them out (FORMAT_FIELDS).
+// Movement fields as Picard writes them: MOVEMENTNAME, MOVEMENT and
+// MOVEMENTTOTAL in Vorbis comments, the ID3 frames MVNM and MVIN ("2/4"),
+// and Apple's own atoms.
+const MVNM = new Id3v2FrameIdentifier("MVNM", "MVNM", undefined);
+const MVIN = new Id3v2FrameIdentifier("MVIN", "MVIN", undefined);
+const appleBox = (name) => ByteVector.fromString(name, StringType.Latin1);
+// ID3v2.2 has no frame for movements or performers.
+const newerId3 = (file) => (id3Of(file)?.version ?? 4) >= 3;
+
+const movementNameField = {
+  supports: newerId3,
+  read(file) {
+    const id3 = id3Of(file);
+    const apple = appleOf(file);
+    return [xiphOf(file)?.getField("MOVEMENTNAME"), id3 && frameTexts(id3, "MVNM"), apple?.getQuickTimeStrings(appleBox("©mvn"))]
+      .map((values) => texts(values ?? []))
+      .find((values) => values.length) || [];
+  },
+  write(file, values) {
+    xiphOf(file)?.setFieldAsStrings("MOVEMENTNAME", ...values);
+    appleOf(file)?.setQuickTimeStrings(appleBox("©mvn"), values);
+    if (id3Of(file)) setFrameTexts(id3Of(file), MVNM, values);
+  },
+};
+// `part`: 0 the number, 1 the total; ID3 keeps both in one frame.
+const movementCountField = (xiphName, box, part) => ({
+  supports: newerId3,
+  read(file) {
+    const id3 = id3Of(file);
+    const apple = appleOf(file);
+    return [
+      xiphOf(file)?.getField(xiphName),
+      id3 && [(frameTexts(id3, "MVIN")[0] || "").split("/")[part]],
+      apple?.getQuickTimeData(appleBox(box), Mpeg4AppleDataBoxFlagType.ForTempo).map((data) => data.toByteArray().reduce((n, byte) => n * 256 + byte, 0) || ""),
+    ]
+      .map((values) => texts(values ?? []))
+      .find((values) => values.length) || [];
+  },
+  write(file, values) {
+    xiphOf(file)?.setFieldAsStrings(xiphName, ...values);
+    const number = positive(values[0]);
+    appleOf(file)?.setQuickTimeData(appleBox(box), number ? [ByteVector.fromUshort(number)] : [], Mpeg4AppleDataBoxFlagType.ForTempo);
+    const id3 = id3Of(file);
+    if (id3) {
+      const parts = (frameTexts(id3, "MVIN")[0] || "").split("/");
+      parts[part] = values[0] || "";
+      const joined = `${parts[0] || ""}${parts[1] ? `/${parts[1]}` : ""}`;
+      setFrameTexts(id3, MVIN, joined ? [joined] : []);
+    }
+  },
+});
+// A work's catalogue number has no Picard field (CATALOGNUMBER is the
+// release's): it is the plugin's own CLASSICAL_CATALOGUE. Nor has the work a
+// movement belongs to: PARENTWORK.
+const catalogueField = textField("CLASSICAL_CATALOGUE", "CLASSICAL_CATALOGUE", { name: "CLASSICAL_CATALOGUE" });
+const parentWorkField = textField("PARENTWORK", "PARENTWORK", { name: "PARENTWORK" });
+
+// Performers, one value each, "Name (instrument)", as Picard writes them:
+// PERFORMER in Vorbis comments, and in ID3 pairs of instrument and name, in
+// TMCL (ID3v2.4) or IPLS (ID3v2.3, which also holds producers and the
+// like). MP4 has no standard atom: a freeform PERFORMER.
+const NO_INSTRUMENT = "performer";
 const performersField = {
-  read: (file) => texts(xiphOf(file)?.getField("PERFORMER") ?? []),
+  supports: newerId3,
+  read(file) {
+    const xiph = xiphOf(file);
+    if (xiph) return texts(xiph.getField("PERFORMER") ?? []);
+    const apple = appleOf(file);
+    if (apple) return texts(apple.getItunesStrings(ITUNES_MEAN, "PERFORMER") ?? []);
+    const id3 = id3Of(file);
+    if (!id3) return [];
+    const pairs = frameTexts(id3, id3.version >= 4 ? "TMCL" : "TIPL");
+    const out = [];
+    for (let i = 0; i + 1 < pairs.length; i += 2) {
+      const [instrument, name] = [text(pairs[i]), text(pairs[i + 1])];
+      if (name) out.push(instrument && instrument !== NO_INSTRUMENT ? `${name} (${instrument})` : name);
+    }
+    return out;
+  },
   write(file, values) {
     xiphOf(file)?.setFieldAsStrings("PERFORMER", ...values);
+    appleOf(file)?.setItunesStrings(ITUNES_MEAN, "PERFORMER", ...values);
+    const id3 = id3Of(file);
+    if (!id3 || xiphOf(file)) return;
+    const pairs = values.flatMap((value) => {
+      const match = value.match(/^(.*\S)\s*\(([^()]*)\)$/);
+      return match ? [match[2], match[1]] : [NO_INSTRUMENT, value];
+    });
+    setFrameTexts(id3, id3.version >= 4 ? Id3v2FrameIdentifiers.TMCL : Id3v2FrameIdentifiers.TIPL, pairs);
   },
 };
 
@@ -162,8 +273,9 @@ const WRITERS = {
   },
   performers: performersField,
   movementName: movementNameField,
-  movementNumber: movementNumberField,
-  movementTotal: movementTotalField,
+  movementNumber: movementCountField("MOVEMENT", "©mvi", 0),
+  movementTotal: movementCountField("MOVEMENTTOTAL", "©mvc", 1),
+  parentWork: parentWorkField,
   catalogue: catalogueField,
   work: { read: (file) => workField.read(file), write: (file, values) => workField.write(file, values) },
   workId: { read: (file) => workIdField.read(file), write: (file, values) => workIdField.write(file, values) },
@@ -178,18 +290,6 @@ const WRITERS = {
     },
   },
 };
-
-// What each format may be written for classical tags (v0.3 8.2): FLAC, and
-// MP3 without the movement fields and performers (no Picard ID3 frame this
-// library writes). Other formats are listed as unsupported until their
-// round-trip tests pass.
-export const CLASSICAL_FIELDS = ["composer", "composerSort", "work", "movementName", "movementNumber", "movementTotal", "performers", "conductor", "catalogue", "workId"];
-const NOT_ID3 = new Set(["movementName", "movementNumber", "movementTotal", "performers"]);
-export const FORMAT_FIELDS = {
-  ".flac": CLASSICAL_FIELDS,
-  ".mp3": CLASSICAL_FIELDS.filter((field) => !NOT_ID3.has(field)),
-};
-export const writableFields = (filePath) => FORMAT_FIELDS[path.extname(String(filePath || "")).toLowerCase()] || [];
 
 // taglib grows the header of a fragmented MP4 without moving the data offsets
 // its fragments point at, which breaks the audio. Aurral refuses them too.
@@ -236,6 +336,54 @@ export function readValues(filePath, fields) {
   } finally {
     file.dispose();
   }
+}
+
+// The fields of `fields` this file's kind of tag can hold.
+export function supportedFields(filePath, fields) {
+  const file = openFile(filePath);
+  try {
+    return fields.filter((field) => WRITERS[field].supports?.(file) ?? true);
+  } finally {
+    file.dispose();
+  }
+}
+
+// One frame of a file's ID3v2.3 tag, as its bytes after the frame header;
+// null for a tag stored any other way.
+export function rawId3v23Frame(filePath, name) {
+  const fd = openSync(filePath, "r");
+  try {
+    const header = Buffer.alloc(10);
+    readSync(fd, header, 0, 10, 0);
+    // Version 2.3 with no flags: not unsynchronized, no extended header.
+    if (header.toString("latin1", 0, 3) !== "ID3" || header[3] !== 3 || header[5]) return null;
+    const tag = Buffer.alloc(((header[6] & 0x7f) << 21) | ((header[7] & 0x7f) << 14) | ((header[8] & 0x7f) << 7) | (header[9] & 0x7f));
+    readSync(fd, tag, 0, tag.length, 10);
+    for (let at = 0; at + 10 <= tag.length && tag[at]; ) {
+      const size = tag.readUInt32BE(at + 4);
+      if (tag.toString("latin1", at, at + 4) === name) return tag[at + 9] || at + 10 + size > tag.length ? null : Buffer.from(tag.subarray(at + 10, at + 10 + size));
+      at += 10 + size;
+    }
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+// taglib rewrites ID3's musician credits (TMCL) from a list of its own on
+// every save, which drops the ones the file has. It also joins an ID3v2.3
+// file's genres its own way: they are put back as the file's own bytes.
+function keepId3Frames(id3, filePath) {
+  const genres = id3.version === 3 && rawId3v23Frame(filePath, "TCON");
+  const frame = genres && id3.frames.find((entry) => isFrame(entry, "TCON"));
+  if (frame) {
+    id3.removeFrame(frame);
+    id3.addFrame(Id3v2UnknownFrame.fromData(frame.frameId, ByteVector.fromByteArray(genres)));
+  }
+  const setTextFrame = id3.setTextFrame;
+  id3.setTextFrame = (identifier, ...values) => {
+    if (identifier !== Id3v2FrameIdentifiers.TMCL) setTextFrame.call(id3, identifier, ...values);
+  };
 }
 
 // What the plugin needs to know about a file.
@@ -311,6 +459,7 @@ export async function writeTags(filePath, values) {
       file.removeTags(ADDED_TAG_TYPES & ~file.tagTypesOnDisk);
       const id3 = id3Of(file);
       if (id3 && !(file.tagTypesOnDisk & TagTypes.Id3v2)) id3.version = 4;
+      if (id3) keepId3Frames(id3, source);
       for (const field of changed) WRITERS[field].write(file, texts(values[field]));
       file.save();
     } finally {

@@ -25,4 +25,11 @@ export const ADMIN_PAGE_ACTIONS = [
   { id: "classical-conductor-tags", label: "Use the tags", target: "page", admin: true },
 ];
 
-export const PAGE_ACTIONS = [...WORK_PAGE_ACTIONS, ...ADMIN_PAGE_ACTIONS].map((action) => action.id);
+// The page of blanks to fill in (src/fill-page.js), named by its page key.
+export const FILL_PAGE_ACTIONS = [
+  { id: "classical-fill-write", label: "Write these tags", target: "page", admin: true, background: true },
+  { id: "classical-fill-continue", label: "Keep looking", target: "page", admin: true, background: true },
+  { id: "classical-fill-discard", label: "Discard", target: "page", admin: true },
+];
+
+export const PAGE_ACTIONS = [...WORK_PAGE_ACTIONS, ...ADMIN_PAGE_ACTIONS, ...FILL_PAGE_ACTIONS].map((action) => action.id);

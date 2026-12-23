@@ -4014,7 +4014,7 @@ var require_byteVector = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ByteVector = exports.Encoding = exports.StringType = void 0;
     var IConv = require_lib();
-    var fs14 = __require("fs");
+    var fs15 = __require("fs");
     var utils_1 = require_utils();
     var StringType2;
     (function(StringType3) {
@@ -4235,9 +4235,9 @@ var require_byteVector = __commonJS({
        * Creates a {@link ByteVector} using the contents of a file as the data
        * @param path Path to the file to store in the ByteVector
        */
-      static fromPath(path16) {
-        utils_1.Guards.truthy(path16, "path");
-        const fileBuffer = fs14.readFileSync(path16);
+      static fromPath(path17) {
+        utils_1.Guards.truthy(path17, "path");
+        const fileBuffer = fs15.readFileSync(path17);
         return _ByteVector.fromByteArray(fileBuffer);
       }
       /**
@@ -5252,7 +5252,7 @@ var require_stream = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Stream = exports.SeekOrigin = void 0;
-    var fs14 = __require("fs");
+    var fs15 = __require("fs");
     var utils_1 = require_utils();
     var byteVector_1 = require_byteVector();
     var SeekOrigin;
@@ -5267,14 +5267,14 @@ var require_stream = __commonJS({
         this._canWrite = canWrite;
         this._fd = fd;
         this._position = 0;
-        this._length = fs14.fstatSync(fd).size;
+        this._length = fs15.fstatSync(fd).size;
       }
-      static createAsRead(path16) {
-        const fd = fs14.openSync(path16, "r");
+      static createAsRead(path17) {
+        const fd = fs15.openSync(path17, "r");
         return new _Stream(fd, false);
       }
-      static createAsReadWrite(path16) {
-        const fd = fs14.openSync(path16, "r+");
+      static createAsReadWrite(path17) {
+        const fd = fs15.openSync(path17, "r+");
         return new _Stream(fd, true);
       }
       // #endregion
@@ -5300,11 +5300,11 @@ var require_stream = __commonJS({
       // #region Public Methods
       /** @inheritDoc */
       close() {
-        fs14.closeSync(this._fd);
+        fs15.closeSync(this._fd);
       }
       /** @inheritDoc */
       read(buffer, bufferOffset, length) {
-        const bytes = fs14.readSync(this._fd, buffer, bufferOffset, length, this._position);
+        const bytes = fs15.readSync(this._fd, buffer, bufferOffset, length, this._position);
         this._position += bytes;
         return bytes;
       }
@@ -5332,7 +5332,7 @@ var require_stream = __commonJS({
         if (length === this._length) {
           return;
         }
-        fs14.ftruncateSync(this._fd, length);
+        fs15.ftruncateSync(this._fd, length);
         this._length = length;
         if (this._position > this._length) {
           this._position = this._length;
@@ -5347,7 +5347,7 @@ var require_stream = __commonJS({
           throw new Error("Invalid operation: this stream is a read-only stream");
         }
         const origLength = this._length;
-        const bytes = fs14.writeSync(this._fd, buffer, bufferOffset, length, this._position);
+        const bytes = fs15.writeSync(this._fd, buffer, bufferOffset, length, this._position);
         this._position += bytes;
         if (this._position > origLength) {
           this._length = this._position;
@@ -5373,9 +5373,9 @@ var require_fileAbstraction = __commonJS({
        * @param path Path of the file to use in the new instance
        * @throws Error Thrown if `path` is falsy
        */
-      constructor(path16) {
-        utils_1.Guards.truthy(path16, "path");
-        this._name = path16;
+      constructor(path17) {
+        utils_1.Guards.truthy(path17, "path");
+        this._name = path17;
       }
       /** @inheritDoc */
       get name() {
@@ -8655,7 +8655,7 @@ var require_picture = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.PictureLazy = exports.Picture = exports.PictureType = void 0;
-    var path16 = __require("path");
+    var path17 = __require("path");
     var byteVector_1 = require_byteVector();
     var fileAbstraction_1 = require_fileAbstraction();
     var utils_1 = require_utils();
@@ -8700,7 +8700,7 @@ var require_picture = __commonJS({
         utils_1.Guards.truthy(filePath, "filePath");
         const picture = new _Picture();
         picture.data = byteVector_1.ByteVector.fromPath(filePath);
-        picture.filename = path16.basename(filePath);
+        picture.filename = path17.basename(filePath);
         picture.description = picture.filename;
         picture.mimeType = _Picture.getMimeTypeFromFilename(picture.filename);
         picture.type = picture.mimeType.startsWith("image/") ? PictureType.FrontCover : PictureType.NotAPicture;
@@ -9049,7 +9049,7 @@ var require_picture = __commonJS({
         utils_1.Guards.truthy(filePath, "path");
         const picture = new _PictureLazy();
         picture._file = new fileAbstraction_1.LocalFileAbstraction(filePath);
-        picture._filename = path16.basename(filePath);
+        picture._filename = path17.basename(filePath);
         picture._description = picture._filename;
         picture._mimeType = Picture.getMimeTypeFromFilename(picture._filename);
         picture._type = picture._mimeType.startsWith("image/") ? PictureType.FrontCover : PictureType.NotAPicture;
@@ -35206,7 +35206,7 @@ var require_dist = __commonJS({
 });
 
 // src/index.js
-import path15 from "node:path";
+import path16 from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 
 // src/mb.js
@@ -35275,9 +35275,9 @@ async function withLock(dir, staleMs, run, { waitMs = 3e4 } = {}) {
   }
 }
 var Throttle = class {
-  constructor(folder2, intervalMs) {
-    this.lockDir = path.join(folder2, "mb-throttle.lock");
-    this.stateFile = path.join(folder2, "mb-throttle.json");
+  constructor(folder3, intervalMs) {
+    this.lockDir = path.join(folder3, "mb-throttle.lock");
+    this.stateFile = path.join(folder3, "mb-throttle.json");
     this.intervalMs = intervalMs;
   }
   async run(dispatch, { waitMs = 12e4 } = {}) {
@@ -35296,8 +35296,8 @@ var Throttle = class {
   }
 };
 var FileCache = class {
-  constructor(folder2) {
-    this.folder = folder2;
+  constructor(folder3) {
+    this.folder = folder3;
   }
   file(key) {
     const hash = createHash("sha1").update(key).digest("hex");
@@ -35313,15 +35313,15 @@ var FileCache = class {
     });
   }
 };
-async function pruneCache(folder2, maxAgeMs) {
-  const stamp2 = path.join(folder2, ".pruned");
+async function pruneCache(folder3, maxAgeMs) {
+  const stamp2 = path.join(folder3, ".pruned");
   const last2 = (await fs.stat(stamp2).catch(() => null))?.mtimeMs ?? 0;
   if (Date.now() - last2 < 24 * 60 * 6e4) return 0;
-  await fs.mkdir(folder2, { recursive: true });
+  await fs.mkdir(folder3, { recursive: true });
   await fs.writeFile(stamp2, "");
   let removed = 0;
-  for (const dir of await fs.readdir(folder2).catch(() => [])) {
-    const sub = path.join(folder2, dir);
+  for (const dir of await fs.readdir(folder3).catch(() => [])) {
+    const sub = path.join(folder3, dir);
     for (const name of await fs.readdir(sub).catch(() => [])) {
       const file = path.join(sub, name);
       const stat = await fs.stat(file).catch(() => null);
@@ -36701,8 +36701,8 @@ async function clearStaleLock(lockFile, stale, token) {
     await fs2.rm(aside, { force: true });
   }
 }
-async function acquireUpgradeLock(folder2, timeoutMs) {
-  const lockFile = path3.join(folder2, "upgrade.lock");
+async function acquireUpgradeLock(folder3, timeoutMs) {
+  const lockFile = path3.join(folder3, "upgrade.lock");
   const token = randomUUID3();
   const deadline = Date.now() + timeoutMs;
   for (; ; ) {
@@ -36744,10 +36744,10 @@ async function ensureBackupSpace(db, directory, statfs = fs2.statfs) {
       `Not enough disk space to back up the classical database before upgrading: ${mib(needed)} needed, ${mib(free)} free in ${directory}`
     );
 }
-async function openDatabase(folder2, { migrations: migrations2 = migrations, maxVersion = SCHEMA_VERSION, lockTimeoutMs = 30 * 60 * 1e3, statfs } = {}) {
+async function openDatabase(folder3, { migrations: migrations2 = migrations, maxVersion = SCHEMA_VERSION, lockTimeoutMs = 30 * 60 * 1e3, statfs } = {}) {
   const { DatabaseSync } = await import("node:sqlite");
-  await fs2.mkdir(folder2, { recursive: true });
-  const filename = path3.join(folder2, "classical.sqlite");
+  await fs2.mkdir(folder3, { recursive: true });
+  const filename = path3.join(folder3, "classical.sqlite");
   const db = new DatabaseSync(filename);
   const versionOf = () => db.prepare("PRAGMA user_version").get().user_version;
   const pending2 = (version2) => migrations2.filter((migration) => migration.version > version2 && migration.version <= maxVersion);
@@ -36759,7 +36759,7 @@ async function openDatabase(folder2, { migrations: migrations2 = migrations, max
         `Classical schema ${version2} is newer than supported ${maxVersion}; restore a compatible backup`
       );
     if (pending2(version2).length) {
-      const release = await acquireUpgradeLock(folder2, lockTimeoutMs);
+      const release = await acquireUpgradeLock(folder3, lockTimeoutMs);
       try {
         version2 = versionOf();
         if (version2 > maxVersion)
@@ -36769,7 +36769,7 @@ async function openDatabase(folder2, { migrations: migrations2 = migrations, max
         const steps = pending2(version2);
         if (steps.length) {
           db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
-          const backups = path3.join(folder2, "backups");
+          const backups = path3.join(folder3, "backups");
           await ensureBackupSpace(db, backups, statfs);
           await backupDatabase(db, path3.join(backups, `before-v${steps[0].version}-${randomUUID3()}.sqlite`));
           for (const migration of steps) {
@@ -37262,8 +37262,8 @@ var Catalogue = class {
     };
   }
 };
-async function openCatalogue(folder2, options) {
-  const { db, filename } = await openDatabase(folder2, options);
+async function openCatalogue(folder3, options) {
+  const { db, filename } = await openDatabase(folder3, options);
   return new Catalogue(db, filename);
 }
 
@@ -38452,7 +38452,7 @@ function reissueState(c) {
   return { linked, unlinked };
 }
 function groupRecordings(recordings, state = null) {
-  const same4 = (a, b) => {
+  const same5 = (a, b) => {
     if (state && a.performanceId && b.performanceId && a.performanceId !== b.performanceId) {
       const key = performancePair(a.performanceId, b.performanceId);
       if (state.linked.has(key)) return true;
@@ -38462,7 +38462,7 @@ function groupRecordings(recordings, state = null) {
   };
   const groups = [];
   for (const recording of recordings) {
-    const group = groups.find((g) => g.realizations.some((other) => same4(recording, other)));
+    const group = groups.find((g) => g.realizations.some((other) => same5(recording, other)));
     if (group) group.realizations.push(recording);
     else groups.push({ key: recording.id, realizations: [recording] });
   }
@@ -38499,12 +38499,12 @@ function ensureSearchIndex(c, { force = false } = {}) {
   const docs = buildDocuments(c);
   let lockMs = 0;
   const write = (work) => {
-    let locked;
+    let locked2;
     transaction(c.db, () => {
-      locked = performance.now();
+      locked2 = performance.now();
       work();
     });
-    lockMs = Math.max(lockMs, performance.now() - locked);
+    lockMs = Math.max(lockMs, performance.now() - locked2);
   };
   write(() => {
     for (const [table, columns] of Object.entries(TABLES)) {
@@ -39199,9 +39199,9 @@ function saidAgain(tracks) {
   if (ordered.length < 3 || ordered.some((track, i) => i && !followsOn(ordered[i - 1], track))) return false;
   const named = [...Map.groupBy(ordered, pieceName).values()];
   if (named.length < ordered.length - 1) return false;
-  return named.every((same4) => {
-    const lengths = same4.map((track) => Number(track.evidence.durationMs) || 0);
-    return same4.length === 1 || Math.min(...lengths) < Math.max(...lengths) * 0.95;
+  return named.every((same5) => {
+    const lengths = same5.map((track) => Number(track.evidence.durationMs) || 0);
+    return same5.length === 1 || Math.min(...lengths) < Math.max(...lengths) * 0.95;
   });
 }
 var UNNAMED = /^\[?(?:unknown|anonymous|anon\.?)\]?$/i;
@@ -40981,7 +40981,7 @@ function foldRepeatedMovements(catalogue, work, existing, setSubject, actor) {
       })[0] || ""
     ])
   );
-  const same4 = (a, b) => {
+  const same5 = (a, b) => {
     if (trackNumber.get(a.id) && trackNumber.get(b.id) && trackNumber.get(a.id) !== trackNumber.get(b.id)) return false;
     const [pa, pb] = [pieceNumber(a.title, setSubject), pieceNumber(b.title, setSubject)];
     if (pa != null && pb != null && pa !== pb) return false;
@@ -41004,7 +41004,7 @@ function foldRepeatedMovements(catalogue, work, existing, setSubject, actor) {
   }
   let split = null;
   if (runs.length === 1 && runs[0].by.length === 1) {
-    const restart = existing.findIndex((m, i) => i > 0 && same4(existing[0], m));
+    const restart = existing.findIndex((m, i) => i > 0 && same5(existing[0], m));
     if (restart < 1 || existing.length % restart) return false;
     split = runs[0].by[0];
     runs = [];
@@ -41026,7 +41026,7 @@ function foldRepeatedMovements(catalogue, work, existing, setSubject, actor) {
     if (split && run.movements.length !== first.movements.length) return false;
     let from = 0;
     for (const movement of run.movements) {
-      const match2 = first.movements.findIndex((m, i) => i >= from && same4(m, movement));
+      const match2 = first.movements.findIndex((m, i) => i >= from && same5(m, movement));
       if (match2 < 0) return false;
       pairs.push([movement.id, first.movements[match2].id]);
       from = match2 + 1;
@@ -41080,10 +41080,10 @@ var hasManualEdits = (catalogue, ids) => ids.some(
 );
 function transferIdentities(db, keep, drop) {
   for (const row3 of db.prepare("SELECT * FROM external_identity WHERE entity_id=?").all(drop)) {
-    const same4 = db.prepare("SELECT state FROM external_identity WHERE entity_id=? AND provider=? AND record_kind=? AND record_id=?").get(keep, row3.provider, row3.record_kind, row3.record_id);
-    if (same4) {
+    const same5 = db.prepare("SELECT state FROM external_identity WHERE entity_id=? AND provider=? AND record_kind=? AND record_id=?").get(keep, row3.provider, row3.record_kind, row3.record_id);
+    if (same5) {
       db.prepare("DELETE FROM external_identity WHERE entity_id=? AND provider=? AND record_kind=? AND record_id=?").run(drop, row3.provider, row3.record_kind, row3.record_id);
-      if (row3.state === "active" && same4.state !== "active")
+      if (row3.state === "active" && same5.state !== "active")
         db.prepare("UPDATE external_identity SET state='active' WHERE entity_id=? AND provider=? AND record_kind=? AND record_id=?").run(keep, row3.provider, row3.record_kind, row3.record_id);
     } else
       db.prepare("UPDATE external_identity SET entity_id=? WHERE entity_id=? AND provider=? AND record_kind=? AND record_id=?").run(keep, drop, row3.provider, row3.record_kind, row3.record_id);
@@ -41444,7 +41444,7 @@ function mergeTwinWorks(catalogue, albumId, actor) {
     ];
     const matches = few.map((m) => {
       const near = many.filter((other) => m.text && other.text && (m.index == null || other.index == null || m.index === other.index));
-      return fits.map((fit3) => near.find((other) => fit3(m, other))).find(Boolean);
+      return fits.map((fit4) => near.find((other) => fit4(m, other))).find(Boolean);
     });
     const exact = few.reduce((sum, m, i) => sum + (matches[i] && matches[i].text.startsWith(m.text.split(" ").slice(0, 3).join(" ")) ? named(m).length : 0), 0);
     const own = few.filter((m, i) => matches[i] && m.text.split(" ").some((word) => word.length > 3 && !FORM_WORD.test(word) && !BARE_TEMPO.test(word) && !/^(?:molto|assai|troppo|moto|brio|agitato|espressivo|poco|quasi|tempo)$/.test(word) && ` ${matches[i].text} `.includes(` ${word} `))).length;
@@ -42985,12 +42985,12 @@ function tidyMovements(catalogue, albumId, actor) {
       const spots = placesIn(movements);
       for (const [i, movement] of movements.entries()) {
         const spelled = spots && movements.slice(0, i).find((m, j) => m && spots[j] === spots[i]);
-        const same4 = spelled || movement.index && movements.slice(0, i).find((m) => m && m.index === movement.index && Boolean(m.piece) === Boolean(movement.piece) && m.text && (m.text === movement.text || sameNameAbbreviated(m.title, movement.title)));
-        if (!same4 || holdsBoth.get(same4.id, movement.id)) continue;
-        db.prepare("UPDATE realization_item SET movement_id=? WHERE movement_id=?").run(same4.id, movement.id);
-        db.prepare("UPDATE recording_content SET movement_id=? WHERE movement_id=?").run(same4.id, movement.id);
+        const same5 = spelled || movement.index && movements.slice(0, i).find((m) => m && m.index === movement.index && Boolean(m.piece) === Boolean(movement.piece) && m.text && (m.text === movement.text || sameNameAbbreviated(m.title, movement.title)));
+        if (!same5 || holdsBoth.get(same5.id, movement.id)) continue;
+        db.prepare("UPDATE realization_item SET movement_id=? WHERE movement_id=?").run(same5.id, movement.id);
+        db.prepare("UPDATE recording_content SET movement_id=? WHERE movement_id=?").run(same5.id, movement.id);
         db.prepare("DELETE FROM relation WHERE kind='movement' AND source_id=? AND target_id=?").run(work, movement.id);
-        transferIdentities(db, same4.id, movement.id);
+        transferIdentities(db, same5.id, movement.id);
         db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id=?").run(Date.now(), Date.now(), movement.id);
         movements[i] = null;
         merged++;
@@ -43297,12 +43297,12 @@ function sameCredits(last2, heading, names) {
   const these = new Set(names.map(words4));
   if (last2.names.length === these.size && last2.names.every((name) => these.has(name))) return true;
   const shared = last2.names.filter((name) => these.has(name));
-  const same4 = shared.length > 0 && Boolean(catalogueNumber(last2.title)) && catalogueNumber(last2.title) === catalogueNumber(heading);
-  if (same4) {
+  const same5 = shared.length > 0 && Boolean(catalogueNumber(last2.title)) && catalogueNumber(last2.title) === catalogueNumber(heading);
+  if (same5) {
     last2.composer = last2.credited.filter((name) => shared.includes(words4(name))).join(", ");
     last2.names = shared;
   }
-  return same4;
+  return same5;
 }
 function pieceGroups(c, album, following) {
   const rows = c.db.prepare(
@@ -43586,8 +43586,8 @@ function applyWorkMutation(c, change, user) {
 }
 
 // src/model/album-groups.js
-import fs6 from "node:fs/promises";
-import path8 from "node:path";
+import fs8 from "node:fs/promises";
+import path10 from "node:path";
 
 // src/model/forms.js
 var COMPOUND = "[a-z]*";
@@ -43741,281 +43741,192 @@ function parsePageKey(page) {
 var workIdOf = (page) => parsePageKey(page)?.workId ?? null;
 
 // src/model/album-scan.js
-import { createHash as createHash5, randomUUID as randomUUID9 } from "node:crypto";
-import fs5 from "node:fs/promises";
+import { createHash as createHash5, randomUUID as randomUUID11 } from "node:crypto";
+import fs7 from "node:fs/promises";
+import path9 from "node:path";
+
+// src/fill-tags.js
+import { randomUUID as randomUUID9 } from "node:crypto";
+import fs6 from "node:fs";
+import fsp from "node:fs/promises";
 import path7 from "node:path";
 
-// src/tags.js
-var import_node_taglib_sharp = __toESM(require_dist(), 1);
-import { randomUUID as randomUUID6 } from "node:crypto";
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+// src/fingerprint.js
+import { createHash as createHash3 } from "node:crypto";
+import { createReadStream } from "node:fs";
 import fs3 from "node:fs/promises";
-import path5 from "node:path";
-import_node_taglib_sharp.Id3v2Settings.useNumericGenres = false;
-var READ_STYLE = import_node_taglib_sharp.ReadStyle.None | import_node_taglib_sharp.ReadStyle.PictureLazy;
-var READ_WITH_PROPERTIES = import_node_taglib_sharp.ReadStyle.Average | import_node_taglib_sharp.ReadStyle.PictureLazy;
-var ADDED_TAG_TYPES = import_node_taglib_sharp.TagTypes.Id3v1 | import_node_taglib_sharp.TagTypes.Ape | import_node_taglib_sharp.TagTypes.MovieId | import_node_taglib_sharp.TagTypes.DivX;
-var ITUNES_MEAN = "com.apple.iTunes";
-var MUSICBRAINZ_UFID_OWNER = "http://musicbrainz.org";
-var AUDIO_EXTENSIONS = /* @__PURE__ */ new Set([".flac", ".mp3", ".m4a", ".mp4", ".ogg", ".oga", ".opus"]);
-var isAudioPath = (file) => AUDIO_EXTENSIONS.has(path5.extname(file).toLowerCase());
-var text4 = (value) => value == null ? "" : String(value).trim();
-var texts = (value) => (Array.isArray(value) ? value : [value]).map(text4).filter(Boolean);
-var positive2 = (value) => {
-  const number = Number(value);
-  return Number.isSafeInteger(number) && number > 0 ? number : 0;
-};
-var xiphOf = (file) => file.getTag(import_node_taglib_sharp.TagTypes.Xiph, false);
-var id3Of = (file) => file.getTag(import_node_taglib_sharp.TagTypes.Id3v2, false);
-var appleOf = (file) => file.getTag(import_node_taglib_sharp.TagTypes.Apple, false);
-function userTextFrames(id3, description) {
-  const wanted = description.toLowerCase();
-  return id3.getFramesByClassType(import_node_taglib_sharp.Id3v2FrameClassType.UserTextInformationFrame).filter((frame) => frame.description.toLowerCase() === wanted);
+var AUDIO_PREFIX = "audio-sha256-v2:";
+var CONTAINER_PREFIX = "file-sha256-v1:";
+var tagSensitive = (fingerprint2) => typeof fingerprint2 === "string" && fingerprint2.startsWith(CONTAINER_PREFIX);
+async function readAt(handle, position, length) {
+  const buffer = Buffer.alloc(length);
+  const { bytesRead } = await handle.read(buffer, 0, length, position);
+  return buffer.subarray(0, bytesRead);
 }
-function textField(xiphName, id3Description, apple) {
-  const box = apple.box ? import_node_taglib_sharp.ByteVector.fromString(apple.box, import_node_taglib_sharp.StringType.Latin1) : null;
-  return {
-    read(file) {
-      const xiph = xiphOf(file);
-      const id3 = id3Of(file);
-      const appleTag = appleOf(file);
-      for (const values of [
-        xiph?.getField(xiphName),
-        id3 && userTextFrames(id3, id3Description).flatMap((frame) => frame.text || []),
-        appleTag && (box ? appleTag.getQuickTimeStrings(box) : appleTag.getItunesStrings(ITUNES_MEAN, apple.name))
-      ]) {
-        const found = texts(values ?? []);
-        if (found.length) return found;
+var synchsafe = (b, offset) => (b[offset] & 127) << 21 | (b[offset + 1] & 127) << 14 | (b[offset + 2] & 127) << 7 | b[offset + 3] & 127;
+async function skipId3v2(handle, start, size) {
+  let position = start;
+  while (position + 10 <= size) {
+    const header = await readAt(handle, position, 10);
+    if (header.length < 10 || header.toString("latin1", 0, 3) !== "ID3") break;
+    const footer = header[5] & 16 ? 10 : 0;
+    position += 10 + synchsafe(header, 6) + footer;
+  }
+  return position;
+}
+async function trailingTagStart(handle, start, size) {
+  let end = size;
+  for (let changed = true; changed && end > start; ) {
+    changed = false;
+    if (end - start >= 128) {
+      const tail = await readAt(handle, end - 128, 3);
+      if (tail.toString("latin1") === "TAG") {
+        end -= 128;
+        changed = true;
+        continue;
       }
-      return [];
-    },
-    write(file, values) {
-      const xiph = xiphOf(file);
-      if (xiph) xiph.setFieldAsStrings(xiphName, ...values);
-      const appleTag = appleOf(file);
-      if (appleTag) {
-        if (box) appleTag.setQuickTimeStrings(box, values);
-        else appleTag.setItunesStrings(ITUNES_MEAN, apple.name, ...values);
-      }
-      const id3 = id3Of(file);
-      if (id3) {
-        for (const frame of userTextFrames(id3, id3Description)) id3.removeFrame(frame);
-        if (values.length) {
-          const frame = import_node_taglib_sharp.Id3v2UserTextInformationFrame.fromDescription(id3Description);
-          frame.text = values;
-          id3.addFrame(frame);
+    }
+    if (end - start >= 32) {
+      const footer = await readAt(handle, end - 32, 32);
+      if (footer.toString("latin1", 0, 8) === "APETAGEX") {
+        const tagSize = footer.readUInt32LE(12);
+        const hasHeader = (footer.readUInt32LE(20) & 2147483648) !== 0;
+        const total = tagSize + (hasHeader ? 32 : 0);
+        if (total > 0 && total <= end - start) {
+          end -= total;
+          changed = true;
         }
       }
     }
-  };
-}
-var workField = textField("WORK", "WORK", { box: "\xA9wrk" });
-var workIdField = textField("MUSICBRAINZ_WORKID", "MusicBrainz Work Id", { name: "MusicBrainz Work Id" });
-var artistIdsField = textField("MUSICBRAINZ_ARTISTID", "MusicBrainz Artist Id", { name: "MusicBrainz Artist Id" });
-var albumArtistIdsField = textField("MUSICBRAINZ_ALBUMARTISTID", "MusicBrainz Album Artist Id", { name: "MusicBrainz Album Artist Id" });
-var movementNameField = textField("MOVEMENTNAME", "MOVEMENTNAME", { name: "MOVEMENTNAME" });
-var movementNumberField = textField("MOVEMENT", "MOVEMENT", { name: "MOVEMENT" });
-var movementTotalField = textField("MOVEMENTTOTAL", "MOVEMENTTOTAL", { name: "MOVEMENTTOTAL" });
-var catalogueField = textField("CLASSICAL_CATALOGUE", "CLASSICAL_CATALOGUE", { name: "CLASSICAL_CATALOGUE" });
-var performersField = {
-  read: (file) => texts(xiphOf(file)?.getField("PERFORMER") ?? []),
-  write(file, values) {
-    xiphOf(file)?.setFieldAsStrings("PERFORMER", ...values);
   }
-};
-var WRITERS = {
-  title: {
-    read: (file) => texts(file.tag.title),
-    write: (file, values) => file.tag.title = values[0] ?? void 0
-  },
-  artist: {
-    read: (file) => texts(file.tag.performers),
-    write: (file, values) => file.tag.performers = values
-  },
-  // A FLAC file's ALBUMARTIST alone. Some taggers also write ALBUM ARTIST
-  // (albumArtistSpaced), and a file can disagree with itself: taglib reads
-  // ALBUMARTIST, but Aurral takes whichever of the two comes first in the
-  // file and files the album under that name. Each is read, written and kept for Remove on its own.
-  // taglib's setter also writes ALBUM ARTIST and ENSEMBLE when present; they
-  // are put back, so writing this field changes only ALBUMARTIST.
-  albumArtist: {
-    read(file) {
-      const xiph = xiphOf(file);
-      return xiph ? texts(xiph.getField("ALBUMARTIST") ?? []) : texts(file.tag.albumArtists);
-    },
-    write(file, values) {
-      const xiph = xiphOf(file);
-      const kept = xiph ? ["ALBUM ARTIST", "ENSEMBLE"].filter((name) => xiph.fieldNames.includes(name)).map((name) => [name, xiph.getField(name)]) : [];
-      file.tag.albumArtists = values;
-      for (const [name, old] of kept) xiph.setFieldAsStrings(name, ...old);
+  return end;
+}
+async function flacAudioStart(handle, start, size) {
+  let position = start + 4;
+  for (; ; ) {
+    const header = await readAt(handle, position, 4);
+    if (header.length < 4) return null;
+    const last2 = (header[0] & 128) !== 0;
+    const length = header.readUIntBE(1, 3);
+    position += 4 + length;
+    if (position > size) return null;
+    if (last2) return position;
+  }
+}
+async function wavRanges(handle, size) {
+  const ranges = [];
+  let position = 12;
+  while (position + 8 <= size) {
+    const header = await readAt(handle, position, 8);
+    if (header.length < 8) break;
+    const id = header.toString("latin1", 0, 4);
+    const length = header.readUInt32LE(4);
+    const body = position + 8;
+    if (id === "fmt " || id === "data")
+      ranges.push([body, Math.min(size, body + length)]);
+    position = body + length + length % 2;
+  }
+  return ranges.some(([s, e]) => e > s) ? ranges : null;
+}
+async function mp4Ranges(handle, size) {
+  const ranges = [];
+  for (let position = 0; position + 8 <= size; ) {
+    const header = await readAt(handle, position, 16);
+    let length = header.readUInt32BE(0);
+    let headerSize = 8;
+    if (length === 1) {
+      if (header.length < 16) return null;
+      length = Number(header.readBigUInt64BE(8));
+      headerSize = 16;
+    } else if (length === 0) {
+      length = size - position;
     }
-  },
-  albumArtistSpaced: {
-    read: (file) => texts(xiphOf(file)?.getField("ALBUM ARTIST") ?? []),
-    write(file, values) {
-      xiphOf(file)?.setFieldAsStrings("ALBUM ARTIST", ...values);
+    if (length < headerSize || length > size - position) return null;
+    if (header.toString("latin1", 4, 8) === "mdat" && length > headerSize) {
+      ranges.push([position + headerSize, position + length]);
     }
-  },
-  // MUSICBRAINZ_ALBUMARTISTID as the file has it (one value, or one per artist).
-  albumArtistIds: { read: (file) => albumArtistIdsField.read(file), write: (file, values) => albumArtistIdsField.write(file, values) },
-  composer: {
-    read: (file) => texts(file.tag.composers),
-    write: (file, values) => file.tag.composers = values
-  },
-  composerSort: {
-    read: (file) => texts(file.tag.composersSort),
-    write: (file, values) => file.tag.composersSort = values
-  },
-  conductor: {
-    read: (file) => texts(file.tag.conductor),
-    write: (file, values) => file.tag.conductor = values[0] ?? void 0
-  },
-  performers: performersField,
-  movementName: movementNameField,
-  movementNumber: movementNumberField,
-  movementTotal: movementTotalField,
-  catalogue: catalogueField,
-  work: { read: (file) => workField.read(file), write: (file, values) => workField.write(file, values) },
-  workId: { read: (file) => workIdField.read(file), write: (file, values) => workIdField.write(file, values) },
-  recordingMbid: {
-    read: (file) => texts(file.tag.musicBrainzTrackId),
-    write: (file, values) => {
-      const id3 = id3Of(file);
-      for (const frame of id3?.getFramesByClassType(import_node_taglib_sharp.Id3v2FrameClassType.UniqueFileIdentifierFrame) || []) {
-        if (frame.owner === MUSICBRAINZ_UFID_OWNER) id3.removeFrame(frame);
+    position += length;
+  }
+  return ranges.length ? ranges : null;
+}
+async function oggFingerprint(handle, size) {
+  const hash = createHash3("sha256");
+  let serial;
+  let packet = 0;
+  for (let position = 0; position < size; ) {
+    const header = await readAt(handle, position, 27);
+    if (header.length !== 27 || header.toString("latin1", 0, 4) !== "OggS" || header[4] !== 0) return null;
+    const currentSerial = header.readUInt32LE(14);
+    serial ??= currentSerial;
+    if (serial !== currentSerial) return null;
+    const segments = await readAt(handle, position + 27, header[26]);
+    if (segments.length !== header[26]) return null;
+    const length = segments.reduce((total, bytes) => total + bytes, 0);
+    const body = await readAt(handle, position + 27 + segments.length, length);
+    if (body.length !== length) return null;
+    let offset = 0;
+    for (const bytes of segments) {
+      if (packet !== 1) {
+        hash.update(Buffer.from([bytes]));
+        hash.update(body.subarray(offset, offset + bytes));
       }
-      file.tag.musicBrainzTrackId = values[0] ?? void 0;
+      if (bytes < 255) packet++;
+      offset += bytes;
     }
+    position += 27 + segments.length + length;
   }
-};
-var CLASSICAL_FIELDS = ["composer", "composerSort", "work", "movementName", "movementNumber", "movementTotal", "performers", "conductor", "catalogue", "workId"];
-var NOT_ID3 = /* @__PURE__ */ new Set(["movementName", "movementNumber", "movementTotal", "performers"]);
-var FORMAT_FIELDS = {
-  ".flac": CLASSICAL_FIELDS,
-  ".mp3": CLASSICAL_FIELDS.filter((field) => !NOT_ID3.has(field))
-};
-function isFragmentedMp4(filePath) {
-  const fd = openSync(filePath, "r");
+  return packet > 2 ? `${AUDIO_PREFIX}${hash.digest("hex")}` : null;
+}
+async function audioRanges(file, extended) {
+  const handle = await fs3.open(file, "r");
   try {
-    const size = fstatSync(fd).size;
-    const header = Buffer.alloc(16);
-    for (let offset = 0; offset + 8 <= size; ) {
-      readSync(fd, header, 0, 16, offset);
-      const type = header.toString("latin1", 4, 8);
-      if (offset === 0 && type !== "ftyp") return false;
-      if (type === "moof") return true;
-      const boxSize = header.readUInt32BE(0);
-      const length = boxSize === 1 ? Number(header.readBigUInt64BE(8)) : boxSize === 0 ? size - offset : boxSize;
-      if (length < 8) return false;
-      offset += length;
+    const { size } = await handle.stat();
+    const magic = await readAt(handle, 0, 12);
+    if (extended && magic.toString("latin1", 4, 8) === "ftyp")
+      return await mp4Ranges(handle, size);
+    if (extended && magic.toString("latin1", 0, 4) === "OggS")
+      return await oggFingerprint(handle, size);
+    if (magic.toString("latin1", 0, 4) === "RIFF" && magic.toString("latin1", 8, 12) === "WAVE")
+      return await wavRanges(handle, size);
+    const start = await skipId3v2(handle, 0, size);
+    const head = await readAt(handle, start, 4);
+    if (head.toString("latin1") === "fLaC") {
+      const audio = await flacAudioStart(handle, start, size);
+      return audio == null ? null : [[audio, size]];
     }
-    return false;
+    if (head.length >= 2 && head[0] === 255 && (head[1] & 224) === 224) {
+      const end = await trailingTagStart(handle, start, size);
+      return end > start ? [[start, end]] : null;
+    }
+    return null;
   } finally {
-    closeSync(fd);
+    await handle.close();
   }
 }
-var UnsupportedFormat = class extends Error {
-};
-function openFile(filePath, readStyle = READ_STYLE, asPath = filePath) {
-  if (!isAudioPath(asPath)) throw new UnsupportedFormat(`can't tag ${path5.extname(asPath) || "this kind of"} files`);
-  if (isFragmentedMp4(filePath)) throw new UnsupportedFormat("can't tag fragmented MP4 files");
-  try {
-    return import_node_taglib_sharp.File.createFromPath(filePath, `taglib/${path5.extname(asPath).slice(1).toLowerCase()}`, readStyle);
-  } catch (error) {
-    if (/unsupported format/i.test(String(error?.message))) throw new UnsupportedFormat("can't tag this kind of file");
-    throw error;
+async function hashRanges(file, ranges) {
+  const hash = createHash3("sha256");
+  for (const [start, end] of ranges) {
+    if (end <= start) continue;
+    for await (const bytes of createReadStream(file, { start, end: end - 1 }))
+      hash.update(bytes);
   }
+  return hash.digest("hex");
 }
-function readValues(filePath, fields) {
-  const file = openFile(filePath);
+async function fingerprint(file, { extended = false } = {}) {
+  let ranges = null;
   try {
-    return Object.fromEntries(fields.map((field) => [field, WRITERS[field].read(file)]));
-  } finally {
-    file.dispose();
+    ranges = await audioRanges(file, extended);
+  } catch {
+    ranges = null;
   }
-}
-function readTags(filePath) {
-  const file = openFile(filePath, READ_WITH_PROPERTIES);
-  try {
-    const tag = file.tag;
-    return {
-      title: text4(tag.title),
-      artist: text4(tag.performers?.[0]),
-      albumArtist: text4(tag.albumArtists?.[0]),
-      album: text4(tag.album),
-      recordingMbid: text4(tag.musicBrainzTrackId),
-      releaseMbid: text4(tag.musicBrainzReleaseId),
-      releaseGroupMbid: text4(tag.musicBrainzReleaseGroupId),
-      // Every album artist ID: taglib's own property has only the first.
-      albumArtistMbids: [...new Set([...albumArtistIdsField.read(file), text4(tag.musicBrainzReleaseArtistId)].flatMap((v) => texts(v.split(/[;/]/))))],
-      artistMbids: artistIdsField.read(file).flatMap((value) => texts(value.split(/[;/]/))),
-      conductor: text4(tag.conductor),
-      // Vorbis PERFORMER, one value a performer, often with the instrument
-      // in brackets: "Martha Argerich (piano)".
-      performers: texts(xiphOf(file)?.getField("PERFORMER") ?? []),
-      genres: texts(tag.genres ?? []).flatMap((genre) => texts(genre.split(";"))),
-      composer: texts(tag.composers ?? []),
-      work: workField.read(file)[0] ?? "",
-      // Some taggers put the work here and leave WORK empty.
-      grouping: text4(tag.grouping),
-      workId: workIdField.read(file)[0] ?? "",
-      trackNumber: positive2(tag.track),
-      discNumber: positive2(tag.disc),
-      durationMs: Math.round(file.properties?.durationMilliseconds || 0),
-      year: Number.isSafeInteger(tag.year) && tag.year > 0 ? tag.year : null,
-      label: text4(tag.publisher)
-    };
-  } finally {
-    file.dispose();
-  }
-}
-var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var stored = (file, values) => appleOf(file) && !xiphOf(file) ? texts(values.join("; ").split(";")) : values;
-var sameOnFile = (file, read, wanted) => same(stored(file, read), stored(file, wanted));
-async function writeTags(filePath, values) {
-  const source = path5.resolve(filePath);
-  const preview = openFile(source);
-  let changed;
-  try {
-    changed = Object.keys(values).filter((field) => !sameOnFile(preview, WRITERS[field].read(preview), texts(values[field])));
-  } finally {
-    preview.dispose();
-  }
-  if (!changed.length) return [];
-  const extension = path5.extname(source);
-  const working = path5.join(path5.dirname(source), `.${path5.basename(source, extension)}.${randomUUID6()}.tagging`);
-  await fs3.copyFile(source, working, fs3.constants.COPYFILE_FICLONE);
-  try {
-    const file = openFile(working, READ_STYLE, source);
-    try {
-      file.removeTags(ADDED_TAG_TYPES & ~file.tagTypesOnDisk);
-      const id3 = id3Of(file);
-      if (id3 && !(file.tagTypesOnDisk & import_node_taglib_sharp.TagTypes.Id3v2)) id3.version = 4;
-      for (const field of changed) WRITERS[field].write(file, texts(values[field]));
-      file.save();
-    } finally {
-      file.dispose();
-    }
-    const verified = openFile(working, READ_STYLE, source);
-    try {
-      for (const field of changed) {
-        if (!sameOnFile(verified, WRITERS[field].read(verified), texts(values[field])))
-          throw new Error(`Tag verification failed for ${field}`);
-      }
-    } finally {
-      verified.dispose();
-    }
-    await fs3.rename(working, source);
-  } catch (error) {
-    await fs3.rm(working, { force: true }).catch(() => {
-    });
-    throw error;
-  }
-  return changed;
+  if (typeof ranges === "string") return ranges;
+  if (ranges) return `${AUDIO_PREFIX}${await hashRanges(file, ranges)}`;
+  const { size } = await fs3.stat(file);
+  return `${CONTAINER_PREFIX}${await hashRanges(file, [[0, size]])}`;
 }
 
 // src/model/jobs.js
-import { randomUUID as randomUUID7 } from "node:crypto";
+import { randomUUID as randomUUID6 } from "node:crypto";
 var ModelJobs = class _ModelJobs {
   constructor(catalogue) {
     this.db = catalogue.db;
@@ -44028,7 +43939,7 @@ var ModelJobs = class _ModelJobs {
         "SELECT id FROM model_job WHERE key=? AND state IN ('queued','running','retry')"
       ).get(key);
       if (existing) return existing.id;
-      const id = randomUUID7();
+      const id = randomUUID6();
       this.db.prepare(
         `INSERT INTO model_job(id,type,key,input,state,max_attempts,created_at)
         VALUES (?,?,?,?,'queued',?,?)`
@@ -44166,182 +44077,1748 @@ var ModelJobs = class _ModelJobs {
   }
 };
 
-// src/model/reconcile.js
-import { randomUUID as randomUUID8 } from "node:crypto";
-
-// src/fingerprint.js
-import { createHash as createHash3 } from "node:crypto";
-import { createReadStream } from "node:fs";
-import fs4 from "node:fs/promises";
-var AUDIO_PREFIX = "audio-sha256-v2:";
-var CONTAINER_PREFIX = "file-sha256-v1:";
-var tagSensitive = (fingerprint2) => typeof fingerprint2 === "string" && fingerprint2.startsWith(CONTAINER_PREFIX);
-async function readAt(handle, position, length) {
-  const buffer = Buffer.alloc(length);
-  const { bytesRead } = await handle.read(buffer, 0, length, position);
-  return buffer.subarray(0, bytesRead);
+// src/model/performer-lookup.js
+var PERFORMERS = "performer_lookup";
+var LOOKUP_VERSION = "p3";
+var PERFORMERS_PRIORITY = -1;
+var RETRY_MS = 60 * 60 * 1e3;
+var UNCHECKED = `WITH first AS (
+  SELECT p.id AS performance,p.data AS data,
+    (SELECT json_extract(t.evidence,'$.hints.recordingMbid') FROM relation pw
+       JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id
+       JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+     WHERE pw.kind='performance_work' AND pw.source_id=p.id AND coalesce(json_extract(t.evidence,'$.hints.recordingMbid'),'')!=''
+     ORDER BY r.id,i.sequence LIMIT 1) AS recording
+  FROM entity p WHERE p.kind='performance' AND p.deleted_at IS NULL)
+SELECT performance,recording FROM first
+WHERE recording IS NOT NULL AND coalesce(json_extract(data,'$.performersChecked'),'')!=?||':'||recording`;
+function uncheckedPerformances(catalogue) {
+  return catalogue.db.prepare(`${UNCHECKED} ORDER BY performance`).all(LOOKUP_VERSION);
 }
-var synchsafe = (b, offset) => (b[offset] & 127) << 21 | (b[offset + 1] & 127) << 14 | (b[offset + 2] & 127) << 7 | b[offset + 3] & 127;
-async function skipId3v2(handle, start, size) {
-  let position = start;
-  while (position + 10 <= size) {
-    const header = await readAt(handle, position, 10);
-    if (header.length < 10 || header.toString("latin1", 0, 3) !== "ID3") break;
-    const footer = header[5] & 16 ? 10 : 0;
-    position += 10 + synchsafe(header, 6) + footer;
+function enqueuePerformersIfIdle(catalogue) {
+  const db = catalogue.db;
+  if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
+  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(PERFORMERS, Date.now() - RETRY_MS)) return false;
+  if (!db.prepare(`${UNCHECKED} LIMIT 1`).get(LOOKUP_VERSION)) return false;
+  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(PERFORMERS);
+  new ModelJobs(catalogue).enqueue(PERFORMERS, `${PERFORMERS}:${LOOKUP_VERSION}:${Date.now()}`, { priority: PERFORMERS_PRIORITY }, { maxAttempts: 5 });
+  return true;
+}
+var NOT_INSTRUMENTS = /* @__PURE__ */ new Set(["solo", "guest", "additional", "co", "assistant", "executive", "minor", "task"]);
+var capital = (value) => value ? value[0].toUpperCase() + value.slice(1) : value;
+var kindOf = (artist) => {
+  const type = String(artist?.type || "").toLowerCase();
+  if (type === "person" || type === "character") return "person";
+  if (["orchestra", "choir", "group"].includes(type)) return "ensemble";
+  return ENSEMBLE.test(artist?.name || "") ? "ensemble" : "person";
+};
+var ensembleRole2 = (artist) => {
+  const type = String(artist?.type || "").toLowerCase();
+  if (type === "orchestra" || /\b(orchestr\w*|philharmoni\w*|symphon\w*|sinfoni\w*|staatskapelle)\b/i.test(artist?.name || "")) return "orchestra";
+  if (type === "choir" || /\b(choir\w*|chor\w*|coro|chorus|singers|voices)\b/i.test(artist?.name || "")) return "choir";
+  return "ensemble";
+};
+function recordingPerformers(recording, { composerIds = [] } = {}) {
+  const out = [];
+  const add = (artist, role, instrument = null) => {
+    if (!artist?.id) return;
+    const kind = kindOf(artist);
+    const fitted = kind === "ensemble" ? ensembleRole2(artist) : ["orchestra", "choir", "ensemble"].includes(role) ? "performer" : role;
+    const key = `${artist.id}|${fitted}|${instrument || ""}`;
+    if (out.some((entry) => `${entry.artist.id}|${entry.role}|${entry.instrument || ""}` === key)) return;
+    out.push({ artist, kind, role: fitted, instrument: kind === "ensemble" ? null : instrument });
+  };
+  for (const rel of recording?.relations || []) {
+    if (!rel.artist) continue;
+    const attributes = (rel.attributes || []).map((value) => String(value).toLowerCase());
+    if (rel.type === "conductor") add(rel.artist, "conductor");
+    else if (rel.type === "performing orchestra") add(rel.artist, "orchestra");
+    else if (rel.type === "instrument") {
+      const role = attributes.includes("solo") ? "soloist" : "performer";
+      const played = attributes.filter((value) => !NOT_INSTRUMENTS.has(value));
+      if (!played.length) add(rel.artist, role);
+      for (const instrument of played) add(rel.artist, role, capital(instrument));
+    } else if (rel.type === "vocal") {
+      const voice = attributes.filter((value) => !NOT_INSTRUMENTS.has(value)).map((value) => value.replace(/\s+vocals?$/, ""))[0];
+      if (voice === "choir") add(rel.artist, "choir");
+      else add(rel.artist, attributes.includes("solo") ? "soloist" : "performer", capital(voice && voice !== "lead" ? voice : "voice"));
+    } else if (rel.type === "performer") add(rel.artist, "performer");
   }
-  return position;
+  if (!out.length) {
+    for (const credit of recording?.["artist-credit"] || []) if (!composerIds.includes(credit.artist?.id)) add(credit.artist, "performer");
+  }
+  return out.filter((entry) => entry.instrument || !out.some((other) => other !== entry && other.artist.id === entry.artist.id && other.instrument));
 }
-async function trailingTagStart(handle, start, size) {
-  let end = size;
-  for (let changed = true; changed && end > start; ) {
-    changed = false;
-    if (end - start >= 128) {
-      const tail = await readAt(handle, end - 128, 3);
-      if (tail.toString("latin1") === "TAG") {
-        end -= 128;
-        changed = true;
-        continue;
-      }
+function replacePerformers(catalogue, performance2, performers, { index = null, metadata = null } = {}) {
+  const db = catalogue.db;
+  return transaction(db, () => {
+    const roles2 = [...PERFORMING_ROLES];
+    const touched = db.prepare(`SELECT 1 FROM credit WHERE target_id=? AND role IN (${roles2.map(() => "?").join(",")}) AND (source='manual' OR state='removed') LIMIT 1`).get(performance2, ...roles2);
+    if (touched || !performers.length) return 0;
+    db.prepare(`DELETE FROM credit WHERE target_id=? AND source='derived' AND role IN (${roles2.map(() => "?").join(",")})`).run(performance2, ...roles2);
+    index ??= contributorIndex(catalogue);
+    metadata ??= new Metadata(catalogue);
+    let position = db.prepare("SELECT coalesce(max(position),0) AS n FROM credit WHERE target_id=?").get(performance2).n;
+    let added = 0;
+    for (const entry of performers) {
+      const contributor = contributorFor(catalogue, index, entry.name, { kind: entry.kind, mbid: entry.mbid, metadata });
+      if (!contributor) continue;
+      const exists = db.prepare("SELECT 1 FROM credit WHERE target_id=? AND contributor_id=? AND role=? AND instrument IS ? AND state='active'").get(performance2, contributor, entry.role, entry.instrument);
+      if (exists) continue;
+      catalogue.credit(performance2, contributor, entry.role, { instrument: entry.instrument, position: ++position, source: "provider" });
+      added++;
     }
-    if (end - start >= 32) {
-      const footer = await readAt(handle, end - 32, 32);
-      if (footer.toString("latin1", 0, 8) === "APETAGEX") {
-        const tagSize = footer.readUInt32LE(12);
-        const hasHeader = (footer.readUInt32LE(20) & 2147483648) !== 0;
-        const total = tagSize + (hasHeader ? 32 : 0);
-        if (total > 0 && total <= end - start) {
-          end -= total;
-          changed = true;
+    return added;
+  });
+}
+var WRITING = /* @__PURE__ */ new Set(["composer", "writer", "lyricist", "librettist", "translator", "reconstructed by", "revised by"]);
+var ARRANGING = /* @__PURE__ */ new Set(["arranger", "instrument arranger", "orchestrator", "vocal arranger"]);
+var WORK_INC = "aliases+artist-rels+work-rels";
+async function whoWrote(ctx, tracks, recording, performers) {
+  const nameKeys = (artist, shown) => {
+    const [surname2, given] = String(artist["sort-name"] || "").split(/,\s*/);
+    return [shown, artist.name, given && `${given} ${surname2}`].filter(Boolean).map(contributorKey);
+  };
+  const plays = new Set(performers.flatMap((entry) => nameKeys(entry.artist, entry.name)));
+  const playing = /* @__PURE__ */ new Set([...performers.map((entry) => entry.artist.id), ...(recording?.["artist-credit"] || []).map((credit) => credit.artist?.id)]);
+  const wrote = /* @__PURE__ */ new Set();
+  const arrangers = /* @__PURE__ */ new Map();
+  const add = async (artist, arranged) => {
+    if (!artist?.id || playing.has(artist.id)) return;
+    const person = await ctx.resolver.person(artist);
+    for (const key of nameKeys(artist, person?.name)) wrote.add(key);
+    if (arranged) arrangers.set(artist.id, { artist, name: person?.name || artist.name });
+  };
+  for (const rel of recording?.relations || []) if (ARRANGING.has(rel.type)) await add(rel.artist, true);
+  const asked = /* @__PURE__ */ new Set();
+  const read = /* @__PURE__ */ new Map();
+  for (const hints of tracks) {
+    const names = performerNames(hints).map(contributorKey).filter((key) => key && !plays.has(key) && !wrote.has(key) && !asked.has(key));
+    if (!names.length || !hints.workId) continue;
+    let above = [hints.workId];
+    for (let depth = 0; depth < 4 && above.length && names.some((key) => !wrote.has(key)); depth++) {
+      const next = [];
+      for (const id of above) {
+        if (read.has(id)) {
+          next.push(...read.get(id));
+          continue;
+        }
+        const work = await ctx.mb.get("work", id, WORK_INC);
+        if (!work && ctx.mb.lastResult === "failed") throw new Error(`MusicBrainz didn't answer for work ${id}`);
+        for (const rel of work?.relations || []) {
+          if (WRITING.has(rel.type) || ARRANGING.has(rel.type)) await add(rel.artist, ARRANGING.has(rel.type));
+        }
+        const parents = (work?.relations || []).filter((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id).map((rel) => rel.work.id);
+        read.set(id, parents);
+        next.push(...parents);
+      }
+      above = next;
+    }
+    for (const key of names) asked.add(key);
+  }
+  return { arrangers: [...arrangers.values()], names: [...wrote].filter((key) => key && !plays.has(key)) };
+}
+var tracksOf = (catalogue, performance2) => catalogue.db.prepare(
+  `SELECT t.evidence FROM relation pw JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id
+       JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+       WHERE pw.kind='performance_work' AND pw.source_id=? ORDER BY r.id,i.sequence`
+).all(performance2).map((row3) => JSON.parse(row3.evidence).hints || {});
+function keepWriters(catalogue, performance2, { arrangers, names }, { index, metadata = new Metadata(catalogue) }) {
+  const db = catalogue.db;
+  transaction(db, () => {
+    db.prepare("UPDATE entity SET data=json_set(data,'$.wrote',json(?)) WHERE id=?").run(JSON.stringify(names), performance2);
+    const roles2 = [...PERFORMING_ROLES].map((role) => `'${role}'`).join(",");
+    const playing = db.prepare(`SELECT id,contributor_id AS person,source FROM credit WHERE target_id=? AND state='active' AND role IN (${roles2})`).all(performance2);
+    const writers = playing.filter((credit) => credit.source === "derived" && names.includes(contributorKey(resolvedName(catalogue, credit.person, "name"))));
+    if (writers.length < playing.length) for (const { id } of writers) db.prepare("DELETE FROM credit WHERE id=?").run(id);
+    if (db.prepare("SELECT 1 FROM credit WHERE target_id=? AND role='arranger' AND (source='manual' OR state='removed') LIMIT 1").get(performance2)) return;
+    db.prepare("DELETE FROM credit WHERE target_id=? AND role='arranger' AND source='provider'").run(performance2);
+    let position = db.prepare("SELECT coalesce(max(position),0) AS n FROM credit WHERE target_id=?").get(performance2).n;
+    for (const { artist, name } of arrangers) {
+      const contributor = kindOf(artist) === "person" && contributorFor(catalogue, index, name, { mbid: artist.id, metadata });
+      if (contributor) catalogue.credit(performance2, contributor, "arranger", { position: ++position, source: "provider" });
+    }
+  });
+}
+var markChecked = (catalogue, performance2, recording, released = null) => catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.performersChecked',?,'$.firstReleased',?) WHERE id=?").run(`${LOOKUP_VERSION}:${recording}`, String(released || "").match(/^\d{4}/)?.[0] ?? null, performance2);
+function composerIdsOf(catalogue, performance2) {
+  return catalogue.db.prepare(
+    `SELECT DISTINCT x.record_id FROM relation pw JOIN credit k ON k.target_id=pw.target_id AND k.role='composer' AND k.state='active'
+       JOIN external_identity x ON x.entity_id=k.contributor_id AND x.provider='musicbrainz' AND x.record_kind='artist' AND x.state='active'
+       WHERE pw.kind='performance_work' AND pw.source_id=?`
+  ).all(performance2).map((row3) => row3.record_id);
+}
+async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt) {
+  try {
+    const pending2 = uncheckedPerformances(catalogue);
+    const progress = { cursor: 0, credited: 0, total: pending2.length, ...job.progress };
+    let index = null;
+    let failures = 0;
+    while (progress.cursor < pending2.length) {
+      if (Date.now() >= deadline || await interrupt()) {
+        jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+        jobs.yield(job);
+        return;
+      }
+      const { performance: performance2, recording } = pending2[progress.cursor];
+      try {
+        const found = await ctx.resolver.getRecording(recording);
+        if (!found && ctx.mb.lastResult !== "missing") throw new Error(`MusicBrainz didn't answer for recording ${recording}`);
+        const performers = [];
+        for (const entry of recordingPerformers(found, { composerIds: composerIdsOf(catalogue, performance2) })) {
+          const person = await ctx.resolver.person(entry.artist);
+          if (person?.name) performers.push({ ...entry, name: person.name, mbid: entry.artist.id });
+        }
+        const writers = found ? await whoWrote(ctx, tracksOf(catalogue, performance2), found, performers) : null;
+        index ??= contributorIndex(catalogue);
+        if (writers) keepWriters(catalogue, performance2, writers, { index });
+        progress.credited += replacePerformers(catalogue, performance2, performers, { index });
+        markChecked(catalogue, performance2, recording, found?.["first-release-date"]);
+        failures = 0;
+      } catch (error) {
+        progress.unanswered = (progress.unanswered || 0) + 1;
+        ctx.log(`Performer lookup skipped: ${error.message}`);
+        if (++failures >= 3) {
+          jobs.checkpoint(job, { ...progress, stopped: error.message }, { done: true, leaseMs: 6e4 });
+          return;
+        }
+      }
+      progress.cursor++;
+      jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+    }
+    jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 6e4 });
+  } catch (error) {
+    jobs.fail(job, error.message);
+    ctx.log(`Performer lookup failed: ${error.message}`);
+  }
+}
+
+// src/tagger.js
+import { randomUUID as randomUUID8 } from "node:crypto";
+import fs5 from "node:fs/promises";
+import path6 from "node:path";
+
+// src/tags.js
+var import_node_taglib_sharp = __toESM(require_dist(), 1);
+import { randomUUID as randomUUID7 } from "node:crypto";
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import fs4 from "node:fs/promises";
+import path5 from "node:path";
+import_node_taglib_sharp.Id3v2Settings.useNumericGenres = false;
+var READ_STYLE = import_node_taglib_sharp.ReadStyle.None | import_node_taglib_sharp.ReadStyle.PictureLazy;
+var READ_WITH_PROPERTIES = import_node_taglib_sharp.ReadStyle.Average | import_node_taglib_sharp.ReadStyle.PictureLazy;
+var ADDED_TAG_TYPES = import_node_taglib_sharp.TagTypes.Id3v1 | import_node_taglib_sharp.TagTypes.Ape | import_node_taglib_sharp.TagTypes.MovieId | import_node_taglib_sharp.TagTypes.DivX;
+var ITUNES_MEAN = "com.apple.iTunes";
+var MUSICBRAINZ_UFID_OWNER = "http://musicbrainz.org";
+var AUDIO_EXTENSIONS = /* @__PURE__ */ new Set([".flac", ".mp3", ".m4a", ".mp4", ".ogg", ".oga", ".opus"]);
+var isAudioPath = (file) => AUDIO_EXTENSIONS.has(path5.extname(file).toLowerCase());
+var text4 = (value) => value == null ? "" : String(value).trim();
+var texts = (value) => (Array.isArray(value) ? value : [value]).map(text4).filter(Boolean);
+var positive2 = (value) => {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number > 0 ? number : 0;
+};
+var xiphOf = (file) => file.getTag(import_node_taglib_sharp.TagTypes.Xiph, false);
+var id3Of = (file) => file.getTag(import_node_taglib_sharp.TagTypes.Id3v2, false);
+var appleOf = (file) => file.getTag(import_node_taglib_sharp.TagTypes.Apple, false);
+function userTextFrames(id3, description) {
+  const wanted = description.toLowerCase();
+  return id3.getFramesByClassType(import_node_taglib_sharp.Id3v2FrameClassType.UserTextInformationFrame).filter((frame) => frame.description.toLowerCase() === wanted);
+}
+function textField(xiphName, id3Description, apple) {
+  const box = apple.box ? import_node_taglib_sharp.ByteVector.fromString(apple.box, import_node_taglib_sharp.StringType.Latin1) : null;
+  return {
+    read(file) {
+      const xiph = xiphOf(file);
+      const id3 = id3Of(file);
+      const appleTag = appleOf(file);
+      for (const values of [
+        xiph?.getField(xiphName),
+        id3 && userTextFrames(id3, id3Description).flatMap((frame) => frame.text || []),
+        appleTag && (box ? appleTag.getQuickTimeStrings(box) : appleTag.getItunesStrings(ITUNES_MEAN, apple.name))
+      ]) {
+        const found = texts(values ?? []);
+        if (found.length) return found;
+      }
+      return [];
+    },
+    write(file, values) {
+      const xiph = xiphOf(file);
+      if (xiph) xiph.setFieldAsStrings(xiphName, ...values);
+      const appleTag = appleOf(file);
+      if (appleTag) {
+        if (box) appleTag.setQuickTimeStrings(box, values);
+        else appleTag.setItunesStrings(ITUNES_MEAN, apple.name, ...values);
+      }
+      const id3 = id3Of(file);
+      if (id3) {
+        for (const frame of userTextFrames(id3, id3Description)) id3.removeFrame(frame);
+        if (values.length) {
+          const frame = import_node_taglib_sharp.Id3v2UserTextInformationFrame.fromDescription(id3Description);
+          frame.text = values;
+          id3.addFrame(frame);
         }
       }
     }
-  }
-  return end;
+  };
 }
-async function flacAudioStart(handle, start, size) {
-  let position = start + 4;
-  for (; ; ) {
-    const header = await readAt(handle, position, 4);
-    if (header.length < 4) return null;
-    const last2 = (header[0] & 128) !== 0;
-    const length = header.readUIntBE(1, 3);
-    position += 4 + length;
-    if (position > size) return null;
-    if (last2) return position;
-  }
+var workField = textField("WORK", "WORK", { box: "\xA9wrk" });
+var workIdField = textField("MUSICBRAINZ_WORKID", "MusicBrainz Work Id", { name: "MusicBrainz Work Id" });
+var artistIdsField = textField("MUSICBRAINZ_ARTISTID", "MusicBrainz Artist Id", { name: "MusicBrainz Artist Id" });
+var albumArtistIdsField = textField("MUSICBRAINZ_ALBUMARTISTID", "MusicBrainz Album Artist Id", { name: "MusicBrainz Album Artist Id" });
+var isFrame = (frame, name) => frame.frameId.toString() === name;
+function frameTexts(id3, name) {
+  const frame = id3.frames.find((entry) => isFrame(entry, name));
+  if (!frame) return [];
+  const bytes = Buffer.from(frame.render(id3.version).toByteArray()).subarray(10);
+  const body = bytes.subarray(1);
+  if (bytes[0] === 0) return body.toString("latin1").split("\0");
+  if (bytes[0] === 3) return body.toString("utf8").split("\0");
+  const swapped = bytes[0] === 2 || body[0] === 254 && body[1] === 255;
+  const even = Buffer.from(body.subarray(0, body.length - body.length % 2));
+  return (swapped ? even.swap16() : even).toString("utf16le").split("\0").map((value) => value.replace(/^\ufeff/, ""));
 }
-async function wavRanges(handle, size) {
-  const ranges = [];
-  let position = 12;
-  while (position + 8 <= size) {
-    const header = await readAt(handle, position, 8);
-    if (header.length < 8) break;
-    const id = header.toString("latin1", 0, 4);
-    const length = header.readUInt32LE(4);
-    const body = position + 8;
-    if (id === "fmt " || id === "data")
-      ranges.push([body, Math.min(size, body + length)]);
-    position = body + length + length % 2;
-  }
-  return ranges.some(([s, e]) => e > s) ? ranges : null;
+var dropFrames = (id3, name) => {
+  for (const frame of id3.frames.filter((entry) => isFrame(entry, name))) id3.removeFrame(frame);
+};
+function setFrameTexts(id3, identifier, values) {
+  dropFrames(id3, identifier.toString());
+  if (!values.length) return;
+  const encoding = id3.version >= 4 ? import_node_taglib_sharp.StringType.UTF8 : import_node_taglib_sharp.StringType.UTF16;
+  const parts = [import_node_taglib_sharp.ByteVector.fromByte(encoding)];
+  values.forEach((value, i) => {
+    if (i) parts.push(import_node_taglib_sharp.ByteVector.getTextDelimiter(encoding));
+    parts.push(import_node_taglib_sharp.ByteVector.fromString(value, encoding));
+  });
+  id3.addFrame(import_node_taglib_sharp.Id3v2UnknownFrame.fromData(identifier, import_node_taglib_sharp.ByteVector.concatenate(...parts)));
 }
-async function mp4Ranges(handle, size) {
-  const ranges = [];
-  for (let position = 0; position + 8 <= size; ) {
-    const header = await readAt(handle, position, 16);
-    let length = header.readUInt32BE(0);
-    let headerSize = 8;
-    if (length === 1) {
-      if (header.length < 16) return null;
-      length = Number(header.readBigUInt64BE(8));
-      headerSize = 16;
-    } else if (length === 0) {
-      length = size - position;
+var MVNM = new import_node_taglib_sharp.Id3v2FrameIdentifier("MVNM", "MVNM", void 0);
+var MVIN = new import_node_taglib_sharp.Id3v2FrameIdentifier("MVIN", "MVIN", void 0);
+var appleBox = (name) => import_node_taglib_sharp.ByteVector.fromString(name, import_node_taglib_sharp.StringType.Latin1);
+var newerId3 = (file) => (id3Of(file)?.version ?? 4) >= 3;
+var movementNameField = {
+  supports: newerId3,
+  read(file) {
+    const id3 = id3Of(file);
+    const apple = appleOf(file);
+    return [xiphOf(file)?.getField("MOVEMENTNAME"), id3 && frameTexts(id3, "MVNM"), apple?.getQuickTimeStrings(appleBox("\xA9mvn"))].map((values) => texts(values ?? [])).find((values) => values.length) || [];
+  },
+  write(file, values) {
+    xiphOf(file)?.setFieldAsStrings("MOVEMENTNAME", ...values);
+    appleOf(file)?.setQuickTimeStrings(appleBox("\xA9mvn"), values);
+    if (id3Of(file)) setFrameTexts(id3Of(file), MVNM, values);
+  }
+};
+var movementCountField = (xiphName, box, part2) => ({
+  supports: newerId3,
+  read(file) {
+    const id3 = id3Of(file);
+    const apple = appleOf(file);
+    return [
+      xiphOf(file)?.getField(xiphName),
+      id3 && [(frameTexts(id3, "MVIN")[0] || "").split("/")[part2]],
+      apple?.getQuickTimeData(appleBox(box), import_node_taglib_sharp.Mpeg4AppleDataBoxFlagType.ForTempo).map((data) => data.toByteArray().reduce((n, byte) => n * 256 + byte, 0) || "")
+    ].map((values) => texts(values ?? [])).find((values) => values.length) || [];
+  },
+  write(file, values) {
+    xiphOf(file)?.setFieldAsStrings(xiphName, ...values);
+    const number = positive2(values[0]);
+    appleOf(file)?.setQuickTimeData(appleBox(box), number ? [import_node_taglib_sharp.ByteVector.fromUshort(number)] : [], import_node_taglib_sharp.Mpeg4AppleDataBoxFlagType.ForTempo);
+    const id3 = id3Of(file);
+    if (id3) {
+      const parts = (frameTexts(id3, "MVIN")[0] || "").split("/");
+      parts[part2] = values[0] || "";
+      const joined = `${parts[0] || ""}${parts[1] ? `/${parts[1]}` : ""}`;
+      setFrameTexts(id3, MVIN, joined ? [joined] : []);
     }
-    if (length < headerSize || length > size - position) return null;
-    if (header.toString("latin1", 4, 8) === "mdat" && length > headerSize) {
-      ranges.push([position + headerSize, position + length]);
-    }
-    position += length;
   }
-  return ranges.length ? ranges : null;
-}
-async function oggFingerprint(handle, size) {
-  const hash = createHash3("sha256");
-  let serial;
-  let packet = 0;
-  for (let position = 0; position < size; ) {
-    const header = await readAt(handle, position, 27);
-    if (header.length !== 27 || header.toString("latin1", 0, 4) !== "OggS" || header[4] !== 0) return null;
-    const currentSerial = header.readUInt32LE(14);
-    serial ??= currentSerial;
-    if (serial !== currentSerial) return null;
-    const segments = await readAt(handle, position + 27, header[26]);
-    if (segments.length !== header[26]) return null;
-    const length = segments.reduce((total, bytes) => total + bytes, 0);
-    const body = await readAt(handle, position + 27 + segments.length, length);
-    if (body.length !== length) return null;
-    let offset = 0;
-    for (const bytes of segments) {
-      if (packet !== 1) {
-        hash.update(Buffer.from([bytes]));
-        hash.update(body.subarray(offset, offset + bytes));
+});
+var catalogueField = textField("CLASSICAL_CATALOGUE", "CLASSICAL_CATALOGUE", { name: "CLASSICAL_CATALOGUE" });
+var parentWorkField = textField("PARENTWORK", "PARENTWORK", { name: "PARENTWORK" });
+var NO_INSTRUMENT = "performer";
+var performersField = {
+  supports: newerId3,
+  read(file) {
+    const xiph = xiphOf(file);
+    if (xiph) return texts(xiph.getField("PERFORMER") ?? []);
+    const apple = appleOf(file);
+    if (apple) return texts(apple.getItunesStrings(ITUNES_MEAN, "PERFORMER") ?? []);
+    const id3 = id3Of(file);
+    if (!id3) return [];
+    const pairs = frameTexts(id3, id3.version >= 4 ? "TMCL" : "TIPL");
+    const out = [];
+    for (let i = 0; i + 1 < pairs.length; i += 2) {
+      const [instrument, name] = [text4(pairs[i]), text4(pairs[i + 1])];
+      if (name) out.push(instrument && instrument !== NO_INSTRUMENT ? `${name} (${instrument})` : name);
+    }
+    return out;
+  },
+  write(file, values) {
+    xiphOf(file)?.setFieldAsStrings("PERFORMER", ...values);
+    appleOf(file)?.setItunesStrings(ITUNES_MEAN, "PERFORMER", ...values);
+    const id3 = id3Of(file);
+    if (!id3 || xiphOf(file)) return;
+    const pairs = values.flatMap((value) => {
+      const match2 = value.match(/^(.*\S)\s*\(([^()]*)\)$/);
+      return match2 ? [match2[2], match2[1]] : [NO_INSTRUMENT, value];
+    });
+    setFrameTexts(id3, id3.version >= 4 ? import_node_taglib_sharp.Id3v2FrameIdentifiers.TMCL : import_node_taglib_sharp.Id3v2FrameIdentifiers.TIPL, pairs);
+  }
+};
+var WRITERS = {
+  title: {
+    read: (file) => texts(file.tag.title),
+    write: (file, values) => file.tag.title = values[0] ?? void 0
+  },
+  artist: {
+    read: (file) => texts(file.tag.performers),
+    write: (file, values) => file.tag.performers = values
+  },
+  // A FLAC file's ALBUMARTIST alone. Some taggers also write ALBUM ARTIST
+  // (albumArtistSpaced), and a file can disagree with itself: taglib reads
+  // ALBUMARTIST, but Aurral takes whichever of the two comes first in the
+  // file and files the album under that name. Each is read, written and kept for Remove on its own.
+  // taglib's setter also writes ALBUM ARTIST and ENSEMBLE when present; they
+  // are put back, so writing this field changes only ALBUMARTIST.
+  albumArtist: {
+    read(file) {
+      const xiph = xiphOf(file);
+      return xiph ? texts(xiph.getField("ALBUMARTIST") ?? []) : texts(file.tag.albumArtists);
+    },
+    write(file, values) {
+      const xiph = xiphOf(file);
+      const kept = xiph ? ["ALBUM ARTIST", "ENSEMBLE"].filter((name) => xiph.fieldNames.includes(name)).map((name) => [name, xiph.getField(name)]) : [];
+      file.tag.albumArtists = values;
+      for (const [name, old] of kept) xiph.setFieldAsStrings(name, ...old);
+    }
+  },
+  albumArtistSpaced: {
+    read: (file) => texts(xiphOf(file)?.getField("ALBUM ARTIST") ?? []),
+    write(file, values) {
+      xiphOf(file)?.setFieldAsStrings("ALBUM ARTIST", ...values);
+    }
+  },
+  // MUSICBRAINZ_ALBUMARTISTID as the file has it (one value, or one per artist).
+  albumArtistIds: { read: (file) => albumArtistIdsField.read(file), write: (file, values) => albumArtistIdsField.write(file, values) },
+  composer: {
+    read: (file) => texts(file.tag.composers),
+    write: (file, values) => file.tag.composers = values
+  },
+  composerSort: {
+    read: (file) => texts(file.tag.composersSort),
+    write: (file, values) => file.tag.composersSort = values
+  },
+  conductor: {
+    read: (file) => texts(file.tag.conductor),
+    write: (file, values) => file.tag.conductor = values[0] ?? void 0
+  },
+  performers: performersField,
+  movementName: movementNameField,
+  movementNumber: movementCountField("MOVEMENT", "\xA9mvi", 0),
+  movementTotal: movementCountField("MOVEMENTTOTAL", "\xA9mvc", 1),
+  parentWork: parentWorkField,
+  catalogue: catalogueField,
+  work: { read: (file) => workField.read(file), write: (file, values) => workField.write(file, values) },
+  workId: { read: (file) => workIdField.read(file), write: (file, values) => workIdField.write(file, values) },
+  recordingMbid: {
+    read: (file) => texts(file.tag.musicBrainzTrackId),
+    write: (file, values) => {
+      const id3 = id3Of(file);
+      for (const frame of id3?.getFramesByClassType(import_node_taglib_sharp.Id3v2FrameClassType.UniqueFileIdentifierFrame) || []) {
+        if (frame.owner === MUSICBRAINZ_UFID_OWNER) id3.removeFrame(frame);
       }
-      if (bytes < 255) packet++;
-      offset += bytes;
+      file.tag.musicBrainzTrackId = values[0] ?? void 0;
     }
-    position += 27 + segments.length + length;
   }
-  return packet > 2 ? `${AUDIO_PREFIX}${hash.digest("hex")}` : null;
-}
-async function audioRanges(file, extended) {
-  const handle = await fs4.open(file, "r");
+};
+function isFragmentedMp4(filePath) {
+  const fd = openSync(filePath, "r");
   try {
-    const { size } = await handle.stat();
-    const magic = await readAt(handle, 0, 12);
-    if (extended && magic.toString("latin1", 4, 8) === "ftyp")
-      return await mp4Ranges(handle, size);
-    if (extended && magic.toString("latin1", 0, 4) === "OggS")
-      return await oggFingerprint(handle, size);
-    if (magic.toString("latin1", 0, 4) === "RIFF" && magic.toString("latin1", 8, 12) === "WAVE")
-      return await wavRanges(handle, size);
-    const start = await skipId3v2(handle, 0, size);
-    const head = await readAt(handle, start, 4);
-    if (head.toString("latin1") === "fLaC") {
-      const audio = await flacAudioStart(handle, start, size);
-      return audio == null ? null : [[audio, size]];
+    const size = fstatSync(fd).size;
+    const header = Buffer.alloc(16);
+    for (let offset = 0; offset + 8 <= size; ) {
+      readSync(fd, header, 0, 16, offset);
+      const type = header.toString("latin1", 4, 8);
+      if (offset === 0 && type !== "ftyp") return false;
+      if (type === "moof") return true;
+      const boxSize = header.readUInt32BE(0);
+      const length = boxSize === 1 ? Number(header.readBigUInt64BE(8)) : boxSize === 0 ? size - offset : boxSize;
+      if (length < 8) return false;
+      offset += length;
     }
-    if (head.length >= 2 && head[0] === 255 && (head[1] & 224) === 224) {
-      const end = await trailingTagStart(handle, start, size);
-      return end > start ? [[start, end]] : null;
+    return false;
+  } finally {
+    closeSync(fd);
+  }
+}
+var UnsupportedFormat = class extends Error {
+};
+function openFile(filePath, readStyle = READ_STYLE, asPath = filePath) {
+  if (!isAudioPath(asPath)) throw new UnsupportedFormat(`can't tag ${path5.extname(asPath) || "this kind of"} files`);
+  if (isFragmentedMp4(filePath)) throw new UnsupportedFormat("can't tag fragmented MP4 files");
+  try {
+    return import_node_taglib_sharp.File.createFromPath(filePath, `taglib/${path5.extname(asPath).slice(1).toLowerCase()}`, readStyle);
+  } catch (error) {
+    if (/unsupported format/i.test(String(error?.message))) throw new UnsupportedFormat("can't tag this kind of file");
+    throw error;
+  }
+}
+function readValues(filePath, fields) {
+  const file = openFile(filePath);
+  try {
+    return Object.fromEntries(fields.map((field) => [field, WRITERS[field].read(file)]));
+  } finally {
+    file.dispose();
+  }
+}
+function supportedFields(filePath, fields) {
+  const file = openFile(filePath);
+  try {
+    return fields.filter((field) => WRITERS[field].supports?.(file) ?? true);
+  } finally {
+    file.dispose();
+  }
+}
+function rawId3v23Frame(filePath, name) {
+  const fd = openSync(filePath, "r");
+  try {
+    const header = Buffer.alloc(10);
+    readSync(fd, header, 0, 10, 0);
+    if (header.toString("latin1", 0, 3) !== "ID3" || header[3] !== 3 || header[5]) return null;
+    const tag = Buffer.alloc((header[6] & 127) << 21 | (header[7] & 127) << 14 | (header[8] & 127) << 7 | header[9] & 127);
+    readSync(fd, tag, 0, tag.length, 10);
+    for (let at = 0; at + 10 <= tag.length && tag[at]; ) {
+      const size = tag.readUInt32BE(at + 4);
+      if (tag.toString("latin1", at, at + 4) === name) return tag[at + 9] || at + 10 + size > tag.length ? null : Buffer.from(tag.subarray(at + 10, at + 10 + size));
+      at += 10 + size;
     }
     return null;
   } finally {
-    await handle.close();
+    closeSync(fd);
   }
 }
-async function hashRanges(file, ranges) {
-  const hash = createHash3("sha256");
-  for (const [start, end] of ranges) {
-    if (end <= start) continue;
-    for await (const bytes of createReadStream(file, { start, end: end - 1 }))
-      hash.update(bytes);
+function keepId3Frames(id3, filePath) {
+  const genres = id3.version === 3 && rawId3v23Frame(filePath, "TCON");
+  const frame = genres && id3.frames.find((entry) => isFrame(entry, "TCON"));
+  if (frame) {
+    id3.removeFrame(frame);
+    id3.addFrame(import_node_taglib_sharp.Id3v2UnknownFrame.fromData(frame.frameId, import_node_taglib_sharp.ByteVector.fromByteArray(genres)));
   }
-  return hash.digest("hex");
+  const setTextFrame = id3.setTextFrame;
+  id3.setTextFrame = (identifier, ...values) => {
+    if (identifier !== import_node_taglib_sharp.Id3v2FrameIdentifiers.TMCL) setTextFrame.call(id3, identifier, ...values);
+  };
 }
-async function fingerprint(file, { extended = false } = {}) {
-  let ranges = null;
+function readTags(filePath) {
+  const file = openFile(filePath, READ_WITH_PROPERTIES);
   try {
-    ranges = await audioRanges(file, extended);
-  } catch {
-    ranges = null;
+    const tag = file.tag;
+    return {
+      title: text4(tag.title),
+      artist: text4(tag.performers?.[0]),
+      albumArtist: text4(tag.albumArtists?.[0]),
+      album: text4(tag.album),
+      recordingMbid: text4(tag.musicBrainzTrackId),
+      releaseMbid: text4(tag.musicBrainzReleaseId),
+      releaseGroupMbid: text4(tag.musicBrainzReleaseGroupId),
+      // Every album artist ID: taglib's own property has only the first.
+      albumArtistMbids: [...new Set([...albumArtistIdsField.read(file), text4(tag.musicBrainzReleaseArtistId)].flatMap((v) => texts(v.split(/[;/]/))))],
+      artistMbids: artistIdsField.read(file).flatMap((value) => texts(value.split(/[;/]/))),
+      conductor: text4(tag.conductor),
+      // Vorbis PERFORMER, one value a performer, often with the instrument
+      // in brackets: "Martha Argerich (piano)".
+      performers: texts(xiphOf(file)?.getField("PERFORMER") ?? []),
+      genres: texts(tag.genres ?? []).flatMap((genre) => texts(genre.split(";"))),
+      composer: texts(tag.composers ?? []),
+      work: workField.read(file)[0] ?? "",
+      // Some taggers put the work here and leave WORK empty.
+      grouping: text4(tag.grouping),
+      workId: workIdField.read(file)[0] ?? "",
+      trackNumber: positive2(tag.track),
+      discNumber: positive2(tag.disc),
+      durationMs: Math.round(file.properties?.durationMilliseconds || 0),
+      year: Number.isSafeInteger(tag.year) && tag.year > 0 ? tag.year : null,
+      label: text4(tag.publisher)
+    };
+  } finally {
+    file.dispose();
   }
-  if (typeof ranges === "string") return ranges;
-  if (ranges) return `${AUDIO_PREFIX}${await hashRanges(file, ranges)}`;
-  const { size } = await fs4.stat(file);
-  return `${CONTAINER_PREFIX}${await hashRanges(file, [[0, size]])}`;
 }
+var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var stored = (file, values) => appleOf(file) && !xiphOf(file) ? texts(values.join("; ").split(";")) : values;
+var sameOnFile = (file, read, wanted) => same(stored(file, read), stored(file, wanted));
+async function writeTags(filePath, values) {
+  const source = path5.resolve(filePath);
+  const preview = openFile(source);
+  let changed;
+  try {
+    changed = Object.keys(values).filter((field) => !sameOnFile(preview, WRITERS[field].read(preview), texts(values[field])));
+  } finally {
+    preview.dispose();
+  }
+  if (!changed.length) return [];
+  const extension = path5.extname(source);
+  const working = path5.join(path5.dirname(source), `.${path5.basename(source, extension)}.${randomUUID7()}.tagging`);
+  await fs4.copyFile(source, working, fs4.constants.COPYFILE_FICLONE);
+  try {
+    const file = openFile(working, READ_STYLE, source);
+    try {
+      file.removeTags(ADDED_TAG_TYPES & ~file.tagTypesOnDisk);
+      const id3 = id3Of(file);
+      if (id3 && !(file.tagTypesOnDisk & import_node_taglib_sharp.TagTypes.Id3v2)) id3.version = 4;
+      if (id3) keepId3Frames(id3, source);
+      for (const field of changed) WRITERS[field].write(file, texts(values[field]));
+      file.save();
+    } finally {
+      file.dispose();
+    }
+    const verified = openFile(working, READ_STYLE, source);
+    try {
+      for (const field of changed) {
+        if (!sameOnFile(verified, WRITERS[field].read(verified), texts(values[field])))
+          throw new Error(`Tag verification failed for ${field}`);
+      }
+    } finally {
+      verified.dispose();
+    }
+    await fs4.rename(working, source);
+  } catch (error) {
+    await fs4.rm(working, { force: true }).catch(() => {
+    });
+    throw error;
+  }
+  return changed;
+}
+
+// src/aurral.js
+var Aurral = class {
+  constructor(api, fetchImpl = fetch) {
+    if (!api?.url || !api?.key) throw new Error("Aurral API access is off. Turn it on on the plugin's page.");
+    this.url = api.url.replace(/\/+$/, "");
+    this.key = api.key;
+    this.fetch = fetchImpl;
+  }
+  async request(method, route, body) {
+    const response = await this.fetch(`${this.url}${route}`, {
+      method,
+      headers: { "X-Api-Key": this.key, ...body !== void 0 && { "Content-Type": "application/json" } },
+      body: body === void 0 ? void 0 : JSON.stringify(body),
+      signal: AbortSignal.timeout(3e4)
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = data?.message || data?.error || response.statusText;
+      throw new Error(`Aurral answered ${response.status} for ${route}: ${detail}`);
+    }
+    return data;
+  }
+  // Re-reads files whose tags changed, so the Library shows the new ones.
+  refreshLibrary() {
+    return this.request("POST", "/library/refresh", { mode: "quick" });
+  }
+};
+
+// src/tagger.js
+var LOCK_STALE_MS2 = 2 * 6e4;
+var SAVE_EVERY_MS = 3e4;
+var queueDir = (ctx) => path6.join(ctx.dataFolder, "queue");
+var processedFile = (ctx) => path6.join(ctx.dataFolder, "processed.json");
+var indexFile = (ctx) => path6.join(ctx.dataFolder, "library-index.json");
+var originalsFile = (ctx) => path6.join(ctx.dataFolder, "originals.json");
+var excludedFile = (ctx) => path6.join(ctx.dataFolder, "excluded.json");
+var TAG_FIELDS = ["artist", "albumArtist", "albumArtistSpaced", "albumArtistIds", "composer", "work", "workId"];
+var TAGGING_VERSION = 5;
+var formatOf = (resolver) => JSON.stringify([resolver.order, resolver.separator]);
+var DEFAULT_FORMAT = JSON.stringify([parseOrder(""), parseSeparator("")]);
+var outdated = (record, format = DEFAULT_FORMAT) => record && (record.status === "tagged" || record.status === "unchanged") && ((record.v ?? 1) < TAGGING_VERSION || (record.fmt ?? DEFAULT_FORMAT) !== format);
+var sameValues = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function olderAlbumArtistSpaced(real, original) {
+  const now = readValues(real, ["albumArtist", "albumArtistSpaced"]);
+  const written = now.albumArtistSpaced.length && sameValues(now.albumArtistSpaced, now.albumArtist) && "albumArtist" in original && !sameValues(original.albumArtist, now.albumArtist);
+  return written ? original.albumArtist : now.albumArtistSpaced;
+}
+var lockDir = (ctx) => path6.join(ctx.dataFolder, "tagging.lock");
+var yieldFile = (ctx) => path6.join(ctx.dataFolder, "tagging.yield");
+var YIELD_FRESH_MS = 10 * 6e4;
+var PRIORITY_WAIT_MS = 5 * 6e4;
+var ACTION_CLAIM_MS = 2 * 6e4;
+async function enqueue(ctx, filePaths, { force = false, source = null } = {}) {
+  await fs5.mkdir(queueDir(ctx), { recursive: true });
+  const ids = [];
+  for (const filePath of filePaths) {
+    if (!filePath) continue;
+    const id = `${Date.now().toString().padStart(15, "0")}-${randomUUID8()}`;
+    await writeJson(path6.join(queueDir(ctx), `${id}.json`), { path: filePath, force, source, at: Date.now() });
+    ids.push(id);
+  }
+  return ids;
+}
+async function queuedEntries(ctx) {
+  const names = (await fs5.readdir(queueDir(ctx)).catch(() => [])).filter((n) => n.endsWith(".json")).sort();
+  return names.map((name) => ({ name, file: path6.join(queueDir(ctx), name) }));
+}
+var queueLength = async (ctx) => (await queuedEntries(ctx)).length;
+async function allowedPath(ctx, filePath) {
+  const real = await fs5.realpath(filePath).catch(() => null);
+  if (!real) return null;
+  for (const root of [ctx.libraryFolder, ctx.dataFolder]) {
+    if (!root) continue;
+    const base = await fs5.realpath(root).catch(() => null);
+    if (!base) continue;
+    const relative = path6.relative(base, real);
+    if (relative && !relative.startsWith("..") && !path6.isAbsolute(relative)) return real;
+  }
+  return null;
+}
+var statKey = (stat) => ({ mtimeMs: Math.round(stat.mtimeMs), size: stat.size });
+var AMBIGUOUS_BACKUP = Symbol("multiple saved tag backups match this file");
+var UNVERIFIED_BACKUP = Symbol("could not verify the saved tag backup after the file moved");
+var backupProblem = (match2) => typeof match2 === "symbol" ? match2.description : null;
+var sameStat = (record, stat) => record && record.mtimeMs === Math.round(stat.mtimeMs) && record.size === stat.size;
+function indexEntry(tags, stat) {
+  return {
+    ...statKey(stat),
+    title: tags.title,
+    artist: tags.artist,
+    album: tags.album,
+    albumArtist: tags.albumArtist,
+    recordingMbid: tags.recordingMbid,
+    releaseMbid: tags.releaseMbid,
+    releaseGroupMbid: tags.releaseGroupMbid,
+    albumArtistMbids: tags.albumArtistMbids,
+    trackNumber: tags.trackNumber,
+    discNumber: tags.discNumber,
+    durationMs: tags.durationMs,
+    workId: tags.workId
+  };
+}
+var State = class {
+  constructor(ctx, lock) {
+    this.ctx = ctx;
+    this.lock = lock;
+    this.dirty = 0;
+    this.savedAt = Date.now();
+    this.refs = 0;
+    this.admins = 0;
+    this.background = 0;
+    this.claimed = /* @__PURE__ */ new Set();
+    this.busyPaths = /* @__PURE__ */ new Map();
+  }
+  async load() {
+    this.processed = await readJson(processedFile(this.ctx), {});
+    this.index = await readJson(indexFile(this.ctx), {});
+    const originals = await readJson(originalsFile(this.ctx), {});
+    this.originals = {};
+    this.originalPaths = /* @__PURE__ */ new Map();
+    for (const [file, backup] of Object.entries(originals)) this.keepOriginal(file, backup);
+    this.excluded = await readJson(excludedFile(this.ctx), {});
+    this.fills = await readJson(path6.join(this.ctx.dataFolder, "fills.json"), {});
+  }
+  keepOriginal(file, backup) {
+    this.originals[file] = backup;
+    if (!this.originalPaths.has(backup.recording)) this.originalPaths.set(backup.recording, /* @__PURE__ */ new Set());
+    this.originalPaths.get(backup.recording).add(file);
+  }
+  dropOriginal(file) {
+    const backup = this.originals[file];
+    delete this.originals[file];
+    const paths = this.originalPaths.get(backup.recording);
+    paths.delete(file);
+    if (!paths.size) this.originalPaths.delete(backup.recording);
+  }
+  // Saved every 30 seconds while working, and at the end: the index of a
+  // large Library is several megabytes.
+  async save(force = false) {
+    if (!this.dirty || !force && Date.now() - this.savedAt < SAVE_EVERY_MS) return;
+    this.savedAt = Date.now();
+    this.dirty = 0;
+    await writeJson(processedFile(this.ctx), this.processed);
+    await writeJson(indexFile(this.ctx), this.index);
+    await writeJson(originalsFile(this.ctx), this.originals);
+    await writeJson(excludedFile(this.ctx), this.excluded);
+    await this.lock.touch();
+  }
+  // One call at a time works on a file.
+  async exclusive(file, work) {
+    while (this.busyPaths.has(file)) await this.busyPaths.get(file).catch(() => {
+    });
+    const running = work();
+    this.busyPaths.set(file, running);
+    try {
+      return await running;
+    } finally {
+      this.busyPaths.delete(file);
+    }
+  }
+};
+var Session = class {
+  constructor(ctx, state, priority) {
+    this.ctx = ctx;
+    this.format = formatOf(ctx.resolver);
+    this.state = state;
+    this.priority = priority;
+    this.changedFiles = 0;
+    this.stats = { tagged: 0, unchanged: 0, skipped: {}, failed: 0, left: 0 };
+  }
+  get processed() {
+    return this.state.processed;
+  }
+  get index() {
+    return this.state.index;
+  }
+  get originals() {
+    return this.state.originals;
+  }
+  get excluded() {
+    return this.state.excluded;
+  }
+  get dirty() {
+    return this.state.dirty;
+  }
+  set dirty(value) {
+    this.state.dirty = value;
+  }
+  save(force = false) {
+    return this.state.save(force);
+  }
+  // True when an admin action wants the lock and this is background work:
+  // one in this process, or one waiting in another.
+  async shouldYield() {
+    if (this.priority) return false;
+    if (this.state.admins > 0) this.yielding = true;
+    else if (!this.yieldCheckedAt || Date.now() - this.yieldCheckedAt >= 500) {
+      this.yieldCheckedAt = Date.now();
+      const stat = await fs5.stat(yieldFile(this.ctx)).catch(() => null);
+      this.yielding = Boolean(stat && Date.now() - stat.mtimeMs < YIELD_FRESH_MS);
+    }
+    if (this.yielding && !this.yieldLogged) {
+      this.yieldLogged = true;
+      this.ctx.log("Pausing background tagging for an admin action");
+    }
+    return this.yielding;
+  }
+  record(filePath, stat, result) {
+    this.processed[filePath] = { ...statKey(stat), ...result, at: Date.now() };
+    this.dirty++;
+    if (result.status === "skipped") this.stats.skipped[result.reason] = (this.stats.skipped[result.reason] || 0) + 1;
+    else this.stats[result.status]++;
+  }
+  // Cleanup can move a file and fill missing tags in the same operation.
+  // Only reclaim a backup from a vanished path, and require a unique match.
+  async originalPath(real, tags, stat) {
+    if (this.originals[real]) return real;
+    const recording = tags.recordingMbid;
+    if (!recording) return null;
+    let match2 = null;
+    let unverified = false;
+    let hash;
+    for (const previous of this.state.originalPaths.get(recording) ?? []) {
+      const backup = this.originals[previous];
+      const position = backup.position ?? this.index[previous];
+      if (position && ["releaseMbid", "releaseGroupMbid", "discNumber", "trackNumber"].some(
+        (field) => position[field] && tags[field] && position[field] !== tags[field]
+      )) continue;
+      const missing = await fs5.lstat(previous).then(() => false, (error) => error.code === "ENOENT");
+      if (!missing || this.originals[previous] !== backup) continue;
+      if (backup.fingerprint) {
+        hash ??= await fingerprint(real, { extended: true });
+        if (this.originals[previous] !== backup) continue;
+        if (hash !== backup.fingerprint) {
+          if (!backup.fingerprint.startsWith(AUDIO_PREFIX)) unverified = true;
+          continue;
+        }
+      } else if (!sameStat(this.processed[previous], stat)) {
+        unverified = true;
+        continue;
+      }
+      if (match2) return AMBIGUOUS_BACKUP;
+      match2 = previous;
+    }
+    return match2 ?? (unverified ? UNVERIFIED_BACKUP : null);
+  }
+  // Returns false when MusicBrainz can't be reached, so the caller stops.
+  async processFile(filePath, options = {}) {
+    const real = await allowedPath(this.ctx, filePath);
+    if (!real) {
+      this.ctx.log(`Not tagging ${filePath}: it isn't in the Library folder`);
+      this.stats.skipped["outside the Library"] = (this.stats.skipped["outside the Library"] || 0) + 1;
+      return true;
+    }
+    if (!isAudioPath(real)) return true;
+    return this.state.exclusive(real, () => this.processReal(real, options));
+  }
+  // `queuedAt`: when the request to tag was made. Classical tags an admin
+  // removed after that stay removed.
+  //
+  // `plan` (v0.3 8.7): an array that receives what would be written, with
+  // the file's current values, instead of writing or recording anything.
+  // `values`: write exactly these (a confirmed plan) instead of looking up.
+  async processReal(real, { force = false, prefilter = false, upgrade = false, queuedAt = null, plan = null, values: planned = null } = {}) {
+    const { ctx } = this;
+    const stat = await fs5.stat(real);
+    const skip = (result) => plan ? plan.push({ file: real, status: "skipped", reason: result.reason }) : this.record(real, stat, result);
+    if (!force && sameStat(this.processed[real], stat) && !(upgrade && outdated(this.processed[real], this.format))) return true;
+    let tags;
+    try {
+      tags = readTags(real);
+    } catch (error) {
+      skip({ status: "skipped", reason: error instanceof UnsupportedFormat ? "unsupported format" : "unreadable" });
+      return true;
+    }
+    if (!plan) this.index[real] = indexEntry(tags, stat);
+    if (!tags.recordingMbid) {
+      skip({ status: "skipped", reason: "no recording ID" });
+      return true;
+    }
+    if (this.excluded[tags.recordingMbid]) {
+      if (!force || queuedAt && (this.excluded[tags.recordingMbid].at ?? 0) > queuedAt) {
+        skip({ status: "skipped", reason: "classical tags removed", recording: tags.recordingMbid });
+        return true;
+      }
+      if (!plan) delete this.excluded[tags.recordingMbid];
+    }
+    if (prefilter && ctx.resolver.classifyGenres(new Set(tags.genres.map((g) => g.toLowerCase()))) === false) {
+      this.record(real, stat, { status: "skipped", reason: "non-classical", recording: tags.recordingMbid });
+      return true;
+    }
+    const originalPath = await this.originalPath(real, tags, stat);
+    const problem = backupProblem(originalPath);
+    if (problem) {
+      skip({ status: "skipped", reason: problem });
+      return true;
+    }
+    const original = this.originals[originalPath];
+    let values = planned;
+    let fields = planned && { artist: planned.artist?.[0] || "", workId: planned.workId?.[0] || "" };
+    if (!values) {
+      fields = await ctx.resolver.resolve(tags.recordingMbid, {
+        trackArtistIds: tags.artistMbids,
+        albumArtistIds: tags.albumArtistMbids,
+        releaseGroupId: tags.releaseGroupMbid || null,
+        confirmed: force
+      });
+      if (!fields) {
+        const reason = ctx.resolver.skipReason;
+        if (reason === "unreachable") return false;
+        skip({ status: "skipped", reason, recording: tags.recordingMbid });
+        return true;
+      }
+      values = { artist: [fields.artist], composer: fields.composers };
+      if (fields.workId) Object.assign(values, { work: [fields.work], workId: [fields.workId] });
+      Object.assign(values, await this.albumArtist(real, tags, original));
+    }
+    if (plan) {
+      plan.push({ file: real, status: "planned", recording: tags.recordingMbid, values, current: readValues(real, Object.keys(values)) });
+      return true;
+    }
+    let changed;
+    try {
+      const currentHash = await fingerprint(real, { extended: true });
+      if (originalPath && originalPath !== real && this.originals[originalPath] !== original) {
+        skip({ status: "skipped", reason: "saved tag backup changed while tagging" });
+        return true;
+      }
+      const backup = original ?? { ...readValues(real, TAG_FIELDS), recording: tags.recordingMbid };
+      const missing = TAG_FIELDS.filter((field) => !(field in backup));
+      if (missing.length) {
+        const spaced = missing.includes("albumArtistSpaced") && olderAlbumArtistSpaced(real, backup);
+        Object.assign(backup, readValues(real, missing), spaced && { albumArtistSpaced: spaced });
+      }
+      backup.position = {
+        releaseMbid: tags.releaseMbid,
+        releaseGroupMbid: tags.releaseGroupMbid,
+        discNumber: tags.discNumber,
+        trackNumber: tags.trackNumber
+      };
+      if (currentHash.startsWith(AUDIO_PREFIX)) backup.fingerprint = currentHash;
+      this.state.keepOriginal(real, backup);
+      if (originalPath && originalPath !== real) this.state.dropOriginal(originalPath);
+      this.dirty++;
+      await writeJson(originalsFile(ctx), this.originals);
+      changed = await writeTags(real, values);
+      if (!currentHash.startsWith(AUDIO_PREFIX)) {
+        backup.fingerprint = changed.length ? await fingerprint(real, { extended: true }) : currentHash;
+      }
+    } catch (error) {
+      ctx.log(`Couldn't tag ${real}: ${error.message}`);
+      this.record(real, stat, { status: "skipped", reason: "couldn't write tags", recording: tags.recordingMbid });
+      return true;
+    }
+    const after = await fs5.stat(real);
+    this.index[real] = {
+      ...this.index[real],
+      ...statKey(after),
+      artist: fields.artist,
+      workId: fields.workId || "",
+      ...values.albumArtistIds && { albumArtistMbids: values.albumArtistIds }
+    };
+    this.record(real, after, {
+      v: TAGGING_VERSION,
+      ...this.format !== DEFAULT_FORMAT && { fmt: this.format },
+      status: changed.length ? "tagged" : "unchanged",
+      recording: tags.recordingMbid,
+      artist: fields.artist,
+      workId: fields.workId
+    });
+    if (changed.length) {
+      this.changedFiles++;
+      ctx.log(`Tagged ${path6.basename(real)}: ${fields.artist}`);
+    }
+    return true;
+  }
+  // Puts back the tags a file had before the plugin changed them, from the
+  // copy the plugin saved, or recovers the catalog credit for matching files.
+  async untagFile(filePath, mode = "restore") {
+    const real = await allowedPath(this.ctx, filePath);
+    if (!real || !isAudioPath(real)) return "skipped";
+    return this.state.exclusive(real, () => this.untagReal(real, mode));
+  }
+  // `plan` and `values` as in processReal.
+  async untagReal(real, mode = "restore", { plan = null, values: planned = null } = {}) {
+    const { ctx } = this;
+    const skip = (reason) => plan ? (plan.push({ file: real, status: "skipped", reason }), "skipped") : "skipped";
+    let tags;
+    try {
+      tags = readTags(real);
+    } catch {
+      return skip("unreadable");
+    }
+    const originalPath = await this.originalPath(real, tags, await fs5.stat(real));
+    const problem = backupProblem(originalPath);
+    if (problem) return skip(problem);
+    const original = this.originals[originalPath];
+    let values = planned;
+    if (!values) {
+      if (original && mode === "clear") {
+        values = { composer: [], work: [], workId: [] };
+      } else if (original) {
+        const kept = "albumArtistSpaced" in original ? original : { ...original, albumArtistSpaced: olderAlbumArtistSpaced(real, original) };
+        values = Object.fromEntries(TAG_FIELDS.filter((field) => field in kept).map((field) => [field, kept[field]]));
+      } else if (mode === "restore") {
+        values = await this.catalogRestore(real, tags);
+      }
+      if (!values) return skip("no saved original tags");
+    }
+    if (plan) {
+      plan.push({ file: real, status: "planned", recording: tags.recordingMbid, restore: Boolean(original), values, current: readValues(real, Object.keys(values)) });
+      return "planned";
+    }
+    if (original && originalPath !== real) {
+      if (this.originals[originalPath] !== original) return skip("saved tag backup changed while restoring");
+      this.state.keepOriginal(real, original);
+      this.state.dropOriginal(originalPath);
+      this.dirty++;
+      await writeJson(originalsFile(ctx), this.originals);
+    }
+    const changed = await writeTags(real, values);
+    if (tags.recordingMbid) this.excluded[tags.recordingMbid] = { at: Date.now() };
+    if (original && mode !== "clear") this.state.dropOriginal(real);
+    if (original && mode === "clear" && changed.length && !original.fingerprint?.startsWith(AUDIO_PREFIX)) {
+      original.fingerprint = await fingerprint(real, { extended: true });
+    }
+    const after = await fs5.stat(real);
+    this.index[real] = { ...this.index[real] ?? {}, ...indexEntry(readTags(real), after) };
+    this.record(real, after, { status: "skipped", reason: "classical tags removed", recording: tags.recordingMbid });
+    this.stats.skipped["classical tags removed"]--;
+    if (changed.length) {
+      this.changedFiles++;
+      ctx.log(`Removed classical tags from ${path6.basename(real)}`);
+    }
+    if (!changed.length) return "unchanged";
+    if (mode === "clear") return "cleared";
+    return original ? "restored" : "reconstructed";
+  }
+  async catalogRestore(real, tags) {
+    const { resolver, mb } = this.ctx;
+    if (!tags.recordingMbid || !tags.workId || this.excluded[tags.recordingMbid] || this.processed[real]?.reason === "classical tags removed") return null;
+    const fields = await resolver.resolve(tags.recordingMbid, {
+      trackArtistIds: tags.artistMbids,
+      albumArtistIds: tags.albumArtistMbids,
+      releaseGroupId: tags.releaseGroupMbid || null,
+      confirmed: true
+    });
+    if (!fields?.workId) return null;
+    const expected = {
+      artist: [fields.artist],
+      composer: fields.composers,
+      work: [fields.work],
+      workId: [fields.workId]
+    };
+    const current2 = readValues(real, Object.keys(expected));
+    if (JSON.stringify(current2) !== JSON.stringify(expected)) return null;
+    let credit = "";
+    if (tags.releaseMbid) {
+      const release = await mb.get("release", tags.releaseMbid, RELEASE_INC);
+      const tracks = (release?.media || []).flatMap((medium) => medium.tracks || []);
+      const matches = tracks.filter((track2) => track2.recording?.id === tags.recordingMbid);
+      const track = matches.find((item) => item.title === tags.title) || matches[0];
+      credit = creditString(track?.["artist-credit"] || track?.recording?.["artist-credit"]);
+    }
+    credit ||= creditString(fields.recording?.["artist-credit"]);
+    if (!credit || credit === tags.artist) return null;
+    const values = { artist: [credit], composer: [], work: [], workId: [] };
+    if (tags.albumArtistMbids.length === 1) {
+      const catalogArtist = await resolver.getArtist(tags.albumArtistMbids[0]);
+      if (catalogArtist?.name) {
+        const [englishName] = await resolver.englishNames(catalogArtist);
+        if (tags.albumArtist === (englishName || catalogArtist.name)) {
+          values.albumArtist = [catalogArtist.name];
+          const { albumArtistSpaced } = readValues(real, ["albumArtistSpaced"]);
+          if (albumArtistSpaced.length === 1 && albumArtistSpaced[0] === tags.albumArtist) {
+            values.albumArtistSpaced = [catalogArtist.name];
+          }
+        }
+      }
+    }
+    return values;
+  }
+  // The album artist tags to write. Aurral shows an album credited to
+  // several artists on the page of each, so a file should carry the album's
+  // whole MusicBrainz credit:
+  // - A file credited to several is left as it is. Versions 2.0.0 and 2.0.1
+  //   cut such files down to the first credited artist; a file whose saved
+  //   original names several, and which now has one of them, gets them back.
+  // - A file credited to one of several on the release group, as Aurral's own
+  //   downloads are (only the artist the album was requested from), gets the
+  //   whole credit.
+  // - A file credited to the album's only artist gets that artist's name in
+  //   English.
+  async albumArtist(real, tags, original) {
+    const ids = tags.albumArtistMbids;
+    const originalIds = original?.albumArtistIds || [];
+    if (originalIds.length > 1 && ids.length === 1 && originalIds.includes(ids[0])) {
+      const spaced = "albumArtistSpaced" in original ? original.albumArtistSpaced : olderAlbumArtistSpaced(real, original);
+      return { albumArtistIds: originalIds, albumArtist: original.albumArtist || [], albumArtistSpaced: spaced || [] };
+    }
+    if (ids.length !== 1) return {};
+    const hasSpaced = readValues(real, ["albumArtistSpaced"]).albumArtistSpaced.length > 0;
+    const credit = await this.releaseGroupCredit(tags);
+    const creditIds = credit.map((c) => c.artist?.id);
+    if (credit.length > 1 && creditIds.every(Boolean) && creditIds.includes(ids[0])) {
+      const name2 = credit.map((c, i) => (c.name || c.artist.name) + (i < credit.length - 1 ? c.joinphrase || ", " : "")).join("");
+      return { albumArtistIds: creditIds, albumArtist: [name2], ...hasSpaced && { albumArtistSpaced: [name2] } };
+    }
+    const artist = await this.ctx.resolver.getArtist(ids[0]);
+    if (!artist?.name) return {};
+    const [english] = await this.ctx.resolver.englishNames(artist);
+    const name = english || artist.name;
+    return { albumArtist: [name], ...hasSpaced && { albumArtistSpaced: [name] } };
+  }
+  async releaseGroupCredit(tags) {
+    let groupId = tags.releaseGroupMbid;
+    if (!groupId && tags.releaseMbid) groupId = (await this.ctx.mb.get("release", tags.releaseMbid, RELEASE_INC))?.["release-group"]?.id;
+    const group = groupId ? await this.ctx.mb.get("release-group", groupId, "artist-credits") : null;
+    return group?.["artist-credit"] || [];
+  }
+  async drainQueue(until, onlyIds = null) {
+    for (const entry of await queuedEntries(this.ctx)) {
+      if (Date.now() > until || await this.shouldYield()) return false;
+      if (onlyIds && !onlyIds.has(entry.name.replace(/\.json$/, ""))) continue;
+      if (this.state.claimed.has(entry.name)) continue;
+      this.state.claimed.add(entry.name);
+      try {
+        const job = await readJson(entry.file, null);
+        if (!this.priority && job?.source === "action" && Date.now() - (job.at || 0) < ACTION_CLAIM_MS) continue;
+        if (job?.path) {
+          const reachable = await this.processFile(job.path, { force: job.force, queuedAt: job.at });
+          if (!reachable) return false;
+        }
+        await fs5.rm(entry.file, { force: true });
+      } finally {
+        this.state.claimed.delete(entry.name);
+      }
+      await this.save();
+    }
+    return true;
+  }
+  // Walks the Library, refreshing the index, and returns files that have a
+  // recording ID and were never processed (or changed since). Stops at
+  // `until`; unchanged files cost only a stat, so the next run gets further.
+  async scan(until) {
+    const root = this.ctx.libraryFolder;
+    const pending2 = [];
+    const seen = /* @__PURE__ */ new Set();
+    let complete = true;
+    const walk = async (dir) => {
+      if (Date.now() > until || await this.shouldYield()) {
+        complete = false;
+        return;
+      }
+      const entries = await fs5.readdir(dir, { withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        if (Date.now() > until || await this.shouldYield()) {
+          complete = false;
+          return;
+        }
+        if (entry.name.startsWith(".")) continue;
+        const full = path6.join(dir, entry.name);
+        if (entry.isDirectory()) await walk(full);
+        else if (entry.isFile() && isAudioPath(full)) {
+          seen.add(full);
+          const stat = await fs5.stat(full).catch(() => null);
+          if (!stat) continue;
+          if (!sameStat(this.index[full], stat)) {
+            try {
+              this.index[full] = indexEntry(readTags(full), stat);
+            } catch {
+              delete this.index[full];
+              continue;
+            }
+            this.dirty++;
+            await this.save();
+          }
+          if (this.index[full].recordingMbid && (!sameStat(this.processed[full], stat) || outdated(this.processed[full], this.format))) pending2.push(full);
+        }
+      }
+    };
+    if (root) await walk(root);
+    if (complete) {
+      for (const file of Object.keys(this.index)) if (file.startsWith(root) && !seen.has(file)) delete this.index[file];
+    }
+    this.scanComplete = complete;
+    return pending2;
+  }
+};
+var held = /* @__PURE__ */ new Map();
+async function openState(ctx, priority) {
+  let lock = await tryLock(lockDir(ctx), LOCK_STALE_MS2);
+  if (!lock && priority) {
+    ctx.log("Waiting for background tagging in another process to pause");
+    const until = Date.now() + PRIORITY_WAIT_MS;
+    while (!lock && Date.now() < until) {
+      await writeJson(yieldFile(ctx), { at: Date.now() });
+      await sleep(500);
+      lock = await tryLock(lockDir(ctx), LOCK_STALE_MS2);
+    }
+    await fs5.rm(yieldFile(ctx), { force: true });
+    if (!lock) ctx.log("Tagging in another process didn't pause within 5 minutes");
+  }
+  if (!lock) return null;
+  const state = new State(ctx, lock);
+  try {
+    await state.load();
+  } catch (error) {
+    await lock.release();
+    throw error;
+  }
+  state.heartbeat = setInterval(() => lock.touch(), 3e4);
+  return state;
+}
+async function withTagging(ctx, work, { priority = false } = {}) {
+  const key = path6.resolve(ctx.dataFolder);
+  let entry;
+  for (; ; ) {
+    entry = held.get(key);
+    if (!entry) {
+      entry = { opening: openState(ctx, priority), state: null };
+      held.set(key, entry);
+      try {
+        entry.state = await entry.opening;
+      } catch (error) {
+        held.delete(key);
+        throw error;
+      }
+      if (!entry.state) {
+        held.delete(key);
+        return null;
+      }
+      break;
+    }
+    if (!entry.state) {
+      if (!priority) return null;
+      await entry.opening.catch(() => {
+      });
+      if (held.get(key) === entry && entry.state) break;
+      continue;
+    }
+    if (!priority && entry.state.background > 0) return null;
+    break;
+  }
+  const { state } = entry;
+  const session = new Session(ctx, state, priority);
+  state.refs++;
+  if (priority) state.admins++;
+  else state.background++;
+  try {
+    await work(session);
+    return session.stats;
+  } finally {
+    if (priority) state.admins--;
+    else state.background--;
+    if (--state.refs === 0) {
+      held.delete(key);
+      clearInterval(state.heartbeat);
+      await state.save(true).catch((error) => ctx.log(`Couldn't save progress: ${error.message}`));
+      await state.lock.release();
+    } else {
+      await state.save().catch(() => {
+      });
+    }
+    if (session.changedFiles) await refreshLibrary(ctx);
+  }
+}
+async function refreshLibrary(ctx) {
+  if (!ctx.api?.url || !ctx.api?.key) return;
+  try {
+    await new Aurral(ctx.api, ctx.fetch).refreshLibrary();
+  } catch (error) {
+    ctx.log(`Couldn't ask Aurral to rescan the Library: ${error.message}`);
+  }
+}
+async function runQueue(ctx, budgetMs, onlyIds = null, { priority = false } = {}) {
+  const until = Date.now() + budgetMs;
+  return withTagging(
+    ctx,
+    async (session) => {
+      await session.drainQueue(until, onlyIds);
+      session.stats.left = onlyIds ? (await queuedEntries(ctx)).filter((e) => onlyIds.has(e.name.replace(/\.json$/, ""))).length : await queueLength(ctx);
+    },
+    { priority }
+  );
+}
+async function runScheduled(ctx, budgetMs) {
+  const until = Date.now() + budgetMs;
+  return withTagging(ctx, async (session) => {
+    if (!await session.drainQueue(until)) return;
+    const pending2 = await session.scan(until);
+    session.stats.found = pending2.length;
+    for (const file of pending2) {
+      if (Date.now() > until || await session.shouldYield()) break;
+      if (!await session.processFile(file, { prefilter: true, upgrade: true })) break;
+      await session.save();
+    }
+    session.stats.left = await queueLength(ctx) + pending2.filter((f) => !session.processed[f]).length;
+  });
+}
+async function libraryIndex(ctx, budgetMs, { priority = false } = {}) {
+  let index = null;
+  await withTagging(
+    ctx,
+    async (session) => {
+      await session.scan(Date.now() + budgetMs);
+      index = session.index;
+    },
+    { priority }
+  );
+  return index ?? await readJson(indexFile(ctx), {});
+}
+function describeStats(stats) {
+  if (!stats) return "Another tagging run is in progress";
+  const parts = [`${stats.tagged} tagged`];
+  if (stats.unchanged) parts.push(`${stats.unchanged} already right`);
+  for (const [reason, count2] of Object.entries(stats.skipped)) parts.push(`${count2} skipped (${reason})`);
+  if (stats.failed) parts.push(`${stats.failed} failed`);
+  if (stats.left) parts.push(`${stats.left} left for the next run`);
+  return parts.join(", ");
+}
+
+// src/fill-tags.js
+var FILL_LABELS = {
+  composer: "Composer",
+  work: "Work",
+  parentWork: "Parent work",
+  movementName: "Movement",
+  movementNumber: "Movement number",
+  movementTotal: "Movements in the work",
+  conductor: "Conductor",
+  performers: "Performers",
+  workId: "MusicBrainz work ID"
+};
+var FILL_FIELDS = Object.keys(FILL_LABELS);
+var MOVEMENT_FIELDS = ["movementName", "movementNumber", "movementTotal"];
+var SHARED_FIELDS = ["composer", "work", "workId"];
+var MAX_DEPTH = 3;
+var KEEP_MS = 7 * 864e5;
+var LOCK_STALE_MS3 = 2 * 6e4;
+var SAVE_EVERY_MS2 = 2e3;
+var ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var plural = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
+var countFields = (entries) => entries.reduce((n, entry) => n + Object.keys(entry.values || {}).length, 0);
+var fillsFile = (ctx) => path7.join(ctx.dataFolder, "fills.json");
+var Unreachable2 = class extends Error {
+};
+async function lookUp(mb, entity, id, inc) {
+  const data = await mb.get(entity, id, inc);
+  if (!data && mb.lastResult === "failed") throw new Unreachable2();
+  return data;
+}
+var partOf2 = (rel, direction) => rel.type === "parts" && rel.direction === direction && rel.work?.id && !(rel.attributes || []).includes("part of collection");
+var orderOf = (rel) => Number.isSafeInteger(rel["ordering-key"]) && rel["ordering-key"] > 0 ? rel["ordering-key"] : null;
+var ROMAN3 = /^([IVXLC]+)[.:]\s+(?=\S)/;
+function romanNumber(text6) {
+  const values = { I: 1, V: 5, X: 10, L: 50, C: 100 };
+  return [...text6].reduce((sum, letter, i) => sum + (values[letter] < (values[text6[i + 1]] || 0) ? -values[letter] : values[letter]), 0);
+}
+async function movementValues(mb, inc, work) {
+  let top = work;
+  let above = null;
+  let depth = 0;
+  for (; depth < MAX_DEPTH; depth++) {
+    const parents = (top.relations || []).filter((rel) => partOf2(rel, "backward"));
+    if (new Set(parents.map((rel) => rel.work.id)).size !== 1) break;
+    const data = await lookUp(mb, "work", parents[0].work.id, inc);
+    if (!data?.title) break;
+    const whole2 = (top.relations || []).some((rel) => partOf2(rel, "forward"));
+    if (whole2 && (isCollectionLike(data.title) || namesCatalogueRange(data.title))) break;
+    if (!depth) above = { data, rel: parents[0] };
+    top = data;
+  }
+  if (top === work) return {};
+  const values = { parentWork: [top.title] };
+  if (depth !== 1) return values;
+  const prefix = `${above.data.title}:`;
+  let name = work.title.startsWith(prefix) ? work.title.slice(prefix.length).trim() : work.title;
+  let number = orderOf(above.rel);
+  const numeral = name.match(ROMAN3);
+  if (numeral) {
+    const said = romanNumber(numeral[1]);
+    if (number === null) number = said;
+    if (number === said) name = name.slice(numeral[0].length);
+    else number = null;
+  }
+  values.movementName = [name];
+  if (number === null) return values;
+  values.movementNumber = [String(number)];
+  const parts = (above.data.relations || []).filter((rel) => partOf2(rel, "forward"));
+  const orders = new Set(parts.map(orderOf));
+  if (orders.size === parts.length && !orders.has(null) && Math.max(...orders) === parts.length && number <= parts.length) values.movementTotal = [String(parts.length)];
+  return values;
+}
+async function namesOf(resolver, person) {
+  const artist = person.id === person.name ? null : await resolver.getArtist(person.id);
+  return [person.name, artist?.name, ...(artist?.aliases || []).map((alias) => alias.name)].filter(Boolean);
+}
+var nameWords = (name) => name.normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).sort().join(" ");
+async function composerAgrees(resolver, tagged, composers) {
+  const names = (await Promise.all(composers.map((person) => namesOf(resolver, person)))).flat();
+  const given = tagged.flatMap((value) => value.split(/[;/]/)).map((value) => value.split(":")[0].trim()).filter(Boolean).map((value) => value.includes(",") ? value.split(/,(.*)/s, 2).reverse().join(" ").trim() : value);
+  const initials = (value) => value.split(/[\s.]+/).filter(Boolean);
+  return given.some(
+    (value) => names.some((name) => {
+      if (nameWords(value) === nameWords(name) || spellingsAgree(value, name)) return true;
+      const [a, b] = [initials(value), initials(name)];
+      return a.length > 1 && a.length === b.length && spellingsAgree(a.at(-1), b.at(-1)) && a.slice(0, -1).every((part2, i) => part2.toLowerCase() === b[i].toLowerCase() || part2[0].toLowerCase() === b[i][0].toLowerCase() && (part2.length === 1 || b[i].length === 1));
+    })
+  );
+}
+function numbersDiffer(a, b) {
+  const [x, y] = [foldedCatalogue(a), foldedCatalogue(b)];
+  if (!x || !y || x.split(" ")[0] !== y.split(" ")[0]) return false;
+  return !(x === y || x.startsWith(`${y} `) || y.startsWith(`${x} `));
+}
+async function lookUpFile(ctx, tags) {
+  const { mb, resolver } = ctx;
+  const fields = await resolver.resolve(tags.recordingMbid, {
+    // Only the recording's own credits: no composer guessed from the tags.
+    trackArtistIds: [],
+    albumArtistIds: tags.albumArtistMbids,
+    releaseGroupId: tags.releaseGroupMbid || null,
+    confirmed: true
+  });
+  if (!fields) {
+    if (resolver.skipReason === "unreachable" || mb.lastResult === "failed") throw new Unreachable2();
+    return { reason: resolver.skipReason || "nothing on MusicBrainz" };
+  }
+  const { composers, conductors } = fields.people;
+  if (tags.composer.length && !await composerAgrees(resolver, tags.composer, composers)) return { reason: "its composer tag and MusicBrainz disagree" };
+  const recording = fields.recording ?? await lookUp(mb, "recording", tags.recordingMbid, resolver.constructor.RECORDING_INC);
+  const values = { composer: fields.composers.filter((name) => !isPlaceholder(name)), conductor: conductors.length ? [conductors.map((p) => p.name).join(", ")] : [] };
+  const works = new Set((recording?.relations || []).filter((rel) => rel.type === "performance" && rel.work?.id).map((rel) => rel.work.id));
+  if (works.size === 1) {
+    const inc = resolver.constructor.WORK_INC;
+    const work = await lookUp(mb, "work", [...works][0], inc);
+    if (work?.title) {
+      const within = await movementValues(mb, inc, work);
+      if ([tags.title, tags.work].some((title) => numbersDiffer(title, work.title) && numbersDiffer(title, within.parentWork?.[0] ?? work.title)))
+        return { reason: "its title and MusicBrainz disagree" };
+      Object.assign(values, { work: [work.title], workId: [work.id] }, within);
+    }
+  }
+  const players = [];
+  for (const entry of recordingPerformers(recording, { composerIds: composers.map((p) => p.id) })) {
+    if (entry.role === "conductor") continue;
+    const person = await resolver.person(entry.artist);
+    if (!person || isPlaceholder(person.name)) continue;
+    const part2 = entry.instrument?.toLowerCase() || (["orchestra", "choir"].includes(entry.role) ? entry.role : "");
+    players.push(part2 ? `${person.name} (${part2})` : person.name);
+  }
+  values.performers = [...new Set(players)];
+  return { values };
+}
+function blanksOf(file, tags, values) {
+  const current2 = readValues(file, FILL_FIELDS);
+  const wanted = new Set(FILL_FIELDS.filter((field) => values[field]?.length && !current2[field].length));
+  if (MOVEMENT_FIELDS.some((field) => current2[field].length)) for (const field of MOVEMENT_FIELDS) wanted.delete(field);
+  if (tags.workId && values.workId && tags.workId !== values.workId[0]) for (const field of ["work", "parentWork", ...MOVEMENT_FIELDS]) wanted.delete(field);
+  return Object.fromEntries(supportedFields(file, [...wanted]).map((field) => [field, values[field]]));
+}
+var folder = (ctx) => path7.join(ctx.dataFolder, "fill-requests");
+var requestFile = (ctx, id) => path7.join(folder(ctx), `${id}.json`);
+var save = (ctx, request) => writeJson(requestFile(ctx, request.id), request);
+var readFill = (ctx, id) => ID.test(String(id || "")) ? readJson(requestFile(ctx, id), null) : null;
+async function pruneFills(ctx) {
+  for (const name of await fsp.readdir(folder(ctx)).catch(() => [])) {
+    const file = path7.join(folder(ctx), name);
+    const stat = await fsp.stat(file).catch(() => null);
+    if (stat && Date.now() - stat.mtimeMs > KEEP_MS) await fsp.rm(file, { recursive: true, force: true });
+  }
+}
+async function startFill(ctx, album) {
+  await pruneFills(ctx);
+  const tracks = album.tracks.filter((track) => track.path).map((track) => ({ path: track.path, title: track.title || path7.basename(track.path) }));
+  const request = { id: randomUUID9(), album: { id: album.id, title: album.title }, createdAt: Date.now(), state: "looking", tracks, files: [] };
+  await save(ctx, request);
+  return request;
+}
+var lockOf = (ctx, id) => tryLock(path7.join(folder(ctx), `${id}.lock`), LOCK_STALE_MS3);
+async function isWorking(ctx, id) {
+  const stat = await fsp.stat(path7.join(folder(ctx), `${id}.lock`)).catch(() => null);
+  return Boolean(stat && Date.now() - stat.mtimeMs < LOCK_STALE_MS3);
+}
+async function locked(ctx, id, work) {
+  const lock = await lockOf(ctx, id);
+  if (!lock) return null;
+  const heartbeat = setInterval(() => lock.touch(), 3e4);
+  try {
+    return await work();
+  } finally {
+    clearInterval(heartbeat);
+    await lock.release();
+  }
+}
+async function planFile(ctx, track) {
+  const entry = { file: track.path, title: track.title };
+  const skip = (reason) => ({ ...entry, status: "skipped", reason });
+  const real = await allowedPath(ctx, track.path);
+  if (!real) return skip(await fsp.stat(track.path).catch(() => null) ? "read-only" : "file not found");
+  if (!isAudioPath(real)) return skip("unsupported format");
+  const writable2 = await fsp.access(real, fs6.constants.W_OK).then(() => fsp.access(path7.dirname(real), fs6.constants.W_OK)).then(() => true, () => false);
+  if (!writable2) return skip("read-only");
+  try {
+    const tags = readTags(real);
+    if (!tags.recordingMbid) return skip("no recording ID");
+    const { values, reason } = await lookUpFile(ctx, tags);
+    if (reason) return skip(reason);
+    const blanks = blanksOf(real, tags, values);
+    return { ...entry, recording: tags.recordingMbid, status: Object.keys(blanks).length ? "fill" : "complete", values: blanks };
+  } catch (error) {
+    if (error instanceof Unreachable2) throw error;
+    if (!(error instanceof UnsupportedFormat)) ctx.log(`Couldn't read ${real}: ${error.message}`);
+    return skip(error instanceof UnsupportedFormat ? "unsupported format" : "unreadable");
+  }
+}
+async function planFill(ctx, id, until) {
+  await locked(ctx, id, async () => {
+    const request = await readFill(ctx, id);
+    if (request?.state !== "looking") return;
+    delete request.unreachable;
+    let savedAt = Date.now();
+    while (request.files.length < request.tracks.length && Date.now() < until) {
+      try {
+        request.files.push(await planFile(ctx, request.tracks[request.files.length]));
+      } catch (error) {
+        if (!(error instanceof Unreachable2)) throw error;
+        request.unreachable = true;
+        break;
+      }
+      if (Date.now() - savedAt >= SAVE_EVERY_MS2) {
+        await save(ctx, request);
+        savedAt = Date.now();
+      }
+    }
+    if (request.files.length === request.tracks.length) request.state = "ready";
+    await save(ctx, request);
+  });
+  return readFill(ctx, id);
+}
+async function discardFill(ctx, id) {
+  if (!await readFill(ctx, id)) return;
+  if (!await locked(ctx, id, () => fsp.rm(requestFile(ctx, id), { force: true }).then(() => true))) throw new Error("Tracks are still being worked on. Try again in a moment.");
+}
+function fillCounts(request) {
+  const fills = request.files.filter((entry) => entry.status === "fill");
+  const fields = {};
+  for (const entry of fills) for (const field of Object.keys(entry.values)) fields[field] = (fields[field] || 0) + 1;
+  const skipped = {};
+  for (const entry of request.files) if (entry.status === "skipped") skipped[entry.reason] = (skipped[entry.reason] || 0) + 1;
+  return { tracks: fills.length, tags: countFields(fills), complete: request.files.filter((entry) => entry.status === "complete").length, fields, skipped };
+}
+var skipsText = (skipped) => Object.entries(skipped).map(([reason, count2]) => `${count2} skipped (${reason})`);
+async function recordOf(state, real, recording) {
+  if (state.fills[real]) return real;
+  let hash;
+  for (const [file, record] of Object.entries(state.fills)) {
+    if (!recording || record.recording !== recording || fs6.existsSync(file)) continue;
+    hash ??= await fingerprint(real, { extended: true });
+    if (hash === record.fingerprint) return file;
+  }
+  return null;
+}
+async function writeOne(session, real, entry) {
+  const { state, ctx } = session;
+  const fields = Object.keys(entry.values);
+  const tags = readTags(real);
+  if (tags.recordingMbid !== entry.recording) return "changed since the preview";
+  if (Object.values(readValues(real, fields)).some((value) => value.length)) return "changed since the preview";
+  const before = await fsp.stat(real);
+  const audio = await fingerprint(real, { extended: true });
+  const key = await recordOf(state, real, entry.recording);
+  const previous = key ? state.fills[key] : null;
+  const keep = async (written, hash) => {
+    if (key && key !== real) delete state.fills[key];
+    state.fills[real] = { recording: entry.recording, at: Date.now(), fingerprint: hash, written: { ...previous?.written, ...written } };
+    await writeJson(fillsFile(ctx), state.fills);
+  };
+  await keep(entry.values, audio);
+  try {
+    await writeTags(real, entry.values);
+  } catch (error) {
+    if (previous) state.fills[key] = previous;
+    if (!previous || key !== real) delete state.fills[real];
+    await writeJson(fillsFile(ctx), state.fills);
+    throw error;
+  }
+  session.changedFiles++;
+  await settle(session, real, before);
+  await keep(readValues(real, fields), audio.startsWith(AUDIO_PREFIX) ? audio : await fingerprint(real, { extended: true }));
+  return null;
+}
+async function settle(session, real, before) {
+  const after = await fsp.stat(real);
+  for (const records of [session.processed, session.index]) {
+    const record = records[real];
+    if (!record || record.mtimeMs !== Math.round(before.mtimeMs) || record.size !== before.size) continue;
+    Object.assign(record, { mtimeMs: Math.round(after.mtimeMs), size: after.size });
+    if (records === session.index) record.workId = readTags(real).workId;
+    session.dirty++;
+  }
+}
+var BUSY = "Tagging is busy. Try again in a few minutes.";
+async function writeFill(ctx, id) {
+  if (!await readFill(ctx, id)) throw new Error("These lookups are gone. Choose Fill in classical tags again.");
+  const message = await locked(ctx, id, async () => {
+    const request = await readFill(ctx, id);
+    if (request.state === "done") return request.message;
+    if (request.state !== "ready") return "Some tracks are still to be looked up. Nothing was written.";
+    const skipped = {};
+    const written = [];
+    const stats = await withTagging(
+      ctx,
+      async (session) => {
+        for (const entry of request.files) {
+          if (entry.status !== "fill") continue;
+          const real = await allowedPath(ctx, entry.file);
+          let reason = real ? null : "file not found";
+          if (real)
+            try {
+              reason = await session.state.exclusive(real, () => writeOne(session, real, entry));
+            } catch (error) {
+              ctx.log(`Couldn't fill in tags of ${real}: ${error.message}`);
+              reason = "couldn't write tags";
+            }
+          if (reason) {
+            skipped[reason] = (skipped[reason] || 0) + 1;
+            Object.assign(entry, { status: "skipped", reason });
+          } else written.push(entry);
+        }
+      },
+      { priority: true }
+    );
+    if (!stats) return BUSY;
+    request.state = "done";
+    request.message = [`"${request.album.title}": filled in ${plural(countFields(written), "tag")} on ${plural(written.length, "track")}`, ...skipsText(skipped)].join(", ").slice(0, 499) + ".";
+    await save(ctx, request);
+    return request.message;
+  });
+  return message ?? "This album is being worked on already.";
+}
+async function undoOne(session, real) {
+  const { state, ctx } = session;
+  const tags = readTags(real);
+  const key = await recordOf(state, real, tags.recordingMbid);
+  if (!key) return null;
+  const { written } = state.fills[key];
+  const current2 = readValues(real, Object.keys(written));
+  const values = {};
+  let edited = 0;
+  const originalPath = await session.originalPath(real, tags, await fsp.stat(real));
+  const original = typeof originalPath === "string" ? session.originals[originalPath] : null;
+  for (const [field, value] of Object.entries(written)) {
+    if (original && SHARED_FIELDS.includes(field) && same2(original[field], value)) {
+      original[field] = [];
+      session.dirty++;
+    } else if (same2(current2[field], value)) values[field] = [];
+    else if (current2[field].length) edited++;
+  }
+  const before = await fsp.stat(real);
+  if (Object.keys(values).length) {
+    await writeTags(real, values);
+    session.changedFiles++;
+    await settle(session, real, before);
+  }
+  if (original && !original.fingerprint?.startsWith(AUDIO_PREFIX)) original.fingerprint = await fingerprint(real, { extended: true });
+  await state.save(true);
+  delete state.fills[key];
+  await writeJson(fillsFile(ctx), state.fills);
+  return { cleared: Object.keys(values).length, edited };
+}
+async function undoFills(ctx, paths, what) {
+  let cleared = 0;
+  let edited = 0;
+  let files = 0;
+  let failed = 0;
+  const stats = await withTagging(
+    ctx,
+    async (session) => {
+      for (const file of paths) {
+        const real = await allowedPath(ctx, file);
+        if (!real || !isAudioPath(real)) continue;
+        try {
+          const result = await session.state.exclusive(real, () => undoOne(session, real));
+          if (!result) continue;
+          files++;
+          cleared += result.cleared;
+          edited += result.edited;
+        } catch (error) {
+          ctx.log(`Couldn't undo filled-in tags of ${real}: ${error.message}`);
+          failed++;
+        }
+      }
+    },
+    { priority: true }
+  );
+  if (!stats) return BUSY;
+  if (!files && !failed) return `${what}: no filled-in tags to undo.`;
+  return `${[`${what}: cleared ${plural(cleared, "filled-in tag")} on ${plural(files, "track")}`, edited && `kept ${plural(edited, "tag")} changed since`, failed && `${plural(failed, "track")} failed`].filter(Boolean).join(", ")}.`.slice(0, 500);
+}
+function ownFills(ctx) {
+  let stamp2 = null;
+  let fills = {};
+  let byRecording = /* @__PURE__ */ new Map();
+  const load = async () => {
+    const stat = await fsp.stat(fillsFile(ctx)).catch(() => null);
+    const now = stat ? `${stat.mtimeMs}:${stat.size}:${stat.ino}` : "";
+    if (now === stamp2) return;
+    stamp2 = now;
+    fills = stat ? await readJson(fillsFile(ctx), {}) : {};
+    byRecording = /* @__PURE__ */ new Map();
+    for (const [file, record] of Object.entries(fills)) byRecording.set(record.recording, [...byRecording.get(record.recording) || [], { file, record }]);
+  };
+  return async (real, tags) => {
+    await load();
+    const record = fills[real] ?? (tags.recordingMbid && byRecording.get(tags.recordingMbid)?.find(({ file }) => !fs6.existsSync(file))?.record);
+    if (!record) return tags;
+    const { written } = record;
+    const out = { ...tags };
+    for (const field of ["composer", "performers"]) if (written[field] && same2(tags[field], written[field])) out[field] = [];
+    for (const field of ["work", "workId", "conductor"]) if (written[field] && tags[field] === written[field][0]) out[field] = "";
+    return out;
+  };
+}
+
+// src/model/reconcile.js
+import { randomUUID as randomUUID10 } from "node:crypto";
 
 // src/model/retag-repair.js
 var sameRetaggedFile = (old, fileId, item) => (tagSensitive(old.fingerprint) || tagSensitive(item.fingerprint)) && fileId === item.fileId && old.path === item.path && old.durationMs != null && old.durationMs === item.durationMs;
@@ -44798,7 +46275,7 @@ function reconcileTracks(catalogue, snapshot, album) {
     }
     for (const item of tracks.filter((t) => !claimed.has(t))) {
       if (demand.has(item) || heldElsewhere(item)) continue;
-      const id = randomUUID8();
+      const id = randomUUID10();
       db.prepare(
         "INSERT INTO track_link VALUES (?,?,?,?,'active',?,1,?,?)"
       ).run(
@@ -44889,9 +46366,9 @@ function queueAlbumIdentification(catalogue, albumId, { priority = 0 } = {}) {
 }
 
 // src/model/manual-work-store.js
-import path6 from "node:path";
+import path8 from "node:path";
 var FILE = "manual-works.json";
-var fileOf = (ctx) => path6.join(ctx.dataFolder, "model", FILE);
+var fileOf = (ctx) => path8.join(ctx.dataFolder, "model", FILE);
 var readManualWorks = (ctx) => readJson(fileOf(ctx), {});
 async function updateManualWorks(ctx, change) {
   const file = fileOf(ctx);
@@ -44923,7 +46400,7 @@ function withManualWork(evidence, entry) {
 }
 
 // src/model/album-scan.js
-var modelFolder = (ctx) => path7.join(ctx.dataFolder, "model");
+var modelFolder = (ctx) => path9.join(ctx.dataFolder, "model");
 var ALBUM_SCAN = "album_scan";
 var EPOCH = "initial";
 var PRIORITY = { crawl: 0, opened: 1, action: 2 };
@@ -44958,7 +46435,7 @@ function albumSignature(files) {
   const rows = files.map((file) => [file.coreId, file.path, file.title || "", file.trackNumber || 0, file.discNumber || 1, file.recordingMbid || ""]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   return createHash5("sha256").update(JSON.stringify(rows)).digest("hex").slice(0, 32);
 }
-var requestsFolder = (ctx) => path7.join(modelFolder(ctx), "requests");
+var requestsFolder = (ctx) => path9.join(modelFolder(ctx), "requests");
 var requestName = (albumId) => /^[A-Za-z0-9_-]{1,64}$/.test(albumId) ? `album-${albumId}.json` : `album-${createHash5("sha256").update(albumId).digest("hex").slice(0, 32)}.json`;
 async function requestAlbumScan(ctx, album, options = {}) {
   const albumId = String(album?.id ?? "");
@@ -44966,10 +46443,10 @@ async function requestAlbumScan(ctx, album, options = {}) {
   await requestScanOf(ctx, albumId, albumFiles(album), options);
 }
 async function requestScanOf(ctx, albumId, files, { priority = PRIORITY.opened, force = false, match: match2 = null } = {}) {
-  const folder2 = requestsFolder(ctx);
-  await fs5.mkdir(folder2, { recursive: true });
-  const file = path7.join(folder2, requestName(albumId));
-  const waiting = await fs5.readFile(file, "utf8").then(JSON.parse, () => null);
+  const folder3 = requestsFolder(ctx);
+  await fs7.mkdir(folder3, { recursive: true });
+  const file = path9.join(folder3, requestName(albumId));
+  const waiting = await fs7.readFile(file, "utf8").then(JSON.parse, () => null);
   const request = {
     albumId,
     files,
@@ -44978,43 +46455,43 @@ async function requestScanOf(ctx, albumId, files, { priority = PRIORITY.opened, 
     ...(match2 || waiting?.match) && { match: match2 || waiting.match },
     at: Date.now()
   };
-  const staged = `${file}.${randomUUID9()}.tmp`;
-  await fs5.writeFile(staged, JSON.stringify(request));
-  await fs5.rename(staged, file);
+  const staged = `${file}.${randomUUID11()}.tmp`;
+  await fs7.writeFile(staged, JSON.stringify(request));
+  await fs7.rename(staged, file);
 }
 var ALBUM_LIST = "album_list";
 async function requestAlbumListing(ctx, albumId, { priority = PRIORITY.action, match: match2 = null } = {}) {
-  const folder2 = requestsFolder(ctx);
-  await fs5.mkdir(folder2, { recursive: true });
-  const file = path7.join(folder2, `list-${requestName(String(albumId))}`);
-  const staged = `${file}.${randomUUID9()}.tmp`;
-  await fs5.writeFile(staged, JSON.stringify({ albumId: String(albumId), list: true, priority, ...match2 && { match: match2 }, at: Date.now() }));
-  await fs5.rename(staged, file);
+  const folder3 = requestsFolder(ctx);
+  await fs7.mkdir(folder3, { recursive: true });
+  const file = path9.join(folder3, `list-${requestName(String(albumId))}`);
+  const staged = `${file}.${randomUUID11()}.tmp`;
+  await fs7.writeFile(staged, JSON.stringify({ albumId: String(albumId), list: true, priority, ...match2 && { match: match2 }, at: Date.now() }));
+  await fs7.rename(staged, file);
 }
 var WORK_CHANGE = "work-";
-var pendingRequests = async (ctx) => (await fs5.readdir(requestsFolder(ctx)).catch(() => [])).some((name) => name.endsWith(".json"));
+var pendingRequests = async (ctx) => (await fs7.readdir(requestsFolder(ctx)).catch(() => [])).some((name) => name.endsWith(".json"));
 async function ingestRequests(ctx, catalogue) {
-  const folder2 = requestsFolder(ctx);
+  const folder3 = requestsFolder(ctx);
   let names;
   try {
-    names = await fs5.readdir(folder2);
+    names = await fs7.readdir(folder3);
   } catch {
     return 0;
   }
   let queued2 = 0;
   for (const name of names) {
-    const file = path7.join(folder2, name);
+    const file = path9.join(folder3, name);
     if (name.endsWith(".tmp")) {
-      const stat = await fs5.stat(file).catch(() => null);
-      if (stat && Date.now() - stat.mtimeMs > 10 * 6e4) await fs5.rm(file, { force: true });
+      const stat = await fs7.stat(file).catch(() => null);
+      if (stat && Date.now() - stat.mtimeMs > 10 * 6e4) await fs7.rm(file, { force: true });
       continue;
     }
     if (!name.endsWith(".json") && !name.endsWith(".claim")) continue;
     if (name.startsWith(WORK_CHANGE)) continue;
-    const claim = name.endsWith(".claim") ? file : `${file}.${randomUUID9()}.claim`;
-    if (claim !== file && !await fs5.rename(file, claim).then(() => true, () => false)) continue;
+    const claim = name.endsWith(".claim") ? file : `${file}.${randomUUID11()}.claim`;
+    if (claim !== file && !await fs7.rename(file, claim).then(() => true, () => false)) continue;
     try {
-      const request = JSON.parse(await fs5.readFile(claim, "utf8"));
+      const request = JSON.parse(await fs7.readFile(claim, "utf8"));
       if (request?.albumId && request.list === true) {
         const input = { albumId: String(request.albumId), priority: request.priority || 0, ...typeof request.match === "string" && request.match && { match: request.match } };
         if (new ModelJobs(catalogue).enqueue(ALBUM_LIST, `${ALBUM_LIST}:${input.albumId}`, input, { maxAttempts: 3 })) queued2++;
@@ -45026,7 +46503,7 @@ async function ingestRequests(ctx, catalogue) {
     } catch (error) {
       ctx.log?.(`Classical album request skipped: ${error.message}`);
     }
-    await fs5.rm(claim, { force: true });
+    await fs7.rm(claim, { force: true });
   }
   return queued2;
 }
@@ -45040,11 +46517,11 @@ function enqueueAlbumScan(catalogue, { albumId, files, priority = PRIORITY.crawl
       `SELECT id,key,state,input FROM model_job WHERE type=? AND state IN ('queued','running','retry')
          AND json_extract(input,'$.albumId')=?`
     ).all(ALBUM_SCAN, album);
-    const same4 = active.find((job) => job.key === key);
-    if (same4) {
-      const was = JSON.parse(same4.input).priority || 0;
-      if (priority > was) db.prepare("UPDATE model_job SET input=json_set(input,'$.priority',?) WHERE id=?").run(priority, same4.id);
-      return same4.id;
+    const same5 = active.find((job) => job.key === key);
+    if (same5) {
+      const was = JSON.parse(same5.input).priority || 0;
+      if (priority > was) db.prepare("UPDATE model_job SET input=json_set(input,'$.priority',?) WHERE id=?").run(priority, same5.id);
+      return same5.id;
     }
     for (const job of active.filter((job2) => job2.state !== "running")) {
       db.prepare("DELETE FROM model_job WHERE key=?").run(ModelJobs.chunkKey(job.id));
@@ -45063,13 +46540,13 @@ function enqueueAlbumScan(catalogue, { albumId, files, priority = PRIORITY.crawl
 }
 async function scanRoots(ctx) {
   const roots = [];
-  const add = async (folder2) => {
-    const real = await fs5.realpath(folder2).catch(() => null);
+  const add = async (folder3) => {
+    const real = await fs7.realpath(folder3).catch(() => null);
     if (real && !roots.includes(real)) roots.push(real);
   };
   if (ctx.libraryFolder) await add(ctx.libraryFolder);
   const readOnly = await readOnlyFolders(ctx);
-  for (const folder2 of readOnly || []) await add(folder2);
+  for (const folder3 of readOnly || []) await add(folder3);
   if (readOnly === null) roots.unknown = true;
   return roots;
 }
@@ -45082,15 +46559,15 @@ async function readOnlyFolders(ctx) {
     });
     if (!response.ok) throw new Error(`Aurral answered ${response.status}`);
     const data = await response.json();
-    return (Array.isArray(data?.folders) ? data.folders : []).map((folder2) => folder2?.path).filter((folder2) => typeof folder2 === "string" && folder2);
+    return (Array.isArray(data?.folders) ? data.folders : []).map((folder3) => folder3?.path).filter((folder3) => typeof folder3 === "string" && folder3);
   } catch (error) {
     ctx.log?.(`Read-only folders unknown, scanning the Library folder only: ${error.message}`);
     return null;
   }
 }
 var inside = (root, real) => {
-  const relative = path7.relative(root, real);
-  return Boolean(relative) && relative !== ".." && !relative.startsWith(`..${path7.sep}`) && !path7.isAbsolute(relative);
+  const relative = path9.relative(root, real);
+  return Boolean(relative) && relative !== ".." && !relative.startsWith(`..${path9.sep}`) && !path9.isAbsolute(relative);
 };
 var emptyTags = () => ({
   title: "",
@@ -45123,17 +46600,17 @@ var readModelTags = (file) => {
 var LISTED = ["title", "albumId", "trackNumber", "discNumber", "recordingMbid"];
 var REUSED = Symbol("reused");
 var OUTSIDE = "OUTSIDE_ROOTS";
-async function scanFile(file, roots, prior) {
-  const real = await fs5.realpath(file.readPath || file.path);
+async function scanFile(file, roots, prior, withoutFills = async (_, tags) => tags) {
+  const real = await fs7.realpath(file.readPath || file.path);
   if (!roots.some((root) => inside(root, real)))
     throw Object.assign(new Error("Indexed model file is outside the Library and read-only folders"), { code: OUTSIDE });
-  const before = await fs5.stat(real);
+  const before = await fs7.stat(real);
   const unchanged = prior?.observedRealPath === real && prior.size === before.size && prior.mtimeMs === before.mtimeMs && (prior.ctimeMs != null ? prior.ctimeMs === before.ctimeMs : prior.ino === before.ino);
   if (unchanged && prior.hints && !prior.hints.tagsUnreadable && prior.ctimeMs != null && LISTED.every((key) => prior[key] === file[key]))
     return { ...prior, ...file, ino: before.ino, durationMs: prior.durationMs, [REUSED]: true };
   const parsed2 = readModelTags(real);
-  const tags = parsed2 || emptyTags();
-  const after = await fs5.stat(real);
+  const tags = parsed2 ? await withoutFills(real, parsed2) : emptyTags();
+  const after = await fs7.stat(real);
   if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ino !== after.ino)
     throw new Error("Library file changed during model scan; retry required");
   const kept = !parsed2 && prior?.hints && prior.observedRealPath === real ? prior : null;
@@ -45181,7 +46658,7 @@ async function scanFile(file, roots, prior) {
 function catalogueInstance(catalogue) {
   const instance = catalogue.db.prepare("SELECT * FROM core_instance LIMIT 1").get();
   if (instance) return instance;
-  const id = randomUUID9();
+  const id = randomUUID11();
   catalogue.db.prepare("INSERT INTO core_instance VALUES (?,?,0)").run(id, EPOCH);
   return { id, epoch: EPOCH, generation: 0 };
 }
@@ -45191,6 +46668,7 @@ async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, { batchS
     const album = String(input.albumId);
     const instance = catalogueInstance(catalogue);
     const manual = await readManualWorks(ctx);
+    const withoutFills = ownFills(ctx);
     let cursor = job.progress.cursor || 0;
     let chunks = job.progress.chunks || 0;
     const collected = jobs.chunks(job.id, chunks);
@@ -45198,7 +46676,7 @@ async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, { batchS
     const errors = job.progress.errors || [];
     let errorCount = job.progress.errorCount || 0;
     let reused = job.progress.reused || 0;
-    const save2 = (extra = {}) => {
+    const save3 = (extra = {}) => {
       const items = collected.slice(saved);
       const ok = jobs.checkpoint(
         job,
@@ -45242,7 +46720,7 @@ async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, { batchS
         const file = input.files[cursor];
         const prior = previous.get(JSON.stringify([file.coreId, file.fileId]));
         try {
-          const evidence = withManualWork(await scanFile(file, roots, prior), manual[file.path]);
+          const evidence = withManualWork(await scanFile(file, roots, prior, withoutFills), manual[file.path]);
           if (evidence[REUSED]) reused++;
           collected.push(evidence);
         } catch (error) {
@@ -45251,7 +46729,7 @@ async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, { batchS
         }
         await new Promise((resolve) => setImmediate(resolve));
       }
-      if (!save2()) return;
+      if (!save3()) return;
       if (cancelled) return;
       if (cursor < input.files.length && await interrupt()) {
         jobs.yield(job);
@@ -45259,7 +46737,7 @@ async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, { batchS
       }
     }
     const done = cursor === input.files.length;
-    const committed = save2({ done, commit: done ? () => commitAlbum(catalogue, job, instance, collected) : void 0 });
+    const committed = save3({ done, commit: done ? () => commitAlbum(catalogue, job, instance, collected) : void 0 });
     if (committed && !done) jobs.yield(job);
   } catch (error) {
     jobs.fail(job, error.message);
@@ -45324,9 +46802,9 @@ var NUMBER2 = 12;
 var TAB_LIMIT = 30;
 var MAX_TRACKS = 5e3;
 var busy = (error) => /SQLITE_BUSY|database is locked/i.test(`${error?.code || ""} ${error?.message || ""}`);
-async function openForPage(folder2, { busyTimeoutMs = 1500 } = {}) {
-  const filename = path8.join(folder2, "classical.sqlite");
-  if (!await fs6.access(filename).then(() => true, () => false)) return null;
+async function openForPage(folder3, { busyTimeoutMs = 1500 } = {}) {
+  const filename = path10.join(folder3, "classical.sqlite");
+  if (!await fs8.access(filename).then(() => true, () => false)) return null;
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(filename);
   try {
@@ -45347,7 +46825,7 @@ function line(value, max = LINE) {
   const trimmed = value.trim();
   return trimmed.length <= max ? trimmed : clip(trimmed, max).trim();
 }
-var ROMAN3 = [
+var ROMAN4 = [
   [1e3, "M"],
   [900, "CM"],
   [500, "D"],
@@ -45365,7 +46843,7 @@ var ROMAN3 = [
 function roman(number) {
   let rest = number;
   let out = "";
-  for (const [value, numeral] of ROMAN3)
+  for (const [value, numeral] of ROMAN4)
     while (rest >= value) {
       out += numeral;
       rest -= value;
@@ -45428,7 +46906,7 @@ function namedPlaces(title) {
 }
 var order = (a, b) => a.n - b.n || (a.part < b.part ? -1 : a.part > b.part ? 1 : 0);
 var rising = (lists) => lists.flat().every((p, i, all) => !i || order(all[i - 1], p) <= 0);
-var same2 = (tagged, known2) => tagged.length === known2.length && tagged.every((places, i) => places.map((p) => p.part ? NaN : p.n).join() === (known2[i] || []).join());
+var same3 = (tagged, known2) => tagged.length === known2.length && tagged.every((places, i) => places.map((p) => p.part ? NaN : p.n).join() === (known2[i] || []).join());
 function taggedNumber(places) {
   const show = (p) => `${roman(p.n)}${p.part}`;
   const first = show(places[0]);
@@ -45468,16 +46946,16 @@ function toAlbumGroups(presentation, album, { pages = false } = {}) {
     const named = found.map((places) => pieces && places?.[0].variation ? null : places);
     const albumOrder2 = here.get(group.workId)?.size === group.movementCount && !(whole2 && items.length === group.movementCount) || named.some((places) => places?.some((p) => p.n > group.movementCount)) || // A piece or variation number ("No. 6", "Var. 1") says which it is; only
     // a movement numeral ("II. Larghetto") can be a typo the count corrects.
-    named.some((places, i) => places && !tagged[i] && !same2([places], [known2[i]]));
+    named.some((places, i) => places && !tagged[i] && !same3([places], [known2[i]]));
     const strictly = tagged.every(Boolean) && tagged.flat().every((p, i, all) => !i || order(all[i - 1], p) < 0);
     const fromTags = items.length > 1 && tagged.every(Boolean) && rising(tagged) && (strictly || !whole2);
     const someTags = tagged.filter(Boolean);
-    const disagree = modelled && tagged.some((places, i) => places && !same2([places], [known2[i]]));
+    const disagree = modelled && tagged.some((places, i) => places && !same3([places], [known2[i]]));
     const partly = !fromTags && items.length > 1 && someTags.length && disagree && rising(someTags) && !(whole2 && someTags.length === items.length);
     const title = line(group.title) || line(items[0].title) || "Untitled work";
     const label = line(group.composer);
     const missing = Array.isArray(group.missing) ? group.missing.length : 0;
-    const counted = modelled && !partly && (!fromTags || same2(tagged, known2));
+    const counted = modelled && !partly && (!fromTags || same3(tagged, known2));
     const detail = counted && missing && group.movementCount > missing ? line(`${group.movementCount - missing} of ${group.movementCount} movements`) : "";
     const page = pages && group.workId ? workPageKey(group.workId) : null;
     groups.push({
@@ -45708,9 +47186,9 @@ async function setManualWork(ctx, { tracks, input }, { scan = async () => {
 }
 
 // src/source.js
-import { createHash as createHash6, randomUUID as randomUUID10 } from "node:crypto";
-import fs7 from "node:fs/promises";
-import path9 from "node:path";
+import { createHash as createHash6, randomUUID as randomUUID12 } from "node:crypto";
+import fs9 from "node:fs/promises";
+import path11 from "node:path";
 
 // src/slskd-ranking.js
 var GOOD_SCORE = 60;
@@ -45746,7 +47224,7 @@ function typedSearch(text6) {
   const query = searchWords(String(text6 ?? "").slice(0, 200));
   return query ? [{ step: 0, label: "Your search", query }] : null;
 }
-var haystackOf = (folder2) => ` ${words2([folder2.directory, ...folder2.files.map((f) => f.filename)].join(" ")).join(" ")} `;
+var haystackOf = (folder3) => ` ${words2([folder3.directory, ...folder3.files.map((f) => f.filename)].join(" ")).join(" ")} `;
 var has = (haystack, name) => {
   const wanted = words2(name);
   return wanted.length > 0 && wanted.every((word) => haystack.includes(` ${word} `));
@@ -45755,8 +47233,8 @@ var coverage = (haystack, text6) => {
   const wanted = words2(text6).filter((word) => word.length > 1);
   return wanted.length ? wanted.filter((word) => haystack.includes(` ${word} `)).length / wanted.length : 0;
 };
-function scoreFolder(folder2, info, { albumTitle = "", movements = [] } = {}) {
-  const haystack = haystackOf(folder2);
+function scoreFolder(folder3, info, { albumTitle = "", movements = [] } = {}) {
+  const haystack = haystackOf(folder3);
   const reasons = [];
   let score = 0;
   const performer = surname(info.performer);
@@ -45784,10 +47262,10 @@ function scoreFolder(folder2, info, { albumTitle = "", movements = [] } = {}) {
     const named = movements.filter((title) => coverage(haystack, title) >= 0.5).length / movements.length;
     if (named > 0) score += Math.round(named * 8), reasons.push(`movements ${Math.round(named * 100)}%`);
   }
-  if (folder2.format === "flac") score += 5, reasons.push("lossless");
+  if (folder3.format === "flac") score += 5, reasons.push("lossless");
   return { score: Math.min(score, 100), rejected: null, reasons };
 }
-var folderKey = (folder2) => `${fold2(folder2.directory.split(/[\\/]/).pop())}|${folder2.files.map((f) => f.size).join(",")}`;
+var folderKey = (folder3) => `${fold2(folder3.directory.split(/[\\/]/).pop())}|${folder3.files.map((f) => f.size).join(",")}`;
 function rankCandidates(candidates2) {
   const sorted = [...candidates2].sort((a, b) => b.match.score - a.match.score || a.availability - b.availability);
   const firstOf = /* @__PURE__ */ new Map();
@@ -45909,10 +47387,10 @@ function groupFolders(responses) {
       });
     }
   }
-  for (const folder2 of folders.values()) {
-    folder2.files.sort((a, b) => naturalCompare(remoteBase(a.filename), remoteBase(b.filename)));
-    const extensions = new Set(folder2.files.map((f) => f.extension));
-    folder2.format = extensions.size === 1 ? [...extensions][0] : null;
+  for (const folder3 of folders.values()) {
+    folder3.files.sort((a, b) => naturalCompare(remoteBase(a.filename), remoteBase(b.filename)));
+    const extensions = new Set(folder3.files.map((f) => f.extension));
+    folder3.format = extensions.size === 1 ? [...extensions][0] : null;
   }
   return [...folders.values()];
 }
@@ -45928,27 +47406,27 @@ function linesUp(files, tracks, options = {}) {
   const off = gaps.filter((gap) => gap > LENGTH_TOLERANCE_MS);
   return off.length === 0 || off.length === 1 && off[0] <= OUTLIER_MS && files.length >= OUTLIER_MIN_TRACKS;
 }
-function folderDiscs(folder2, release, options = {}) {
+function folderDiscs(folder3, release, options = {}) {
   const all = release.discs.flatMap((disc2) => disc2.tracks);
-  if (release.discs.length > 1 && linesUp(folder2.files, all, options)) return release.discs.map((d) => d.position);
-  const disc = release.discs.find((d) => linesUp(folder2.files, d.tracks, options));
+  if (release.discs.length > 1 && linesUp(folder3.files, all, options)) return release.discs.map((d) => d.position);
+  const disc = release.discs.find((d) => linesUp(folder3.files, d.tracks, options));
   return disc ? [disc.position] : null;
 }
-var folderScore = (folder2) => (folder2.freeSlot ? 0 : 1e9) + folder2.queueLength * 1e6 + (LOSSLESS.has(folder2.format) ? 0 : 1e5) - Math.min(folder2.speed, 99999);
-function mapFiles(folder2, release, discPositions) {
+var folderScore = (folder3) => (folder3.freeSlot ? 0 : 1e9) + folder3.queueLength * 1e6 + (LOSSLESS.has(folder3.format) ? 0 : 1e5) - Math.min(folder3.speed, 99999);
+function mapFiles(folder3, release, discPositions) {
   const tracks = discPositions.flatMap((position) => {
     const disc = release.discs.find((d) => d.position === position);
     return disc.tracks.map((track) => ({ disc: position, track }));
   });
-  return folder2.files.map((file, i) => ({ file, ...tracks[i] }));
+  return folder3.files.map((file, i) => ({ file, ...tracks[i] }));
 }
 function albumCandidates(folders, release) {
   const byUser = /* @__PURE__ */ new Map();
-  for (const folder2 of folders) {
-    const discs = folderDiscs(folder2, release);
+  for (const folder3 of folders) {
+    const discs = folderDiscs(folder3, release);
     if (!discs) continue;
-    if (!byUser.has(folder2.username)) byUser.set(folder2.username, []);
-    byUser.get(folder2.username).push({ folder: folder2, discs });
+    if (!byUser.has(folder3.username)) byUser.set(folder3.username, []);
+    byUser.get(folder3.username).push({ folder: folder3, discs });
   }
   const wanted = release.discs.map((d) => d.position);
   const candidates2 = [];
@@ -45962,7 +47440,7 @@ function albumCandidates(folders, release) {
       match2.discs.forEach((d) => covered.add(d));
     }
     if (!wanted.every((d) => covered.has(d))) continue;
-    const files = chosen.flatMap(({ folder: folder2, discs }) => mapFiles(folder2, release, discs));
+    const files = chosen.flatMap(({ folder: folder3, discs }) => mapFiles(folder3, release, discs));
     const first = chosen[0].folder;
     candidates2.push({ username, folders: chosen.map((c) => c.folder), files, score: Math.max(...chosen.map((c) => folderScore(c.folder))), format: first.format, bitRate: first.files[0]?.bitRate ?? null });
   }
@@ -46000,12 +47478,12 @@ function albumCandidatesAnyEdition(folders, release) {
 }
 function trackCandidates(folders, release, discPosition, trackIndexInDisc) {
   const out = [];
-  for (const folder2 of folders) {
-    const discs = folderDiscs(folder2, release, { anyEdition: true });
+  for (const folder3 of folders) {
+    const discs = folderDiscs(folder3, release, { anyEdition: true });
     if (!discs?.includes(discPosition)) continue;
-    const mapped = mapFiles(folder2, release, discs);
+    const mapped = mapFiles(folder3, release, discs);
     const hit = mapped.find((m) => m.disc === discPosition && m.track === release.discs.find((d) => d.position === discPosition).tracks[trackIndexInDisc]);
-    if (hit && lengthGap(hit.file.lengthMs, hit.track, { anyEdition: true }) <= LENGTH_TOLERANCE_MS) out.push({ folder: folder2, ...hit, score: folderScore(folder2) });
+    if (hit && lengthGap(hit.file.lengthMs, hit.track, { anyEdition: true }) <= LENGTH_TOLERANCE_MS) out.push({ folder: folder3, ...hit, score: folderScore(folder3) });
   }
   return out.sort((a, b) => a.score - b.score);
 }
@@ -46016,14 +47494,14 @@ function describeMisses(folders, release, options = {}) {
   let wrongCount = 0;
   let wrongLengths = 0;
   let closest = null;
-  for (const folder2 of folders) {
-    if (folderDiscs(folder2, release, options)) continue;
-    if (!counts.has(folder2.files.length)) wrongCount++;
-    else if (folder2.files.some((f) => f.lengthMs == null)) noLengths++;
+  for (const folder3 of folders) {
+    if (folderDiscs(folder3, release, options)) continue;
+    if (!counts.has(folder3.files.length)) wrongCount++;
+    else if (folder3.files.some((f) => f.lengthMs == null)) noLengths++;
     else {
       wrongLengths++;
-      const tracks = release.discs.find((d) => d.tracks.length === folder2.files.length)?.tracks ?? release.discs.flatMap((d) => d.tracks);
-      const offs = folder2.files.map((f, i) => tracks[i] ? lengthGap(f.lengthMs, tracks[i], options) : Infinity);
+      const tracks = release.discs.find((d) => d.tracks.length === folder3.files.length)?.tracks ?? release.discs.flatMap((d) => d.tracks);
+      const offs = folder3.files.map((f, i) => tracks[i] ? lengthGap(f.lengthMs, tracks[i], options) : Infinity);
       const worst = Math.max(...offs);
       if (!closest || worst < closest.worst) closest = { worst, at: offs.indexOf(worst) + 1, over: offs.filter((o) => o > LENGTH_TOLERANCE_MS).length };
     }
@@ -46083,16 +47561,16 @@ async function searchFolders(ctx, slskd, ladder, { info, albumTitle, movements, 
       continue;
     }
     let qualified = 0;
-    for (const folder2 of found) {
-      const key = `${folder2.username}\0${folder2.directory}`;
+    for (const folder3 of found) {
+      const key = `${folder3.username}\0${folder3.directory}`;
       if (kept.has(key)) continue;
-      const match2 = scoreFolder(folder2, info, { albumTitle, movements });
+      const match2 = scoreFolder(folder3, info, { albumTitle, movements });
       if (match2.rejected) {
-        if (rejected.length < 200) rejected.push({ username: folder2.username, directory: folder2.directory, reason: match2.rejected, step });
+        if (rejected.length < 200) rejected.push({ username: folder3.username, directory: folder3.directory, reason: match2.rejected, step });
         continue;
       }
       qualified++;
-      kept.set(key, Object.assign(folder2, { match: match2, step }));
+      kept.set(key, Object.assign(folder3, { match: match2, step }));
     }
     const done = accept([...kept.values()]);
     steps.push({ step, label, query, folders: found.length, qualified, stopped: done, ...cached && { cached: true } });
@@ -46100,24 +47578,24 @@ async function searchFolders(ctx, slskd, ladder, { info, albumTitle, movements, 
   }
   return { folders: [...kept.values()], rejected, steps };
 }
-var searchCacheDir = (ctx) => path9.join(ctx.dataFolder, "slskd-search-cache");
-var searchCacheFile = (ctx, query) => path9.join(searchCacheDir(ctx), `${createHash6("sha1").update(query.toLowerCase()).digest("hex")}.json`);
+var searchCacheDir = (ctx) => path11.join(ctx.dataFolder, "slskd-search-cache");
+var searchCacheFile = (ctx, query) => path11.join(searchCacheDir(ctx), `${createHash6("sha1").update(query.toLowerCase()).digest("hex")}.json`);
 async function cachedSearch(ctx, query) {
   const entry = await readJson(searchCacheFile(ctx, query), null);
   return entry && Date.now() - entry.at < (ctx.searchCacheMs ?? SEARCH_CACHE_MS) ? entry.folders : null;
 }
 async function cacheSearch(ctx, query, folders) {
   const dir = searchCacheDir(ctx);
-  for (const name of await fs7.readdir(dir).catch(() => [])) {
-    const stat = await fs7.stat(path9.join(dir, name)).catch(() => null);
-    if (stat && Date.now() - stat.mtimeMs > SEARCH_CACHE_MS) await fs7.rm(path9.join(dir, name), { force: true });
+  for (const name of await fs9.readdir(dir).catch(() => [])) {
+    const stat = await fs9.stat(path11.join(dir, name)).catch(() => null);
+    if (stat && Date.now() - stat.mtimeMs > SEARCH_CACHE_MS) await fs9.rm(path11.join(dir, name), { force: true });
   }
   await writeJson(searchCacheFile(ctx, query), { at: Date.now(), folders }).catch((error) => ctx.log(`Couldn't keep a search: ${error.message}`));
 }
 var DIAGNOSTICS = "slskd-searches.json";
 var KEEP_DIAGNOSTICS = 25;
 async function recordSearch(ctx, record) {
-  const file = path9.join(ctx.dataFolder, DIAGNOSTICS);
+  const file = path11.join(ctx.dataFolder, DIAGNOSTICS);
   const previous = await readJson(file, []);
   const all = [{ at: Date.now(), ...record }, ...Array.isArray(previous) ? previous : []];
   const albums = all.filter((r) => r.kind === "album").slice(0, KEEP_DIAGNOSTICS);
@@ -46355,15 +47833,15 @@ async function searchAlbum(ctx, album, { manual = false, typed = null, upgrade =
     data
   }));
 }
-var downloadsDir = (ctx) => path9.join(ctx.dataFolder, "downloads");
-var recordFile = (ctx, id) => path9.join(downloadsDir(ctx), `${id}.json`);
+var downloadsDir = (ctx) => path11.join(ctx.dataFolder, "downloads");
+var recordFile = (ctx, id) => path11.join(downloadsDir(ctx), `${id}.json`);
 var cancelling = (record) => Boolean(record?.cancelling || record?.discarded);
 var RECORD_LOCK_STALE_MS = 3 * 6e4;
 var RECORD_LOCK_WAIT_MS = 45e3;
 async function withRecordLock(ctx, key, run, { waitMs = RECORD_LOCK_WAIT_MS, busy: busy4 } = {}) {
   const hash = createHash6("sha1").update(key).digest("hex");
-  const dir = path9.join(downloadsDir(ctx), `${hash}.lock`);
-  await fs7.mkdir(downloadsDir(ctx), { recursive: true });
+  const dir = path11.join(downloadsDir(ctx), `${hash}.lock`);
+  await fs9.mkdir(downloadsDir(ctx), { recursive: true });
   if (busy4 === void 0) return withLock(dir, RECORD_LOCK_STALE_MS, run, { waitMs });
   let ran = false;
   try {
@@ -46382,7 +47860,7 @@ async function startDownload(ctx, result, kind) {
   if (!downloadFolder) throw new Error("Set slskd's download folder on the plugin's page");
   const key = downloadKey(data.username, data.files);
   const alternates = (Array.isArray(data.alternates) ? data.alternates : []).filter((a) => a?.username && Array.isArray(a.files) && a.files.length === data.files.length);
-  await fs7.mkdir(downloadsDir(ctx), { recursive: true });
+  await fs9.mkdir(downloadsDir(ctx), { recursive: true });
   if (!await clearToStart(ctx, data))
     throw new Error("slskd hasn't confirmed an earlier cancel of these files yet; try again in a few minutes");
   const clear = [];
@@ -46392,7 +47870,7 @@ async function startDownload(ctx, result, kind) {
   const reserved = await withRecordLock(ctx, key, async () => {
     const existing = await findDownload(ctx, key);
     if (existing) return { existing };
-    const id2 = randomUUID10();
+    const id2 = randomUUID12();
     const now = Date.now();
     await writeJson(recordFile(ctx, id2), { kind, key, starting: true, username: data.username, files: data.files, alternates, tried: 0, before, startedAt: now, progressAt: now, progressBytes: 0 });
     return { id: id2 };
@@ -46409,7 +47887,7 @@ async function startDownload(ctx, result, kind) {
   } catch (error) {
     await withRecordLock(ctx, key, async () => {
       const record = await readJson(recordFile(ctx, id), null);
-      if (cancelling(record)) await fs7.rm(recordFile(ctx, id), { force: true });
+      if (cancelling(record)) await fs9.rm(recordFile(ctx, id), { force: true });
       else if (record) await writeJson(recordFile(ctx, id), { ...record, starting: false, failed: true });
     });
     throw error;
@@ -46425,14 +47903,14 @@ async function startDownload(ctx, result, kind) {
 }
 async function enqueueFirst(ctx, slskd, folders, tried = 0) {
   let lastError;
-  for (const [i, folder2] of folders.entries()) {
+  for (const [i, folder3] of folders.entries()) {
     try {
-      const { owned, old } = await enqueueOwned(ctx, slskd, folder2);
-      return { username: folder2.username, files: folder2.files, rest: folders.slice(i + 1), tried: tried + i + 1, owned, old };
+      const { owned, old } = await enqueueOwned(ctx, slskd, folder3);
+      return { username: folder3.username, files: folder3.files, rest: folders.slice(i + 1), tried: tried + i + 1, owned, old };
     } catch (error) {
       if (error instanceof OutOfTime || error instanceof Unreachable) throw error;
       lastError = error;
-      ctx.log(`slskd refused ${folder2.username}'s ${remoteBase(remoteDir(folder2.files[0].filename))}: ${error.message}`);
+      ctx.log(`slskd refused ${folder3.username}'s ${remoteBase(remoteDir(folder3.files[0].filename))}: ${error.message}`);
     }
   }
   const count2 = tried + folders.length;
@@ -46441,17 +47919,17 @@ async function enqueueFirst(ctx, slskd, folders, tried = 0) {
 var USER_LOCK_STALE_MS = 2 * 6e4;
 var LIST_SETTLE_TRIES = 3;
 var LIST_SETTLE_MS = 300;
-async function enqueueOwned(ctx, slskd, folder2) {
-  const hash = createHash6("sha1").update(`user\0${folder2.username}`).digest("hex");
-  const names = new Set(folder2.files.map((f) => f.filename));
+async function enqueueOwned(ctx, slskd, folder3) {
+  const hash = createHash6("sha1").update(`user\0${folder3.username}`).digest("hex");
+  const names = new Set(folder3.files.map((f) => f.filename));
   const mine = (list3) => (list3 ?? []).filter((t) => t?.id && names.has(t.filename));
-  return withLock(path9.join(downloadsDir(ctx), `${hash}.lock`), USER_LOCK_STALE_MS, async () => {
-    const before = await slskd.downloads(folder2.username).catch((error) => {
+  return withLock(path11.join(downloadsDir(ctx), `${hash}.lock`), USER_LOCK_STALE_MS, async () => {
+    const before = await slskd.downloads(folder3.username).catch((error) => {
       if (error instanceof OutOfTime) throw error;
       return null;
     });
-    const answer = await slskd.enqueue(folder2.username, folder2.files.map((f) => ({ filename: f.filename, size: f.size })));
-    const others = await claimedElsewhere(ctx, null, folder2.username).catch(() => /* @__PURE__ */ new Set());
+    const answer = await slskd.enqueue(folder3.username, folder3.files.map((f) => ({ filename: f.filename, size: f.size })));
+    const others = await claimedElsewhere(ctx, null, folder3.username).catch(() => /* @__PURE__ */ new Set());
     const known2 = new Set(mine(before).map((t) => String(t.id)));
     const owned = {};
     const take = (t) => {
@@ -46461,10 +47939,10 @@ async function enqueueOwned(ctx, slskd, folder2) {
     };
     for (const t of mine(answer?.enqueued)) take(t);
     for (let attempt = 0; before && attempt < LIST_SETTLE_TRIES; attempt++) {
-      const listed2 = folder2.files.filter((f) => owned[f.filename]?.length).length;
-      if (listed2 === folder2.files.length || attempt && !listed2) break;
+      const listed2 = folder3.files.filter((f) => owned[f.filename]?.length).length;
+      if (listed2 === folder3.files.length || attempt && !listed2) break;
       if (attempt) await sleep(LIST_SETTLE_MS);
-      const after = await slskd.downloads(folder2.username).catch(() => null);
+      const after = await slskd.downloads(folder3.username).catch(() => null);
       for (const t of mine(after)) take(t);
     }
     const old = mine(before).filter((t) => /^Completed/i.test(t.state || "")).map((t) => String(t.id));
@@ -46489,11 +47967,11 @@ var KEEP_DOWNLOADS_MS = 2 * 24 * 60 * 6e4;
 var MISSING_GRACE_MS = 2 * 6e4;
 async function findDownload(ctx, key) {
   const dir = downloadsDir(ctx);
-  for (const name of await fs7.readdir(dir).catch(() => [])) {
+  for (const name of await fs9.readdir(dir).catch(() => [])) {
     if (!name.endsWith(".json")) continue;
-    const record = await readJson(path9.join(dir, name), null);
+    const record = await readJson(path11.join(dir, name), null);
     if (!record || Date.now() - (record.startedAt || 0) > KEEP_DOWNLOADS_MS) {
-      await fs7.rm(path9.join(dir, name), { force: true });
+      await fs9.rm(path11.join(dir, name), { force: true });
       continue;
     }
     if (record.key === key && !record.failed && !cancelling(record) && !(record.starting && Date.now() - (record.startedAt || 0) > STARTING_STALE_MS)) return name.replace(/\.json$/, "");
@@ -46502,7 +47980,7 @@ async function findDownload(ctx, key) {
 }
 var sameName = (name, base) => name === base || name.replace(/_\d{15,}(?=\.[^.]+$)/, "") === base;
 var identity2 = ({ full, stat }) => `${full}\0${stat.ino}\0${stat.size}\0${Math.round(stat.mtimeMs)}`;
-var expectedDir = (downloadFolder, file) => path9.join(downloadFolder, remoteBase(remoteDir(file.filename)));
+var expectedDir = (downloadFolder, file) => path11.join(downloadFolder, remoteBase(remoteDir(file.filename)));
 var MAX_SNAPSHOT = 5e3;
 async function filesFor(downloadFolder, files) {
   if (!downloadFolder) return [];
@@ -46514,10 +47992,10 @@ async function filesFor(downloadFolder, files) {
   }
   const found = [];
   for (const [dir, bases] of byDir) {
-    for (const entry of await fs7.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    for (const entry of await fs9.readdir(dir, { withFileTypes: true }).catch(() => [])) {
       if (!entry.isFile() || ![...bases].some((base) => sameName(entry.name, base))) continue;
-      const full = path9.join(dir, entry.name);
-      const stat = await fs7.stat(full).catch(() => null);
+      const full = path11.join(dir, entry.name);
+      const stat = await fs9.stat(full).catch(() => null);
       if (stat) found.push({ full, stat, name: entry.name, dir });
     }
   }
@@ -46525,7 +48003,7 @@ async function filesFor(downloadFolder, files) {
 }
 async function snapshotFor(ctx, folders) {
   const { downloadFolder } = slskdSettings(ctx.settings);
-  return (await filesFor(downloadFolder, folders.flatMap((folder2) => folder2.files))).slice(0, MAX_SNAPSHOT).map(identity2);
+  return (await filesFor(downloadFolder, folders.flatMap((folder3) => folder3.files))).slice(0, MAX_SNAPSHOT).map(identity2);
 }
 var presentFor = filesFor;
 async function locate(downloadFolder, file, { transfer = null, since = 0, before = null, present = null } = {}) {
@@ -46690,9 +48168,9 @@ async function checkDownload(ctx, id, directory, deadline) {
 }
 async function claimedElsewhere(ctx, id, username) {
   const ids = /* @__PURE__ */ new Set();
-  for (const name of await fs7.readdir(downloadsDir(ctx)).catch(() => [])) {
+  for (const name of await fs9.readdir(downloadsDir(ctx)).catch(() => [])) {
     if (!name.endsWith(".json") || name === `${id}.json`) continue;
-    const other = await readJson(path9.join(downloadsDir(ctx), name), null);
+    const other = await readJson(path11.join(downloadsDir(ctx), name), null);
     if (!other || cancelling(other) || other.failed || other.username !== username) continue;
     for (const tid of allOwned(other)) ids.add(tid);
   }
@@ -46771,11 +48249,11 @@ async function nextFolder(ctx, slskd, id, seen, transfers, reason) {
     const { owned, covered } = await coverage2(ctx, id, record, transfers);
     const stopped = await cancelTransfers(ctx, slskd, id, record, transfers, new Set(Object.values(owned).flat()));
     if (!stopped || !covered && Date.now() - (record.startedAt || 0) < (ctx.missingGraceMs ?? MISSING_GRACE_MS)) {
-      await writeJson(recordFile(ctx, randomUUID10()), { kind: record.kind, key: record.key, username: record.username, files: record.files, owned, old: record.old, startedAt: record.startedAt, cancelling: true, cancelledAt: Date.now(), replacedBy: id });
+      await writeJson(recordFile(ctx, randomUUID12()), { kind: record.kind, key: record.key, username: record.username, files: record.files, owned, old: record.old, startedAt: record.startedAt, cancelling: true, cancelledAt: Date.now(), replacedBy: id });
       ctx.log(`Couldn't confirm stopping ${record.username}'s ${remoteBase(remoteDir(record.files[0].filename))} in slskd; trying again later`);
     }
     const open = [];
-    for (const folder2 of record.alternates || []) if (!(await pendingCancels(ctx, folder2)).length) open.push(folder2);
+    for (const folder3 of record.alternates || []) if (!(await pendingCancels(ctx, folder3)).length) open.push(folder3);
     const [next, ...rest] = open;
     if (!next) {
       await writeJson(file, { ...record, failed: true });
@@ -46832,22 +48310,22 @@ async function settleCancellation(ctx, id, { deadline = null } = {}) {
   if (!await cancelTransfers(ctx, slskd, id, record, transfers, new Set(Object.values(owned).flat()))) return false;
   if (!covered && Date.now() - (record.startedAt || 0) < (ctx.missingGraceMs ?? MISSING_GRACE_MS)) return false;
   await withRecordLock(ctx, record.key, async () => {
-    if (cancelling(await readJson(file, null))) await fs7.rm(file, { force: true });
+    if (cancelling(await readJson(file, null))) await fs9.rm(file, { force: true });
   });
   return true;
 }
-async function pendingCancels(ctx, folder2) {
-  const names = new Set(folder2.files.map((f) => f.filename));
+async function pendingCancels(ctx, folder3) {
+  const names = new Set(folder3.files.map((f) => f.filename));
   const ids = [];
-  for (const name of await fs7.readdir(downloadsDir(ctx)).catch(() => [])) {
+  for (const name of await fs9.readdir(downloadsDir(ctx)).catch(() => [])) {
     if (!name.endsWith(".json")) continue;
-    const record = await readJson(path9.join(downloadsDir(ctx), name), null);
-    if (cancelling(record) && record.username === folder2.username && record.files?.some((f) => names.has(f.filename))) ids.push(name.slice(0, -5));
+    const record = await readJson(path11.join(downloadsDir(ctx), name), null);
+    if (cancelling(record) && record.username === folder3.username && record.files?.some((f) => names.has(f.filename))) ids.push(name.slice(0, -5));
   }
   return ids;
 }
-async function clearToStart(ctx, folder2) {
-  for (const id of await pendingCancels(ctx, folder2)) if (!await settleCancellation(ctx, id).catch(() => false)) return false;
+async function clearToStart(ctx, folder3) {
+  for (const id of await pendingCancels(ctx, folder3)) if (!await settleCancellation(ctx, id).catch(() => false)) return false;
   return true;
 }
 var RETRY_CANCEL_MS = 6e4;
@@ -46855,7 +48333,7 @@ async function retryCancellations(ctx, { budgetMs = RETRY_CANCEL_MS } = {}) {
   if (!slskdSettings(ctx.settings).configured) return 0;
   const deadline = Date.now() + budgetMs;
   let waiting = 0;
-  for (const name of await fs7.readdir(downloadsDir(ctx)).catch(() => [])) {
+  for (const name of await fs9.readdir(downloadsDir(ctx)).catch(() => [])) {
     if (!name.endsWith(".json")) continue;
     const id = name.slice(0, -5);
     if (!cancelling(await readJson(recordFile(ctx, id), null))) continue;
@@ -46890,20 +48368,20 @@ async function finishDownload(ctx, id, record, directory, transfers = [], deadli
 var formatBytes = (bytes) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 async function freeBytes(ctx, dir) {
   if (ctx.freeBytes) return ctx.freeBytes(dir);
-  for (let at = dir; ; at = path9.dirname(at)) {
-    const stats = await fs7.statfs(at).catch(() => null);
+  for (let at = dir; ; at = path11.dirname(at)) {
+    const stats = await fs9.statfs(at).catch(() => null);
     if (stats) return stats.bavail * stats.bsize;
-    if (path9.dirname(at) === at) return Infinity;
+    if (path11.dirname(at) === at) return Infinity;
   }
 }
-var link2 = (ctx, local, target) => (ctx.linkFile ?? fs7.link)(local, target);
+var link2 = (ctx, local, target) => (ctx.linkFile ?? fs9.link)(local, target);
 async function copyInto(local, target) {
-  const temp = `${target}.${randomUUID10()}.part`;
+  const temp = `${target}.${randomUUID12()}.part`;
   try {
-    await fs7.copyFile(local, temp);
-    await fs7.rename(temp, target);
+    await fs9.copyFile(local, temp);
+    await fs9.rename(temp, target);
   } catch (error) {
-    await fs7.rm(temp, { force: true }).catch(() => {
+    await fs9.rm(temp, { force: true }).catch(() => {
     });
     throw error;
   }
@@ -46922,15 +48400,15 @@ async function moveIntoPlace(ctx, id, record, directory, transfers = []) {
     if (taken.has(local)) throw new Error(`${remoteBase(file.filename)} matches a file already taken for another track of this download`);
     taken.add(local);
     const name = `${String(file.disc || 1).padStart(2, "0")}-${String(i + 1).padStart(3, "0")} ${remoteBase(file.filename)}`.replace(/[\\/]/g, "_");
-    const target = path9.join(directory, record.kind === "album" ? name : remoteBase(file.filename));
-    files.push({ local, target, file, size: (await fs7.stat(local)).size });
+    const target = path11.join(directory, record.kind === "album" ? name : remoteBase(file.filename));
+    files.push({ local, target, file, size: (await fs9.stat(local)).size });
   }
-  await fs7.mkdir(directory, { recursive: true });
+  await fs9.mkdir(directory, { recursive: true });
   const todo = [];
   for (const entry of files) {
-    const there = await fs7.stat(entry.target).catch(() => null);
+    const there = await fs9.stat(entry.target).catch(() => null);
     if (!there || there.size !== entry.size) {
-      await fs7.rm(entry.target, { force: true });
+      await fs9.rm(entry.target, { force: true });
       todo.push(entry);
     }
   }
@@ -46969,7 +48447,7 @@ async function moveIntoPlace(ctx, id, record, directory, transfers = []) {
     let size = 0;
     try {
       const { durationMs } = readTags(target);
-      ({ size } = await fs7.stat(target));
+      ({ size } = await fs9.stat(target));
       identified = Boolean(file.recordingId) && (!file.size || size === file.size) && durationMs > 0 && lengthGap(durationMs, file) <= LENGTH_TOLERANCE_MS;
     } catch {
       identified = false;
@@ -46983,753 +48461,25 @@ async function moveIntoPlace(ctx, id, record, directory, transfers = []) {
       await writeTags(target, { title: [file.title], artist: [file.artist].filter(Boolean), recordingMbid: [file.recordingId] });
       tagged++;
     } catch (error) {
-      ctx.log(`Couldn't tag ${path9.basename(target)}: ${error.message}`);
+      ctx.log(`Couldn't tag ${path11.basename(target)}: ${error.message}`);
     }
   }
   if (noRoom) ctx.log(`Download ${id}: ${noRoom} file(s) left untagged, as tagging them would leave less than ${formatBytes(KEEP_FREE_BYTES)} free`);
   ctx.log(`Download ${id}: ${files.length} file(s), ${linked} linked, ${copied} copied, ${files.length - linked - copied} already there; ${tagged} identified and tagged`);
-  return files.length === 1 ? { done: true, path: path9.basename(files[0].target) } : { done: true };
+  return files.length === 1 ? { done: true, path: path11.basename(files[0].target) } : { done: true };
 }
 
 // src/tag-requests.js
-import { randomUUID as randomUUID12 } from "node:crypto";
-import fs9 from "node:fs";
-import fsp from "node:fs/promises";
-import path11 from "node:path";
-
-// src/tagger.js
-import { randomUUID as randomUUID11 } from "node:crypto";
-import fs8 from "node:fs/promises";
-import path10 from "node:path";
-
-// src/aurral.js
-var Aurral = class {
-  constructor(api, fetchImpl = fetch) {
-    if (!api?.url || !api?.key) throw new Error("Aurral API access is off. Turn it on on the plugin's page.");
-    this.url = api.url.replace(/\/+$/, "");
-    this.key = api.key;
-    this.fetch = fetchImpl;
-  }
-  async request(method, route, body) {
-    const response = await this.fetch(`${this.url}${route}`, {
-      method,
-      headers: { "X-Api-Key": this.key, ...body !== void 0 && { "Content-Type": "application/json" } },
-      body: body === void 0 ? void 0 : JSON.stringify(body),
-      signal: AbortSignal.timeout(3e4)
-    });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) {
-      const detail = data?.message || data?.error || response.statusText;
-      throw new Error(`Aurral answered ${response.status} for ${route}: ${detail}`);
-    }
-    return data;
-  }
-  // Re-reads files whose tags changed, so the Library shows the new ones.
-  refreshLibrary() {
-    return this.request("POST", "/library/refresh", { mode: "quick" });
-  }
-};
-
-// src/tagger.js
-var LOCK_STALE_MS2 = 2 * 6e4;
-var SAVE_EVERY_MS = 3e4;
-var queueDir = (ctx) => path10.join(ctx.dataFolder, "queue");
-var processedFile = (ctx) => path10.join(ctx.dataFolder, "processed.json");
-var indexFile = (ctx) => path10.join(ctx.dataFolder, "library-index.json");
-var originalsFile = (ctx) => path10.join(ctx.dataFolder, "originals.json");
-var excludedFile = (ctx) => path10.join(ctx.dataFolder, "excluded.json");
-var TAG_FIELDS = ["artist", "albumArtist", "albumArtistSpaced", "albumArtistIds", "composer", "work", "workId"];
-var TAGGING_VERSION = 5;
-var formatOf = (resolver) => JSON.stringify([resolver.order, resolver.separator]);
-var DEFAULT_FORMAT = JSON.stringify([parseOrder(""), parseSeparator("")]);
-var outdated = (record, format = DEFAULT_FORMAT) => record && (record.status === "tagged" || record.status === "unchanged") && ((record.v ?? 1) < TAGGING_VERSION || (record.fmt ?? DEFAULT_FORMAT) !== format);
-var sameValues = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-function olderAlbumArtistSpaced(real, original) {
-  const now = readValues(real, ["albumArtist", "albumArtistSpaced"]);
-  const written = now.albumArtistSpaced.length && sameValues(now.albumArtistSpaced, now.albumArtist) && "albumArtist" in original && !sameValues(original.albumArtist, now.albumArtist);
-  return written ? original.albumArtist : now.albumArtistSpaced;
-}
-var lockDir = (ctx) => path10.join(ctx.dataFolder, "tagging.lock");
-var yieldFile = (ctx) => path10.join(ctx.dataFolder, "tagging.yield");
-var YIELD_FRESH_MS = 10 * 6e4;
-var PRIORITY_WAIT_MS = 5 * 6e4;
-var ACTION_CLAIM_MS = 2 * 6e4;
-async function enqueue(ctx, filePaths, { force = false, source = null } = {}) {
-  await fs8.mkdir(queueDir(ctx), { recursive: true });
-  const ids = [];
-  for (const filePath of filePaths) {
-    if (!filePath) continue;
-    const id = `${Date.now().toString().padStart(15, "0")}-${randomUUID11()}`;
-    await writeJson(path10.join(queueDir(ctx), `${id}.json`), { path: filePath, force, source, at: Date.now() });
-    ids.push(id);
-  }
-  return ids;
-}
-async function queuedEntries(ctx) {
-  const names = (await fs8.readdir(queueDir(ctx)).catch(() => [])).filter((n) => n.endsWith(".json")).sort();
-  return names.map((name) => ({ name, file: path10.join(queueDir(ctx), name) }));
-}
-var queueLength = async (ctx) => (await queuedEntries(ctx)).length;
-async function allowedPath(ctx, filePath) {
-  const real = await fs8.realpath(filePath).catch(() => null);
-  if (!real) return null;
-  for (const root of [ctx.libraryFolder, ctx.dataFolder]) {
-    if (!root) continue;
-    const base = await fs8.realpath(root).catch(() => null);
-    if (!base) continue;
-    const relative = path10.relative(base, real);
-    if (relative && !relative.startsWith("..") && !path10.isAbsolute(relative)) return real;
-  }
-  return null;
-}
-var statKey = (stat) => ({ mtimeMs: Math.round(stat.mtimeMs), size: stat.size });
-var AMBIGUOUS_BACKUP = Symbol("multiple saved tag backups match this file");
-var UNVERIFIED_BACKUP = Symbol("could not verify the saved tag backup after the file moved");
-var backupProblem = (match2) => typeof match2 === "symbol" ? match2.description : null;
-var sameStat = (record, stat) => record && record.mtimeMs === Math.round(stat.mtimeMs) && record.size === stat.size;
-function indexEntry(tags, stat) {
-  return {
-    ...statKey(stat),
-    title: tags.title,
-    artist: tags.artist,
-    album: tags.album,
-    albumArtist: tags.albumArtist,
-    recordingMbid: tags.recordingMbid,
-    releaseMbid: tags.releaseMbid,
-    releaseGroupMbid: tags.releaseGroupMbid,
-    albumArtistMbids: tags.albumArtistMbids,
-    trackNumber: tags.trackNumber,
-    discNumber: tags.discNumber,
-    durationMs: tags.durationMs,
-    workId: tags.workId
-  };
-}
-var State = class {
-  constructor(ctx, lock) {
-    this.ctx = ctx;
-    this.lock = lock;
-    this.dirty = 0;
-    this.savedAt = Date.now();
-    this.refs = 0;
-    this.admins = 0;
-    this.background = 0;
-    this.claimed = /* @__PURE__ */ new Set();
-    this.busyPaths = /* @__PURE__ */ new Map();
-  }
-  async load() {
-    this.processed = await readJson(processedFile(this.ctx), {});
-    this.index = await readJson(indexFile(this.ctx), {});
-    const originals = await readJson(originalsFile(this.ctx), {});
-    this.originals = {};
-    this.originalPaths = /* @__PURE__ */ new Map();
-    for (const [file, backup] of Object.entries(originals)) this.keepOriginal(file, backup);
-    this.excluded = await readJson(excludedFile(this.ctx), {});
-  }
-  keepOriginal(file, backup) {
-    this.originals[file] = backup;
-    if (!this.originalPaths.has(backup.recording)) this.originalPaths.set(backup.recording, /* @__PURE__ */ new Set());
-    this.originalPaths.get(backup.recording).add(file);
-  }
-  dropOriginal(file) {
-    const backup = this.originals[file];
-    delete this.originals[file];
-    const paths = this.originalPaths.get(backup.recording);
-    paths.delete(file);
-    if (!paths.size) this.originalPaths.delete(backup.recording);
-  }
-  // Saved every 30 seconds while working, and at the end: the index of a
-  // large Library is several megabytes.
-  async save(force = false) {
-    if (!this.dirty || !force && Date.now() - this.savedAt < SAVE_EVERY_MS) return;
-    this.savedAt = Date.now();
-    this.dirty = 0;
-    await writeJson(processedFile(this.ctx), this.processed);
-    await writeJson(indexFile(this.ctx), this.index);
-    await writeJson(originalsFile(this.ctx), this.originals);
-    await writeJson(excludedFile(this.ctx), this.excluded);
-    await this.lock.touch();
-  }
-  // One call at a time works on a file.
-  async exclusive(file, work) {
-    while (this.busyPaths.has(file)) await this.busyPaths.get(file).catch(() => {
-    });
-    const running = work();
-    this.busyPaths.set(file, running);
-    try {
-      return await running;
-    } finally {
-      this.busyPaths.delete(file);
-    }
-  }
-};
-var Session = class {
-  constructor(ctx, state, priority) {
-    this.ctx = ctx;
-    this.format = formatOf(ctx.resolver);
-    this.state = state;
-    this.priority = priority;
-    this.changedFiles = 0;
-    this.stats = { tagged: 0, unchanged: 0, skipped: {}, failed: 0, left: 0 };
-  }
-  get processed() {
-    return this.state.processed;
-  }
-  get index() {
-    return this.state.index;
-  }
-  get originals() {
-    return this.state.originals;
-  }
-  get excluded() {
-    return this.state.excluded;
-  }
-  get dirty() {
-    return this.state.dirty;
-  }
-  set dirty(value) {
-    this.state.dirty = value;
-  }
-  save(force = false) {
-    return this.state.save(force);
-  }
-  // True when an admin action wants the lock and this is background work:
-  // one in this process, or one waiting in another.
-  async shouldYield() {
-    if (this.priority) return false;
-    if (this.state.admins > 0) this.yielding = true;
-    else if (!this.yieldCheckedAt || Date.now() - this.yieldCheckedAt >= 500) {
-      this.yieldCheckedAt = Date.now();
-      const stat = await fs8.stat(yieldFile(this.ctx)).catch(() => null);
-      this.yielding = Boolean(stat && Date.now() - stat.mtimeMs < YIELD_FRESH_MS);
-    }
-    if (this.yielding && !this.yieldLogged) {
-      this.yieldLogged = true;
-      this.ctx.log("Pausing background tagging for an admin action");
-    }
-    return this.yielding;
-  }
-  record(filePath, stat, result) {
-    this.processed[filePath] = { ...statKey(stat), ...result, at: Date.now() };
-    this.dirty++;
-    if (result.status === "skipped") this.stats.skipped[result.reason] = (this.stats.skipped[result.reason] || 0) + 1;
-    else this.stats[result.status]++;
-  }
-  // Cleanup can move a file and fill missing tags in the same operation.
-  // Only reclaim a backup from a vanished path, and require a unique match.
-  async originalPath(real, tags, stat) {
-    if (this.originals[real]) return real;
-    const recording = tags.recordingMbid;
-    if (!recording) return null;
-    let match2 = null;
-    let unverified = false;
-    let hash;
-    for (const previous of this.state.originalPaths.get(recording) ?? []) {
-      const backup = this.originals[previous];
-      const position = backup.position ?? this.index[previous];
-      if (position && ["releaseMbid", "releaseGroupMbid", "discNumber", "trackNumber"].some(
-        (field) => position[field] && tags[field] && position[field] !== tags[field]
-      )) continue;
-      const missing = await fs8.lstat(previous).then(() => false, (error) => error.code === "ENOENT");
-      if (!missing || this.originals[previous] !== backup) continue;
-      if (backup.fingerprint) {
-        hash ??= await fingerprint(real, { extended: true });
-        if (this.originals[previous] !== backup) continue;
-        if (hash !== backup.fingerprint) {
-          if (!backup.fingerprint.startsWith(AUDIO_PREFIX)) unverified = true;
-          continue;
-        }
-      } else if (!sameStat(this.processed[previous], stat)) {
-        unverified = true;
-        continue;
-      }
-      if (match2) return AMBIGUOUS_BACKUP;
-      match2 = previous;
-    }
-    return match2 ?? (unverified ? UNVERIFIED_BACKUP : null);
-  }
-  // Returns false when MusicBrainz can't be reached, so the caller stops.
-  async processFile(filePath, options = {}) {
-    const real = await allowedPath(this.ctx, filePath);
-    if (!real) {
-      this.ctx.log(`Not tagging ${filePath}: it isn't in the Library folder`);
-      this.stats.skipped["outside the Library"] = (this.stats.skipped["outside the Library"] || 0) + 1;
-      return true;
-    }
-    if (!isAudioPath(real)) return true;
-    return this.state.exclusive(real, () => this.processReal(real, options));
-  }
-  // `queuedAt`: when the request to tag was made. Classical tags an admin
-  // removed after that stay removed.
-  //
-  // `plan` (v0.3 8.7): an array that receives what would be written, with
-  // the file's current values, instead of writing or recording anything.
-  // `values`: write exactly these (a confirmed plan) instead of looking up.
-  async processReal(real, { force = false, prefilter = false, upgrade = false, queuedAt = null, plan = null, values: planned = null } = {}) {
-    const { ctx } = this;
-    const stat = await fs8.stat(real);
-    const skip = (result) => plan ? plan.push({ file: real, status: "skipped", reason: result.reason }) : this.record(real, stat, result);
-    if (!force && sameStat(this.processed[real], stat) && !(upgrade && outdated(this.processed[real], this.format))) return true;
-    let tags;
-    try {
-      tags = readTags(real);
-    } catch (error) {
-      skip({ status: "skipped", reason: error instanceof UnsupportedFormat ? "unsupported format" : "unreadable" });
-      return true;
-    }
-    if (!plan) this.index[real] = indexEntry(tags, stat);
-    if (!tags.recordingMbid) {
-      skip({ status: "skipped", reason: "no recording ID" });
-      return true;
-    }
-    if (this.excluded[tags.recordingMbid]) {
-      if (!force || queuedAt && (this.excluded[tags.recordingMbid].at ?? 0) > queuedAt) {
-        skip({ status: "skipped", reason: "classical tags removed", recording: tags.recordingMbid });
-        return true;
-      }
-      if (!plan) delete this.excluded[tags.recordingMbid];
-    }
-    if (prefilter && ctx.resolver.classifyGenres(new Set(tags.genres.map((g) => g.toLowerCase()))) === false) {
-      this.record(real, stat, { status: "skipped", reason: "non-classical", recording: tags.recordingMbid });
-      return true;
-    }
-    const originalPath = await this.originalPath(real, tags, stat);
-    const problem = backupProblem(originalPath);
-    if (problem) {
-      skip({ status: "skipped", reason: problem });
-      return true;
-    }
-    const original = this.originals[originalPath];
-    let values = planned;
-    let fields = planned && { artist: planned.artist?.[0] || "", workId: planned.workId?.[0] || "" };
-    if (!values) {
-      fields = await ctx.resolver.resolve(tags.recordingMbid, {
-        trackArtistIds: tags.artistMbids,
-        albumArtistIds: tags.albumArtistMbids,
-        releaseGroupId: tags.releaseGroupMbid || null,
-        confirmed: force
-      });
-      if (!fields) {
-        const reason = ctx.resolver.skipReason;
-        if (reason === "unreachable") return false;
-        skip({ status: "skipped", reason, recording: tags.recordingMbid });
-        return true;
-      }
-      values = { artist: [fields.artist], composer: fields.composers };
-      if (fields.workId) Object.assign(values, { work: [fields.work], workId: [fields.workId] });
-      Object.assign(values, await this.albumArtist(real, tags, original));
-    }
-    if (plan) {
-      plan.push({ file: real, status: "planned", recording: tags.recordingMbid, values, current: readValues(real, Object.keys(values)) });
-      return true;
-    }
-    let changed;
-    try {
-      const currentHash = await fingerprint(real, { extended: true });
-      if (originalPath && originalPath !== real && this.originals[originalPath] !== original) {
-        skip({ status: "skipped", reason: "saved tag backup changed while tagging" });
-        return true;
-      }
-      const backup = original ?? { ...readValues(real, TAG_FIELDS), recording: tags.recordingMbid };
-      const missing = TAG_FIELDS.filter((field) => !(field in backup));
-      if (missing.length) {
-        const spaced = missing.includes("albumArtistSpaced") && olderAlbumArtistSpaced(real, backup);
-        Object.assign(backup, readValues(real, missing), spaced && { albumArtistSpaced: spaced });
-      }
-      backup.position = {
-        releaseMbid: tags.releaseMbid,
-        releaseGroupMbid: tags.releaseGroupMbid,
-        discNumber: tags.discNumber,
-        trackNumber: tags.trackNumber
-      };
-      if (currentHash.startsWith(AUDIO_PREFIX)) backup.fingerprint = currentHash;
-      this.state.keepOriginal(real, backup);
-      if (originalPath && originalPath !== real) this.state.dropOriginal(originalPath);
-      this.dirty++;
-      await writeJson(originalsFile(ctx), this.originals);
-      changed = await writeTags(real, values);
-      if (!currentHash.startsWith(AUDIO_PREFIX)) {
-        backup.fingerprint = changed.length ? await fingerprint(real, { extended: true }) : currentHash;
-      }
-    } catch (error) {
-      ctx.log(`Couldn't tag ${real}: ${error.message}`);
-      this.record(real, stat, { status: "skipped", reason: "couldn't write tags", recording: tags.recordingMbid });
-      return true;
-    }
-    const after = await fs8.stat(real);
-    this.index[real] = {
-      ...this.index[real],
-      ...statKey(after),
-      artist: fields.artist,
-      workId: fields.workId || "",
-      ...values.albumArtistIds && { albumArtistMbids: values.albumArtistIds }
-    };
-    this.record(real, after, {
-      v: TAGGING_VERSION,
-      ...this.format !== DEFAULT_FORMAT && { fmt: this.format },
-      status: changed.length ? "tagged" : "unchanged",
-      recording: tags.recordingMbid,
-      artist: fields.artist,
-      workId: fields.workId
-    });
-    if (changed.length) {
-      this.changedFiles++;
-      ctx.log(`Tagged ${path10.basename(real)}: ${fields.artist}`);
-    }
-    return true;
-  }
-  // Puts back the tags a file had before the plugin changed them, from the
-  // copy the plugin saved, or recovers the catalog credit for matching files.
-  async untagFile(filePath, mode = "restore") {
-    const real = await allowedPath(this.ctx, filePath);
-    if (!real || !isAudioPath(real)) return "skipped";
-    return this.state.exclusive(real, () => this.untagReal(real, mode));
-  }
-  // `plan` and `values` as in processReal.
-  async untagReal(real, mode = "restore", { plan = null, values: planned = null } = {}) {
-    const { ctx } = this;
-    const skip = (reason) => plan ? (plan.push({ file: real, status: "skipped", reason }), "skipped") : "skipped";
-    let tags;
-    try {
-      tags = readTags(real);
-    } catch {
-      return skip("unreadable");
-    }
-    const originalPath = await this.originalPath(real, tags, await fs8.stat(real));
-    const problem = backupProblem(originalPath);
-    if (problem) return skip(problem);
-    const original = this.originals[originalPath];
-    let values = planned;
-    if (!values) {
-      if (original && mode === "clear") {
-        values = { composer: [], work: [], workId: [] };
-      } else if (original) {
-        const kept = "albumArtistSpaced" in original ? original : { ...original, albumArtistSpaced: olderAlbumArtistSpaced(real, original) };
-        values = Object.fromEntries(TAG_FIELDS.filter((field) => field in kept).map((field) => [field, kept[field]]));
-      } else if (mode === "restore") {
-        values = await this.catalogRestore(real, tags);
-      }
-      if (!values) return skip("no saved original tags");
-    }
-    if (plan) {
-      plan.push({ file: real, status: "planned", recording: tags.recordingMbid, restore: Boolean(original), values, current: readValues(real, Object.keys(values)) });
-      return "planned";
-    }
-    if (original && originalPath !== real) {
-      if (this.originals[originalPath] !== original) return skip("saved tag backup changed while restoring");
-      this.state.keepOriginal(real, original);
-      this.state.dropOriginal(originalPath);
-      this.dirty++;
-      await writeJson(originalsFile(ctx), this.originals);
-    }
-    const changed = await writeTags(real, values);
-    if (tags.recordingMbid) this.excluded[tags.recordingMbid] = { at: Date.now() };
-    if (original && mode !== "clear") this.state.dropOriginal(real);
-    if (original && mode === "clear" && changed.length && !original.fingerprint?.startsWith(AUDIO_PREFIX)) {
-      original.fingerprint = await fingerprint(real, { extended: true });
-    }
-    const after = await fs8.stat(real);
-    this.index[real] = { ...this.index[real] ?? {}, ...indexEntry(readTags(real), after) };
-    this.record(real, after, { status: "skipped", reason: "classical tags removed", recording: tags.recordingMbid });
-    this.stats.skipped["classical tags removed"]--;
-    if (changed.length) {
-      this.changedFiles++;
-      ctx.log(`Removed classical tags from ${path10.basename(real)}`);
-    }
-    if (!changed.length) return "unchanged";
-    if (mode === "clear") return "cleared";
-    return original ? "restored" : "reconstructed";
-  }
-  async catalogRestore(real, tags) {
-    const { resolver, mb } = this.ctx;
-    if (!tags.recordingMbid || !tags.workId || this.excluded[tags.recordingMbid] || this.processed[real]?.reason === "classical tags removed") return null;
-    const fields = await resolver.resolve(tags.recordingMbid, {
-      trackArtistIds: tags.artistMbids,
-      albumArtistIds: tags.albumArtistMbids,
-      releaseGroupId: tags.releaseGroupMbid || null,
-      confirmed: true
-    });
-    if (!fields?.workId) return null;
-    const expected = {
-      artist: [fields.artist],
-      composer: fields.composers,
-      work: [fields.work],
-      workId: [fields.workId]
-    };
-    const current2 = readValues(real, Object.keys(expected));
-    if (JSON.stringify(current2) !== JSON.stringify(expected)) return null;
-    let credit = "";
-    if (tags.releaseMbid) {
-      const release = await mb.get("release", tags.releaseMbid, RELEASE_INC);
-      const tracks = (release?.media || []).flatMap((medium) => medium.tracks || []);
-      const matches = tracks.filter((track2) => track2.recording?.id === tags.recordingMbid);
-      const track = matches.find((item) => item.title === tags.title) || matches[0];
-      credit = creditString(track?.["artist-credit"] || track?.recording?.["artist-credit"]);
-    }
-    credit ||= creditString(fields.recording?.["artist-credit"]);
-    if (!credit || credit === tags.artist) return null;
-    const values = { artist: [credit], composer: [], work: [], workId: [] };
-    if (tags.albumArtistMbids.length === 1) {
-      const catalogArtist = await resolver.getArtist(tags.albumArtistMbids[0]);
-      if (catalogArtist?.name) {
-        const [englishName] = await resolver.englishNames(catalogArtist);
-        if (tags.albumArtist === (englishName || catalogArtist.name)) {
-          values.albumArtist = [catalogArtist.name];
-          const { albumArtistSpaced } = readValues(real, ["albumArtistSpaced"]);
-          if (albumArtistSpaced.length === 1 && albumArtistSpaced[0] === tags.albumArtist) {
-            values.albumArtistSpaced = [catalogArtist.name];
-          }
-        }
-      }
-    }
-    return values;
-  }
-  // The album artist tags to write. Aurral shows an album credited to
-  // several artists on the page of each, so a file should carry the album's
-  // whole MusicBrainz credit:
-  // - A file credited to several is left as it is. Versions 2.0.0 and 2.0.1
-  //   cut such files down to the first credited artist; a file whose saved
-  //   original names several, and which now has one of them, gets them back.
-  // - A file credited to one of several on the release group, as Aurral's own
-  //   downloads are (only the artist the album was requested from), gets the
-  //   whole credit.
-  // - A file credited to the album's only artist gets that artist's name in
-  //   English.
-  async albumArtist(real, tags, original) {
-    const ids = tags.albumArtistMbids;
-    const originalIds = original?.albumArtistIds || [];
-    if (originalIds.length > 1 && ids.length === 1 && originalIds.includes(ids[0])) {
-      const spaced = "albumArtistSpaced" in original ? original.albumArtistSpaced : olderAlbumArtistSpaced(real, original);
-      return { albumArtistIds: originalIds, albumArtist: original.albumArtist || [], albumArtistSpaced: spaced || [] };
-    }
-    if (ids.length !== 1) return {};
-    const hasSpaced = readValues(real, ["albumArtistSpaced"]).albumArtistSpaced.length > 0;
-    const credit = await this.releaseGroupCredit(tags);
-    const creditIds = credit.map((c) => c.artist?.id);
-    if (credit.length > 1 && creditIds.every(Boolean) && creditIds.includes(ids[0])) {
-      const name2 = credit.map((c, i) => (c.name || c.artist.name) + (i < credit.length - 1 ? c.joinphrase || ", " : "")).join("");
-      return { albumArtistIds: creditIds, albumArtist: [name2], ...hasSpaced && { albumArtistSpaced: [name2] } };
-    }
-    const artist = await this.ctx.resolver.getArtist(ids[0]);
-    if (!artist?.name) return {};
-    const [english] = await this.ctx.resolver.englishNames(artist);
-    const name = english || artist.name;
-    return { albumArtist: [name], ...hasSpaced && { albumArtistSpaced: [name] } };
-  }
-  async releaseGroupCredit(tags) {
-    let groupId = tags.releaseGroupMbid;
-    if (!groupId && tags.releaseMbid) groupId = (await this.ctx.mb.get("release", tags.releaseMbid, RELEASE_INC))?.["release-group"]?.id;
-    const group = groupId ? await this.ctx.mb.get("release-group", groupId, "artist-credits") : null;
-    return group?.["artist-credit"] || [];
-  }
-  async drainQueue(until, onlyIds = null) {
-    for (const entry of await queuedEntries(this.ctx)) {
-      if (Date.now() > until || await this.shouldYield()) return false;
-      if (onlyIds && !onlyIds.has(entry.name.replace(/\.json$/, ""))) continue;
-      if (this.state.claimed.has(entry.name)) continue;
-      this.state.claimed.add(entry.name);
-      try {
-        const job = await readJson(entry.file, null);
-        if (!this.priority && job?.source === "action" && Date.now() - (job.at || 0) < ACTION_CLAIM_MS) continue;
-        if (job?.path) {
-          const reachable = await this.processFile(job.path, { force: job.force, queuedAt: job.at });
-          if (!reachable) return false;
-        }
-        await fs8.rm(entry.file, { force: true });
-      } finally {
-        this.state.claimed.delete(entry.name);
-      }
-      await this.save();
-    }
-    return true;
-  }
-  // Walks the Library, refreshing the index, and returns files that have a
-  // recording ID and were never processed (or changed since). Stops at
-  // `until`; unchanged files cost only a stat, so the next run gets further.
-  async scan(until) {
-    const root = this.ctx.libraryFolder;
-    const pending2 = [];
-    const seen = /* @__PURE__ */ new Set();
-    let complete = true;
-    const walk = async (dir) => {
-      if (Date.now() > until || await this.shouldYield()) {
-        complete = false;
-        return;
-      }
-      const entries = await fs8.readdir(dir, { withFileTypes: true }).catch(() => []);
-      for (const entry of entries) {
-        if (Date.now() > until || await this.shouldYield()) {
-          complete = false;
-          return;
-        }
-        if (entry.name.startsWith(".")) continue;
-        const full = path10.join(dir, entry.name);
-        if (entry.isDirectory()) await walk(full);
-        else if (entry.isFile() && isAudioPath(full)) {
-          seen.add(full);
-          const stat = await fs8.stat(full).catch(() => null);
-          if (!stat) continue;
-          if (!sameStat(this.index[full], stat)) {
-            try {
-              this.index[full] = indexEntry(readTags(full), stat);
-            } catch {
-              delete this.index[full];
-              continue;
-            }
-            this.dirty++;
-            await this.save();
-          }
-          if (this.index[full].recordingMbid && (!sameStat(this.processed[full], stat) || outdated(this.processed[full], this.format))) pending2.push(full);
-        }
-      }
-    };
-    if (root) await walk(root);
-    if (complete) {
-      for (const file of Object.keys(this.index)) if (file.startsWith(root) && !seen.has(file)) delete this.index[file];
-    }
-    this.scanComplete = complete;
-    return pending2;
-  }
-};
-var held = /* @__PURE__ */ new Map();
-async function openState(ctx, priority) {
-  let lock = await tryLock(lockDir(ctx), LOCK_STALE_MS2);
-  if (!lock && priority) {
-    ctx.log("Waiting for background tagging in another process to pause");
-    const until = Date.now() + PRIORITY_WAIT_MS;
-    while (!lock && Date.now() < until) {
-      await writeJson(yieldFile(ctx), { at: Date.now() });
-      await sleep(500);
-      lock = await tryLock(lockDir(ctx), LOCK_STALE_MS2);
-    }
-    await fs8.rm(yieldFile(ctx), { force: true });
-    if (!lock) ctx.log("Tagging in another process didn't pause within 5 minutes");
-  }
-  if (!lock) return null;
-  const state = new State(ctx, lock);
-  try {
-    await state.load();
-  } catch (error) {
-    await lock.release();
-    throw error;
-  }
-  state.heartbeat = setInterval(() => lock.touch(), 3e4);
-  return state;
-}
-async function withTagging(ctx, work, { priority = false } = {}) {
-  const key = path10.resolve(ctx.dataFolder);
-  let entry;
-  for (; ; ) {
-    entry = held.get(key);
-    if (!entry) {
-      entry = { opening: openState(ctx, priority), state: null };
-      held.set(key, entry);
-      try {
-        entry.state = await entry.opening;
-      } catch (error) {
-        held.delete(key);
-        throw error;
-      }
-      if (!entry.state) {
-        held.delete(key);
-        return null;
-      }
-      break;
-    }
-    if (!entry.state) {
-      if (!priority) return null;
-      await entry.opening.catch(() => {
-      });
-      if (held.get(key) === entry && entry.state) break;
-      continue;
-    }
-    if (!priority && entry.state.background > 0) return null;
-    break;
-  }
-  const { state } = entry;
-  const session = new Session(ctx, state, priority);
-  state.refs++;
-  if (priority) state.admins++;
-  else state.background++;
-  try {
-    await work(session);
-    return session.stats;
-  } finally {
-    if (priority) state.admins--;
-    else state.background--;
-    if (--state.refs === 0) {
-      held.delete(key);
-      clearInterval(state.heartbeat);
-      await state.save(true).catch((error) => ctx.log(`Couldn't save progress: ${error.message}`));
-      await state.lock.release();
-    } else {
-      await state.save().catch(() => {
-      });
-    }
-    if (session.changedFiles) await refreshLibrary(ctx);
-  }
-}
-async function refreshLibrary(ctx) {
-  if (!ctx.api?.url || !ctx.api?.key) return;
-  try {
-    await new Aurral(ctx.api, ctx.fetch).refreshLibrary();
-  } catch (error) {
-    ctx.log(`Couldn't ask Aurral to rescan the Library: ${error.message}`);
-  }
-}
-async function runQueue(ctx, budgetMs, onlyIds = null, { priority = false } = {}) {
-  const until = Date.now() + budgetMs;
-  return withTagging(
-    ctx,
-    async (session) => {
-      await session.drainQueue(until, onlyIds);
-      session.stats.left = onlyIds ? (await queuedEntries(ctx)).filter((e) => onlyIds.has(e.name.replace(/\.json$/, ""))).length : await queueLength(ctx);
-    },
-    { priority }
-  );
-}
-async function runScheduled(ctx, budgetMs) {
-  const until = Date.now() + budgetMs;
-  return withTagging(ctx, async (session) => {
-    if (!await session.drainQueue(until)) return;
-    const pending2 = await session.scan(until);
-    session.stats.found = pending2.length;
-    for (const file of pending2) {
-      if (Date.now() > until || await session.shouldYield()) break;
-      if (!await session.processFile(file, { prefilter: true, upgrade: true })) break;
-      await session.save();
-    }
-    session.stats.left = await queueLength(ctx) + pending2.filter((f) => !session.processed[f]).length;
-  });
-}
-async function libraryIndex(ctx, budgetMs, { priority = false } = {}) {
-  let index = null;
-  await withTagging(
-    ctx,
-    async (session) => {
-      await session.scan(Date.now() + budgetMs);
-      index = session.index;
-    },
-    { priority }
-  );
-  return index ?? await readJson(indexFile(ctx), {});
-}
-function describeStats(stats) {
-  if (!stats) return "Another tagging run is in progress";
-  const parts = [`${stats.tagged} tagged`];
-  if (stats.unchanged) parts.push(`${stats.unchanged} already right`);
-  for (const [reason, count2] of Object.entries(stats.skipped)) parts.push(`${count2} skipped (${reason})`);
-  if (stats.failed) parts.push(`${stats.failed} failed`);
-  if (stats.left) parts.push(`${stats.left} left for the next run`);
-  return parts.join(", ");
-}
-
-// src/tag-requests.js
+import { randomUUID as randomUUID13 } from "node:crypto";
+import fs10 from "node:fs";
+import fsp2 from "node:fs/promises";
+import path12 from "node:path";
 var MODES = { tag: "Tag as classical", restore: "Remove classical tags", clear: "Clear classical tags" };
-var KEEP_MS = 7 * 864e5;
-var ID = /^[0-9a-f-]{36}$/;
-var folder = (ctx) => path11.join(ctx.dataFolder, "tag-requests");
-var fileOf2 = (ctx, id) => path11.join(folder(ctx), `${id}.json`);
-var same3 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var KEEP_MS2 = 7 * 864e5;
+var ID2 = /^[0-9a-f-]{36}$/;
+var folder2 = (ctx) => path12.join(ctx.dataFolder, "tag-requests");
+var fileOf2 = (ctx, id) => path12.join(folder2(ctx), `${id}.json`);
+var same4 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function untagMessage(counts, what, mode) {
   const parts = [`${counts.restored} restored`];
   if (counts.reconstructed) parts.push(`${counts.reconstructed} rebuilt from MusicBrainz`);
@@ -47740,22 +48490,22 @@ function untagMessage(counts, what, mode) {
   if (counts.left) parts.push(`${counts.left} left: run it again`);
   return `${what}: ${parts.join(", ")}. The plugin won't tag these recordings again unless you tag them as classical.`.slice(0, 500);
 }
-function save(ctx, request) {
-  fs9.mkdirSync(folder(ctx), { recursive: true });
+function save2(ctx, request) {
+  fs10.mkdirSync(folder2(ctx), { recursive: true });
   const target = fileOf2(ctx, request.id);
-  fs9.writeFileSync(`${target}.tmp`, JSON.stringify(request));
-  fs9.renameSync(`${target}.tmp`, target);
+  fs10.writeFileSync(`${target}.tmp`, JSON.stringify(request));
+  fs10.renameSync(`${target}.tmp`, target);
 }
 function readRequest(ctx, id) {
-  if (!ID.test(String(id || ""))) return null;
+  if (!ID2.test(String(id || ""))) return null;
   try {
-    return JSON.parse(fs9.readFileSync(fileOf2(ctx, id), "utf8"));
+    return JSON.parse(fs10.readFileSync(fileOf2(ctx, id), "utf8"));
   } catch {
     return null;
   }
 }
-var writable = (file) => fsp.access(path11.dirname(file), fs9.constants.W_OK).then(
-  () => fsp.access(file, fs9.constants.W_OK).then(() => true)
+var writable = (file) => fsp2.access(path12.dirname(file), fs10.constants.W_OK).then(
+  () => fsp2.access(file, fs10.constants.W_OK).then(() => true)
 ).catch(() => false);
 function commonValue(files, field) {
   const counts = /* @__PURE__ */ new Map();
@@ -47777,7 +48527,7 @@ async function requestTags(ctx, paths, { mode, what, actor, target = null }) {
     async (session) => {
       for (const file of paths) {
         const inside2 = await allowedPath(ctx, file);
-        const real = inside2 || await fsp.realpath(file).catch(() => null);
+        const real = inside2 || await fsp2.realpath(file).catch(() => null);
         if (!real || !isAudioPath(real)) {
           plan.push({ file, status: "skipped", reason: real ? "not an audio file" : "file not found" });
           continue;
@@ -47794,7 +48544,7 @@ async function requestTags(ctx, paths, { mode, what, actor, target = null }) {
     { priority: true }
   );
   if (!stats) return { message: "Tagging is busy. Try again in a few minutes." };
-  const files = plan.map((entry) => entry.status === "planned" ? { ...entry, status: same3(entry.current, entry.values) ? "unchanged" : "change" } : entry);
+  const files = plan.map((entry) => entry.status === "planned" ? { ...entry, status: same4(entry.current, entry.values) ? "unchanged" : "change" } : entry);
   for (const entry of files) {
     if (entry.status === "change" && (outside.has(entry.file) || !await writable(entry.file))) Object.assign(entry, { status: "skipped", reason: "read-only" });
   }
@@ -47808,8 +48558,8 @@ async function requestTags(ctx, paths, { mode, what, actor, target = null }) {
     unreachable && "MusicBrainz couldn't be reached, so the rest wait"
   ].filter(Boolean);
   if (!changing) return { message: `${what}: nothing to write${notes.length ? ` (${notes.join(", ")})` : ""}.`.slice(0, 500) };
-  const request = { id: randomUUID12(), mode, what, target, actor: String(actor?.id ?? ""), createdAt: Date.now(), state: "waiting", files };
-  save(ctx, request);
+  const request = { id: randomUUID13(), mode, what, target, actor: String(actor?.id ?? ""), createdAt: Date.now(), state: "waiting", files };
+  save2(ctx, request);
   const shown = [
     ["artist", "Artist"],
     ["work", "Work"],
@@ -47825,7 +48575,7 @@ async function applyRequest(ctx, id, actor) {
   if (!request) throw new Error("This tag request is gone. Choose the action again.");
   if (request.state !== "waiting") return { message: request.message || "This tag request was written already." };
   request.state = "writing";
-  save(ctx, request);
+  save2(ctx, request);
   const counts = { restored: 0, reconstructed: 0, cleared: 0, unchanged: 0, skipped: 0, changed: 0, left: 0 };
   let session;
   const stats = await withTagging(
@@ -47848,7 +48598,7 @@ async function applyRequest(ctx, id, actor) {
           } catch {
             return { status: "skipped", reason: "unreadable" };
           }
-          if (!same3(now, entry.current)) return { status: "skipped", reason: "changed since the request", changed: true };
+          if (!same4(now, entry.current)) return { status: "skipped", reason: "changed since the request", changed: true };
           if (request.mode === "tag") {
             await session.processReal(real, { force: true, values: entry.values });
             const record = session.processed[real];
@@ -47870,21 +48620,21 @@ async function applyRequest(ctx, id, actor) {
   );
   if (!stats) {
     request.state = "waiting";
-    save(ctx, request);
+    save2(ctx, request);
     return { message: "Tagging is busy. Try again in a few minutes." };
   }
   request.state = "done";
   request.writtenAt = Date.now();
   request.writtenBy = String(actor?.id ?? "");
   request.message = request.mode === "tag" ? `${request.what}: ${describeStats(stats)}`.slice(0, 500) : untagMessage(counts, request.what, request.mode);
-  save(ctx, request);
+  save2(ctx, request);
   return { message: request.message };
 }
 
 // src/model/work-pages.js
-import fs10 from "node:fs/promises";
-import path12 from "node:path";
-import { randomUUID as randomUUID13 } from "node:crypto";
+import fs11 from "node:fs/promises";
+import path13 from "node:path";
+import { randomUUID as randomUUID14 } from "node:crypto";
 
 // src/model/admin-changes.js
 var ALBUM_STATES = ["classical", "not_classical", "rules"];
@@ -48010,8 +48760,8 @@ function readComposer(c, id) {
   };
 }
 var strings = (value) => [].concat(value ?? []).filter((entry) => typeof entry === "string" && entry.trim());
-var ROMAN4 = { i: 1, v: 5, x: 10 };
-var romanValue2 = (text6) => [...text6].reduce((sum, letter, at) => sum + (ROMAN4[letter] < (ROMAN4[text6[at + 1]] || 0) ? -ROMAN4[letter] : ROMAN4[letter]), 0);
+var ROMAN5 = { i: 1, v: 5, x: 10 };
+var romanValue2 = (text6) => [...text6].reduce((sum, letter, at) => sum + (ROMAN5[letter] < (ROMAN5[text6[at + 1]] || 0) ? -ROMAN5[letter] : ROMAN5[letter]), 0);
 var numbersOf = (key) => key.split(":").slice(1).map((part2) => {
   const [, digits, roman2, rest] = part2.match(/^(?:(\d+)|([ivx]+))?(.*)$/);
   return [digits ? Number(digits) : roman2 ? romanValue2(roman2) : Infinity, rest];
@@ -48291,7 +49041,7 @@ var part = (credit) => {
   const instrument = typeof credit.instrument === "string" ? credit.instrument.trim() : "";
   return instrument ? instrument[0].toUpperCase() + instrument.slice(1) : ROLES3[credit.role] || "";
 };
-var plural = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
+var plural2 = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
 var words5 = (value) => String(value || "").normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 function trackIdsOf(recording, positions) {
   const items = recording.items.map((item, index) => ({
@@ -48363,7 +49113,7 @@ var PICTURE_WAIT_MS = 1500;
 var PICTURE_TTL_MS = 60 * 60 * 1e3;
 var PICTURES_KEPT = 5e3;
 var pictures = /* @__PURE__ */ new Map();
-async function lookUp(api, keys, route, pick, { now, fetchImpl, signal }) {
+async function lookUp2(api, keys, route, pick, { now, fetchImpl, signal }) {
   const found = /* @__PURE__ */ new Map();
   const wanted = [];
   for (const key of new Set(keys)) {
@@ -48410,14 +49160,14 @@ async function pagePictures(api, { albums = [], composers = [] } = {}, { now = D
     signal: AbortSignal.timeout(waitMs)
   };
   const [covers, portraits] = await Promise.all([
-    lookUp(
+    lookUp2(
       api,
       albums.map(String),
       "/library/albums/{}",
       (album) => coverArt(album?.releaseGroupMbid, album?.mbid),
       options
     ),
-    lookUp(
+    lookUp2(
       api,
       composers.filter((mbid) => MBID3.test(mbid)).map((mbid) => mbid.toLowerCase()),
       "/artists/{}/cover",
@@ -48619,7 +49369,7 @@ function context(data, user, actions) {
   const partial = (recording) => {
     const missing = lacking(recording).length;
     const present = movements - missing;
-    return missing && movements > 1 && present > 0 ? `${present} of ${plural(movements, "movement")}` : void 0;
+    return missing && movements > 1 && present > 0 ? `${present} of ${plural2(movements, "movement")}` : void 0;
   };
   const rowMeta = (recording) => {
     const tracks = recording.items.length;
@@ -48630,7 +49380,7 @@ function context(data, user, actions) {
     return fit(
       [
         recording.year,
-        tracks && plural(tracks, "track"),
+        tracks && plural2(tracks, "track"),
         ms >= 6e4 && `${Math.round(ms / 6e4)} min`,
         partial(recording)
       ].filter(Boolean).join(" \xB7 "),
@@ -48696,7 +49446,7 @@ function buildWorkPage(data, user, { actions = /* @__PURE__ */ new Set() } = {})
         work.nickname && `\u201C${work.nickname}\u201D`,
         catalogue,
         fit(data.date, 40),
-        ctx.movements > 1 ? plural(ctx.movements, "movement") : null
+        ctx.movements > 1 ? plural2(ctx.movements, "movement") : null
       ].filter(Boolean).join(" \xB7 "),
       SIZE.headerDetail
     ),
@@ -48787,7 +49537,7 @@ function buildWorkPage(data, user, { actions = /* @__PURE__ */ new Set() } = {})
         id: entry.id,
         title,
         detail: fit(entry.composer, SIZE.itemDetail),
-        meta: plural(entry.recordings, "recording"),
+        meta: plural2(entry.recordings, "recording"),
         artworkUrl: entry.portraitUrl || void 0,
         destination: { type: "page", page }
       })
@@ -48828,7 +49578,7 @@ function buildRecordingsPage(data, user, { actions = /* @__PURE__ */ new Set() }
   const back = workPageKey(work.id);
   const page = {
     header: headerOf(ctx, {
-      detail: plural(recordings.length, "recording") + " in your Library",
+      detail: plural2(recordings.length, "recording") + " in your Library",
       destination: back ? { type: "page", page: back } : void 0
     }),
     sections: [
@@ -48880,11 +49630,11 @@ function buildRecordingPage(data, user, recordingId, { actions = /* @__PURE__ */
   );
   const unnamed = items.filter((entry) => !entry.movementIds?.length);
   const sameTitle = (entry) => unnamed.filter((other) => fold2(other.title || "") === fold2(entry.title || "")).length > 1;
-  const partOf2 = (entry) => !entry.movementIds?.length && sameTitle(entry) ? `Part ${unnamed.filter((other) => fold2(other.title || "") === fold2(entry.title || "")).indexOf(entry) + 1}` : null;
+  const partOf3 = (entry) => !entry.movementIds?.length && sameTitle(entry) ? `Part ${unnamed.filter((other) => fold2(other.title || "") === fold2(entry.title || "")).indexOf(entry) + 1}` : null;
   const tracks = items.slice(0, LIMITS.items).map(
     (entry, index) => compact({
       id: String(entry.trackId),
-      title: partOf2(entry) || fit(entry.title, SIZE.itemTitle) || `Track ${index + 1}`,
+      title: partOf3(entry) || fit(entry.title, SIZE.itemTitle) || `Track ${index + 1}`,
       trackIds: [Number(entry.trackId)]
     })
   );
@@ -48902,8 +49652,8 @@ function buildRecordingPage(data, user, recordingId, { actions = /* @__PURE__ */
     [
       "Length",
       [
-        items.length && plural(items.length, "track"),
-        ms >= 6e4 && plural(Math.round(ms / 6e4), "minute")
+        items.length && plural2(items.length, "track"),
+        ms >= 6e4 && plural2(Math.round(ms / 6e4), "minute")
       ].filter(Boolean).join(", ")
     ],
     ["Label", recording.recordLabel]
@@ -49039,27 +49789,27 @@ var TRY_MS = 250;
 var busy2 = (error) => /SQLITE_BUSY|database is locked/i.test(
   `${error?.code || ""} ${error?.message || ""}`
 );
-var requestsFolder2 = (dataFolder) => path12.join(modelFolder({ dataFolder }), "requests");
+var requestsFolder2 = (dataFolder) => path13.join(modelFolder({ dataFolder }), "requests");
 var PREFIX2 = WORK_CHANGE;
 var applyChange = (c, change) => change?.kind === "admin" ? applyAdminMutation(c, change, change.user) : applyWorkMutation(c, change, change.user);
 async function pending(dataFolder) {
-  const names = await fs10.readdir(requestsFolder2(dataFolder)).catch(() => []);
+  const names = await fs11.readdir(requestsFolder2(dataFolder)).catch(() => []);
   return names.some(
     (name) => name.startsWith(PREFIX2) && (name.endsWith(".json") || name.endsWith(".claim"))
   );
 }
 var queued = 0;
 async function queueMutation(dataFolder, change) {
-  const folder2 = requestsFolder2(dataFolder);
-  await fs10.mkdir(folder2, { recursive: true });
+  const folder3 = requestsFolder2(dataFolder);
+  await fs11.mkdir(folder3, { recursive: true });
   const at = Math.floor((performance.timeOrigin + performance.now()) * 1e3);
-  const file = path12.join(
-    folder2,
-    `${PREFIX2}${String(at).padStart(18, "0")}-${String(++queued).padStart(9, "0")}-${randomUUID13()}.json`
+  const file = path13.join(
+    folder3,
+    `${PREFIX2}${String(at).padStart(18, "0")}-${String(++queued).padStart(9, "0")}-${randomUUID14()}.json`
   );
-  const staged = `${file}.${randomUUID13()}.tmp`;
-  await fs10.writeFile(staged, JSON.stringify(change));
-  await fs10.rename(staged, file);
+  const staged = `${file}.${randomUUID14()}.tmp`;
+  await fs11.writeFile(staged, JSON.stringify(change));
+  await fs11.rename(staged, file);
 }
 async function writeWorkMutation(dataFolder, change, { waitMs = WRITE_WAIT_MS, tryMs = TRY_MS } = {}) {
   if (await pending(dataFolder)) {
@@ -49092,27 +49842,27 @@ async function writeWorkMutation(dataFolder, change, { waitMs = WRITE_WAIT_MS, t
   return "queued";
 }
 async function applyQueuedMutations(ctx, catalogue) {
-  const folder2 = requestsFolder2(ctx.dataFolder);
-  const names = (await fs10.readdir(folder2).catch(() => [])).filter(
+  const folder3 = requestsFolder2(ctx.dataFolder);
+  const names = (await fs11.readdir(folder3).catch(() => [])).filter(
     (name) => name.startsWith(PREFIX2) && (name.endsWith(".json") || name.endsWith(".claim"))
   ).sort();
   let applied = 0;
   for (const name of names) {
-    const file = path12.join(folder2, name);
-    const claim = name.endsWith(".claim") ? file : `${file}.${randomUUID13()}.claim`;
-    if (claim !== file && !await fs10.rename(file, claim).then(
+    const file = path13.join(folder3, name);
+    const claim = name.endsWith(".claim") ? file : `${file}.${randomUUID14()}.claim`;
+    if (claim !== file && !await fs11.rename(file, claim).then(
       () => true,
       () => false
     ))
       continue;
     try {
-      const change = JSON.parse(await fs10.readFile(claim, "utf8"));
+      const change = JSON.parse(await fs11.readFile(claim, "utf8"));
       applyChange(catalogue, change);
       applied++;
     } catch (error) {
       ctx.log?.(`Classical work change skipped: ${error.message}`);
     }
-    await fs10.rm(claim, { force: true });
+    await fs11.rm(claim, { force: true });
   }
   return applied;
 }
@@ -49186,29 +49936,95 @@ async function workAction(input, command, value, { startWorker = () => {
   };
 }
 
+// src/fill-page.js
+var PREFIX3 = "fill/";
+var TRACK_SECTIONS = 8;
+var fillPageKey = (id) => `${PREFIX3}${id}`;
+var fillIdOf = (page) => typeof page === "string" && page.startsWith(PREFIX3) ? page.slice(PREFIX3.length) : null;
+var fit2 = (text6, max) => text6.length <= max ? text6 : clip(text6, max).trim();
+var plural3 = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
+var describe3 = (values) => Object.entries(FILL_LABELS).filter(([field]) => field !== "workId" && values[field]).map(([field, label]) => `${label}: ${values[field].join(", ")}`).join(" \xB7 ") || `${FILL_LABELS.workId}: ${values.workId[0]}`;
+async function fillPage(input, { declared = [] } = {}) {
+  if (listener(input.user).role !== "admin") return null;
+  const ctx = { dataFolder: input.dataFolder };
+  const id = fillIdOf(input.page);
+  const request = await readFill(ctx, id);
+  if (!request) return null;
+  const can = pageActions(input, declared);
+  const button = (action, label) => can.has(action) ? [{ id: action, label }] : [];
+  const counts = fillCounts(request);
+  const looked = `${request.files.length} of ${plural3(request.tracks.length, "track")} looked up`;
+  const working = request.state !== "done" && await isWorking(ctx, id);
+  let detail;
+  let actions = [];
+  if (request.state === "done") detail = request.message;
+  else if (request.state === "looking") {
+    detail = request.unreachable && !working ? `MusicBrainz couldn't be reached. ${looked}.` : `Looking up MusicBrainz: ${looked}. ${working ? "Reload the page to see more." : "Keep looking goes on from there."}`;
+    if (!working) actions = [...button("classical-fill-continue", "Keep looking"), ...button("classical-fill-discard", "Discard")];
+  } else {
+    detail = counts.tags ? `${plural3(counts.tags, "blank tag")} to fill in on ${plural3(counts.tracks, "track")}. Nothing is written yet, and tags that have a value stay as they are.` : "No blank tags that MusicBrainz can fill in.";
+    if (!working) actions = [...counts.tags ? button("classical-fill-write", "Write these tags") : [], ...button("classical-fill-discard", "Discard")];
+  }
+  const facts = [
+    ...Object.entries(FILL_LABELS).filter(([field]) => counts.fields[field]).map(([field, label]) => ({ label, value: plural3(counts.fields[field], "track") })),
+    ...counts.complete ? [{ label: "Nothing to fill in", value: plural3(counts.complete, "track") }] : [],
+    ...Object.entries(counts.skipped).map(([reason, count2]) => ({ label: "Skipped", value: `${plural3(count2, "track")}: ${reason}` }))
+  ].slice(0, 30);
+  const sections = facts.length ? [{ type: "text", id: "summary", title: request.state === "done" ? "Filled in" : "To fill in", items: facts }] : [];
+  const fills = request.files.map((entry, index) => ({ ...entry, index })).filter((entry) => entry.status === "fill");
+  for (let at = 0; at < fills.length && at < TRACK_SECTIONS * LIMITS.items; at += LIMITS.items) {
+    const part2 = fills.slice(at, at + LIMITS.items);
+    sections.push({
+      type: "links",
+      id: `tracks-${at / LIMITS.items + 1}`,
+      title: fills.length > LIMITS.items ? `Tracks ${at + 1} to ${at + part2.length} of ${fills.length}` : "Tracks",
+      items: part2.map((entry) => ({ id: `track-${entry.index}`, title: fit2(entry.title.trim() || "Untitled track", 200), detail: fit2(describe3(entry.values), 300) }))
+    });
+  }
+  const skipped = request.files.map((entry, index) => ({ ...entry, index })).filter((entry) => entry.status === "skipped");
+  if (skipped.length)
+    sections.push({
+      type: "links",
+      id: "skipped",
+      title: "Left alone",
+      ...skipped.length > LIMITS.items && { detail: `The first ${LIMITS.items} of ${skipped.length} tracks.` },
+      items: skipped.slice(0, LIMITS.items).map((entry) => ({ id: `track-${entry.index}`, title: fit2(entry.title.trim() || "Untitled track", 200), detail: fit2(entry.reason, 300) }))
+    });
+  return {
+    header: {
+      title: "Fill in classical tags",
+      ...String(request.album.title || "").trim() && { label: fit2(request.album.title.trim(), 120) },
+      detail: fit2(detail, 400),
+      ...Number.isSafeInteger(Number(request.album.id)) && Number(request.album.id) > 0 && { destination: { type: "album", albumId: Number(request.album.id) } },
+      ...actions.length && { actions }
+    },
+    sections
+  };
+}
+
 // src/model/admin-page.js
-import { randomUUID as randomUUID15 } from "node:crypto";
-import fs12 from "node:fs/promises";
+import { randomUUID as randomUUID16 } from "node:crypto";
+import fs13 from "node:fs/promises";
 
 // src/model/crawl.js
-import fs11 from "node:fs/promises";
-import path13 from "node:path";
-import { randomUUID as randomUUID14 } from "node:crypto";
+import fs12 from "node:fs/promises";
+import path14 from "node:path";
+import { randomUUID as randomUUID15 } from "node:crypto";
 var CRAWL = "library_crawl";
 var CRAWL_INTERVAL_MS = 6 * 60 * 6e4;
 var REFRESH_MS = 7 * 24 * 60 * 6e4;
 var PAGE = 1e3;
 var PAUSE_MS = 25;
 var REQUEST_MS = 3e4;
-var syncFlag = (ctx) => path13.join(modelFolder(ctx), "sync-requested");
+var syncFlag = (ctx) => path14.join(modelFolder(ctx), "sync-requested");
 var canCrawl = (ctx) => Boolean(ctx.api?.url && ctx.api?.key);
 async function requestModelSync(ctx) {
-  await fs11.mkdir(modelFolder(ctx), { recursive: true });
-  await fs11.writeFile(syncFlag(ctx), `${Date.now()}:${randomUUID14()}`);
+  await fs12.mkdir(modelFolder(ctx), { recursive: true });
+  await fs12.writeFile(syncFlag(ctx), `${Date.now()}:${randomUUID15()}`);
 }
-var readSyncFlag = (ctx) => fs11.readFile(syncFlag(ctx), "utf8").catch(() => null);
+var readSyncFlag = (ctx) => fs12.readFile(syncFlag(ctx), "utf8").catch(() => null);
 async function clearSyncFlag(ctx, seen) {
-  if (seen != null && await readSyncFlag(ctx) === seen) await fs11.rm(syncFlag(ctx), { force: true });
+  if (seen != null && await readSyncFlag(ctx) === seen) await fs12.rm(syncFlag(ctx), { force: true });
 }
 async function queueCrawlIfDue(ctx, catalogue, { now = Date.now(), force = false } = {}) {
   if (!canCrawl(ctx)) return null;
@@ -49258,12 +50074,12 @@ var textOr = (value, fallback = "") => typeof value === "string" ? value : fallb
 async function trackFile(ctx, track, known2, deadline, progress) {
   const size = Number(track.size) || 0;
   const remembered = known2.get(String(track.id));
-  if (remembered?.path && remembered.size === size && await fs11.stat(remembered.path).then((stat) => stat.isFile(), () => false)) return remembered.path;
+  if (remembered?.path && remembered.size === size && await fs12.stat(remembered.path).then((stat) => stat.isFile(), () => false)) return remembered.path;
   const { paths } = await get(ctx, `/library/tracks/${encodeURIComponent(track.id)}/files`, deadline, progress);
   const files = (Array.isArray(paths) ? paths : []).filter((file) => typeof file === "string" && file);
   let first = null;
   for (const file of files) {
-    const stat = await fs11.stat(file).catch(() => null);
+    const stat = await fs12.stat(file).catch(() => null);
     if (!stat?.isFile()) continue;
     if (stat.size === size) return file;
     first ??= file;
@@ -49419,13 +50235,13 @@ async function runAlbumList(ctx, catalogue, jobs, job, deadline) {
 // src/model/admin-page.js
 var ADMIN_PAGE = "admin";
 var RECENT = 20;
-var fit2 = (value, max) => {
+var fit3 = (value, max) => {
   if (typeof value !== "string" || !value.trim()) return void 0;
   const trimmed = value.trim();
   return trimmed.length <= max ? trimmed : clip(trimmed, max).trim();
 };
 var compact2 = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== void 0));
-var plural2 = (count2, word, many = `${word}s`) => `${count2} ${count2 === 1 ? word : many}`;
+var plural4 = (count2, word, many = `${word}s`) => `${count2} ${count2 === 1 ? word : many}`;
 var day = (ms) => Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString().slice(0, 10) : void 0;
 function albumNames(c, ids) {
   const names = /* @__PURE__ */ new Map();
@@ -49569,9 +50385,9 @@ function albumItem(data, album, detail, actions) {
   const name = data.albums.get(album.albumId);
   return compact2({
     id: `album-${album.albumId}`,
-    title: fit2(name?.title, 200) || `Album ${album.albumId}`,
-    label: fit2(name?.artist, 120),
-    detail: fit2(detail, 300),
+    title: fit3(name?.title, 200) || `Album ${album.albumId}`,
+    label: fit3(name?.artist, 120),
+    detail: fit3(detail, 300),
     destination: albumDestination(album.albumId),
     actions: actions.length ? actions : void 0
   });
@@ -49604,7 +50420,7 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
         type: "links",
         id: "undecided",
         title: "Tracks the rules couldn't decide",
-        detail: fit2(
+        detail: fit3(
           [
             "They stay out of the classical views. Choose for the whole album, or leave them.",
             more(data.undecided.length, shown.length, "albums")
@@ -49615,7 +50431,7 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
           (album) => albumItem(
             data,
             album,
-            `${plural2(album.unsure, "track")} of ${album.trackStates.length} undecided${album.classical ? `, ${album.classical} classical` : ""}`,
+            `${plural4(album.unsure, "track")} of ${album.trackStates.length} undecided${album.classical ? `, ${album.classical} classical` : ""}`,
             can("classical-album-state") ? [
               { id: "classical-album-state", label: "All classical", payload: { album: album.albumId, state: "classical" } },
               { id: "classical-album-state", label: "Not classical", payload: { album: album.albumId, state: "not_classical" } }
@@ -49633,9 +50449,9 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
         type: "links",
         id: "unplaced",
         title: "Classical tracks in no work",
-        detail: fit2(
+        detail: fit3(
           [
-            `${plural2(tracks, "track")} on ${plural2(data.unplaced.length, "album")}. Rescan looks them up on MusicBrainz again; Set classical work\u2026 on a track names its work by hand.`,
+            `${plural4(tracks, "track")} on ${plural4(data.unplaced.length, "album")}. Rescan looks them up on MusicBrainz again; Set classical work\u2026 on a track names its work by hand.`,
             more(data.unplaced.length, shown.length, "albums")
           ].filter(Boolean).join(" "),
           300
@@ -49644,7 +50460,7 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
           (row3) => albumItem(
             data,
             row3,
-            `${plural2(row3.n, "track")} in no work`,
+            `${plural4(row3.n, "track")} in no work`,
             can("classical-album-rescan") ? [{ id: "classical-album-rescan", label: "Rescan", payload: { album: row3.albumId } }] : []
           )
         )
@@ -49658,7 +50474,7 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
         type: "links",
         id: "conductors",
         title: "Conductor differs from the tags",
-        detail: fit2(
+        detail: fit3(
           [
             "A conductor set by hand, where every track's tags name someone else. Use the tags to credit theirs instead.",
             more(data.conductors.length, shown.length, "recordings")
@@ -49668,8 +50484,8 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
         items: shown.map(
           (conflict) => compact2({
             id: `performance-${conflict.performance}`,
-            title: fit2(conflict.title, 200) || "A recording",
-            detail: fit2(`Tags: ${conflict.tagged} \xB7 Credited: ${conflict.credited.join(", ") || "no one"}`, 300),
+            title: fit3(conflict.title, 200) || "A recording",
+            detail: fit3(`Tags: ${conflict.tagged} \xB7 Credited: ${conflict.credited.join(", ") || "no one"}`, 300),
             destination: conflict.work ? { type: "page", page: workPageKey(conflict.work) } : void 0,
             actions: can("classical-conductor-tags") ? [{ id: "classical-conductor-tags", label: "Use the tags", payload: { performance: conflict.performance } }] : void 0
           })
@@ -49705,8 +50521,8 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
       items: data.recent.map(
         (change) => compact2({
           id: `change-${change.id}`,
-          title: fit2(change.title, 200),
-          detail: fit2(change.detail, 300),
+          title: fit3(change.title, 200),
+          detail: fit3(change.detail, 300),
           meta: day(change.at),
           destination: change.page ? { type: "page", page: change.page } : change.album != null ? albumDestination(change.album) : void 0
         })
@@ -49716,7 +50532,7 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
     header: compact2({
       title: "Classical catalogue",
       label: "Admin",
-      detail: fit2(`${plural2(status.works, "work")} \xB7 ${plural2(status.recordings, "recording")} \xB7 ${plural2(classical, "classical album")}`, 400)
+      detail: fit3(`${plural4(status.works, "work")} \xB7 ${plural4(status.recordings, "recording")} \xB7 ${plural4(classical, "classical album")}`, 400)
     }),
     sections: sections.slice(0, LIMITS.sections)
   };
@@ -49734,9 +50550,9 @@ async function adminPage(input, { declared = [] } = {}) {
   }
   return buildAdminPage(data, { actions: pageActions(input, declared) });
 }
-async function scanAlbums(input, albumIds, { lookUp: lookUp2 = false } = {}) {
+async function scanAlbums(input, albumIds, { lookUp: lookUp3 = false } = {}) {
   const ctx = { dataFolder: input.dataFolder, api: input.api };
-  const match2 = (albumId) => lookUp2 ? `${IDENTIFY}:${RULES}:manual:${albumId}:${randomUUID15()}` : null;
+  const match2 = (albumId) => lookUp3 ? `${IDENTIFY}:${RULES}:manual:${albumId}:${randomUUID16()}` : null;
   if (canCrawl(ctx)) {
     for (const albumId of albumIds) await requestAlbumListing(ctx, albumId, { priority: PRIORITY.action, match: match2(albumId) });
     return albumIds.length;
@@ -49744,7 +50560,7 @@ async function scanAlbums(input, albumIds, { lookUp: lookUp2 = false } = {}) {
   const listings = await readCatalogue(ctx, (c) => albumIds.map((albumId) => ({ albumId, files: albumListing(c, albumId) }))) || [];
   let scanned = 0;
   for (const { albumId, files } of listings) {
-    const there = await Promise.all(files.map((file) => fs12.stat(file.readPath || file.path).then((stat) => stat.isFile(), () => false)));
+    const there = await Promise.all(files.map((file) => fs13.stat(file.readPath || file.path).then((stat) => stat.isFile(), () => false)));
     if (!files.length || !there.every(Boolean)) continue;
     const id = match2(albumId);
     await requestScanOf(ctx, albumId, files, { priority: PRIORITY.action, force: true, ...id && { match: id } });
@@ -49828,7 +50644,7 @@ function giveArtistId(catalogue, composer, mbid, actor, evidence) {
   else return false;
   return true;
 }
-var namesOf = (artist) => {
+var namesOf2 = (artist) => {
   const [surname2, given] = String(artist["sort-name"] || "").split(/,\s*/);
   return [artist.name, given && `${given} ${surname2}`, ...(artist.aliases || []).map((alias) => alias.name)].filter(Boolean);
 };
@@ -49839,8 +50655,8 @@ function identifyComposers(catalogue, work, entry, actor) {
   let given = 0;
   for (const { id } of composers) {
     const name = String(resolvedName(catalogue, id, "name") || "");
-    const same4 = artists2.filter((artist) => namesOf(artist).some((other) => fold3(other) === fold3(name) || spellingsAgree(other, name)));
-    if (new Set(same4.map((artist) => artist.id)).size === 1 && giveArtistId(catalogue, id, same4[0].id, actor, { source: "work", work: entry.id })) given++;
+    const same5 = artists2.filter((artist) => namesOf2(artist).some((other) => fold3(other) === fold3(name) || spellingsAgree(other, name)));
+    if (new Set(same5.map((artist) => artist.id)).size === 1 && giveArtistId(catalogue, id, same5[0].id, actor, { source: "work", work: entry.id })) given++;
   }
   return given;
 }
@@ -49861,19 +50677,19 @@ async function findComposer(mb, name) {
 var DATES = "composer_dates";
 var DATES_VERSION = "d1";
 var DATES_PRIORITY = -1;
-var RETRY_MS = 60 * 60 * 1e3;
-var UNCHECKED = `SELECT e.id AS composer,a.record_id AS mbid FROM entity e
+var RETRY_MS2 = 60 * 60 * 1e3;
+var UNCHECKED2 = `SELECT e.id AS composer,a.record_id AS mbid FROM entity e
   JOIN external_identity a ON a.entity_id=e.id AND a.provider='musicbrainz' AND a.record_kind='artist' AND a.state='active'
   WHERE e.kind IN ('person','ensemble') AND e.deleted_at IS NULL
     AND coalesce(json_extract(e.data,'$.life.checked'),'')!=?||':'||a.record_id
     AND e.id IN (SELECT x.contributor_id FROM ${OWNED_WORKS})
   GROUP BY e.id`;
-var undatedComposers = (catalogue) => catalogue.db.prepare(`${UNCHECKED} ORDER BY e.id`).all(DATES_VERSION);
+var undatedComposers = (catalogue) => catalogue.db.prepare(`${UNCHECKED2} ORDER BY e.id`).all(DATES_VERSION);
 function enqueueDatesIfIdle(catalogue, { search = false } = {}) {
   const db = catalogue.db;
   if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
-  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(DATES, Date.now() - RETRY_MS)) return false;
-  if (!db.prepare(`${UNCHECKED} LIMIT 1`).get(DATES_VERSION) && !(search && unidentifiedComposers(catalogue).length)) return false;
+  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(DATES, Date.now() - RETRY_MS2)) return false;
+  if (!db.prepare(`${UNCHECKED2} LIMIT 1`).get(DATES_VERSION) && !(search && unidentifiedComposers(catalogue).length)) return false;
   db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(DATES);
   new ModelJobs(catalogue).enqueue(DATES, `${DATES}:${DATES_VERSION}:${Date.now()}`, { priority: DATES_PRIORITY }, { maxAttempts: 5 });
   return true;
@@ -49891,7 +50707,7 @@ function lifeText(life) {
 }
 async function runComposerDates(ctx, catalogue, jobs, job, deadline, interrupt) {
   try {
-    const save2 = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.life',json(?)) WHERE id=?");
+    const save3 = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.life',json(?)) WHERE id=?");
     const progress = { asked: 0, unanswered: 0, ...job.progress };
     let failures = 0;
     for (const { id, name } of typeof ctx.mb?.query === "function" ? unidentifiedComposers(catalogue) : []) {
@@ -49921,7 +50737,7 @@ async function runComposerDates(ctx, catalogue, jobs, job, deadline, interrupt) 
       if (artist || ctx.mb.lastResult === "missing") {
         const person = artist && await ctx.resolver.person?.(artist);
         if (person?.name) latinName(catalogue, composer, person.name);
-        save2.run(JSON.stringify({ checked: `${DATES_VERSION}:${mbid}`, ...lifeOf(artist) }), composer);
+        save3.run(JSON.stringify({ checked: `${DATES_VERSION}:${mbid}`, ...lifeOf(artist) }), composer);
         progress.asked++;
         failures = 0;
       } else {
@@ -49951,7 +50767,7 @@ function row(work, links = true) {
     id: work.id,
     title: fit(title, SIZE.itemTitle),
     detail: fit(detail, SIZE.itemDetail),
-    meta: plural(work.recordings, "recording"),
+    meta: plural2(work.recordings, "recording"),
     destination: links ? toPage(workPageKey(work.id)) : void 0
   });
 }
@@ -50056,7 +50872,7 @@ function buildComposerPage({ composer, total, works, favourites, albums, albumTo
     header: compact({
       title: fit(composer.name, SIZE.headerTitle),
       label: ["Composer", lifeText(composer.life)].filter(Boolean).join(" \xB7 "),
-      detail: plural(total, "work"),
+      detail: plural2(total, "work"),
       artworkUrl: portrait2,
       destination: artist
     }),
@@ -50069,7 +50885,7 @@ function pageOf(number, total, { what, one, pageKey }) {
   const turn = (id, title, to) => ({ id, title, meta: range2(to), destination: toPage(pageKey(to)) });
   const turns = [...number < last2 ? [turn("next", "Next page", number + 1)] : [], ...number > 1 ? [turn("previous", "Previous page", number - 1)] : []];
   return {
-    detail: last2 > 1 ? `${range2(number)} of ${total}` : plural(total, one),
+    detail: last2 > 1 ? `${range2(number)} of ${total}` : plural2(total, one),
     turns: turns.length ? [{ type: "links", id: "pages", title: `Page ${number} of ${last2}`, items: turns }] : []
   };
 }
@@ -50094,8 +50910,8 @@ var buildAboutPage2 = ({ composer }, { portrait: portrait2, bio }) => ({
   sections: [{ type: "text", id: "biography", title: "Biography", body: fit(withoutPronunciation(bio), SIZE.body) || "Aurral hasn't found a biography yet. Try again in a moment." }]
 });
 function artistsNamed(artists2, name) {
-  const same4 = artists2.get(fold2(name));
-  return same4 ? [[fold2(name), same4]] : [...artists2].filter(([other]) => !bareSurname(other) && spellingsAgree(other, name));
+  const same5 = artists2.get(fold2(name));
+  return same5 ? [[fold2(name), same5]] : [...artists2].filter(([other]) => !bareSurname(other) && spellingsAgree(other, name));
 }
 async function libraryArtist(input, composer, find = composerOfArtist) {
   if (!input.api?.url || !input.api?.key) return null;
@@ -50305,7 +51121,7 @@ var composerItem = (composer, portrait2, detail) => compact({
   id: composer.id,
   title: fit(composer.name, SIZE.itemTitle),
   detail: detail || void 0,
-  meta: plural(composer.works.size, "work"),
+  meta: plural2(composer.works.size, "work"),
   artworkUrl: portrait2(composer),
   destination: toPage2(composerPageKey(composer.id))
 });
@@ -50325,13 +51141,13 @@ function buildHome({ works, composerTotal, favourites, recent, composers, forms 
       type: "links",
       id: "forms",
       title: "Browse by form",
-      items: forms.slice(0, PER_PAGE2).map(({ form, name, works: count2 }) => ({ id: form, title: name, meta: plural(count2, "work"), destination: toPage2(browseFormPageKey(form)) }))
+      items: forms.slice(0, PER_PAGE2).map(({ form, name, works: count2 }) => ({ id: form, title: name, meta: plural2(count2, "work"), destination: toPage2(browseFormPageKey(form)) }))
     },
     !works && { type: "text", id: "empty", body: "No classical works yet. The plugin reads your Library in the background; albums show up here as it goes." },
     admin && { type: "links", id: "admin", title: "Admin", items: [{ id: "admin", title: "Classical catalogue", detail: "What the plugin holds, and what its rules decided", destination: toPage2(ADMIN_PAGE) }] }
   ];
   return {
-    header: compact({ title: "Classical", detail: works ? `${plural(works, "work")} by ${plural(composerTotal, "composer")}` : void 0 }),
+    header: compact({ title: "Classical", detail: works ? `${plural2(works, "work")} by ${plural2(composerTotal, "composer")}` : void 0 }),
     sections: sections.filter(Boolean).map(compact)
   };
 }
@@ -50379,7 +51195,7 @@ async function homePage(input) {
     title: "By composer",
     items: data.works.map((work) => {
       const { title, detail: number } = listedAs(work);
-      return compact({ id: work.id, title: fit(title, SIZE.itemTitle), detail: fit([composersOf2(work), number].filter(Boolean).join(" \xB7 "), SIZE.itemDetail), meta: plural(work.recordings, "recording"), destination: toPage2(workPageKey(work.id)) });
+      return compact({ id: work.id, title: fit(title, SIZE.itemTitle), detail: fit([composersOf2(work), number].filter(Boolean).join(" \xB7 "), SIZE.itemDetail), meta: plural2(work.recordings, "recording"), destination: toPage2(workPageKey(work.id)) });
     })
   };
   return { header: { title: everyone ? "Composers" : formName(key.form), detail, destination: toPage2("home") }, sections: [list3, ...turns] };
@@ -50445,7 +51261,7 @@ function row2(recording, { covers, actions }) {
 var composerRow = (performer, composer, links = true) => compact({
   id: composer.id || "unknown",
   title: fit(composer.name, SIZE.itemTitle),
-  meta: plural(composer.recordings, "recording"),
+  meta: plural2(composer.recordings, "recording"),
   destination: links ? toPage3(personComposerPageKey(performer.id, composer.id, 1)) : void 0
 });
 function partsOf2(performer) {
@@ -50471,7 +51287,7 @@ function buildPersonPage({ performer, groups }, { covers, actions, portrait: por
     header: compact({
       title: fit(performer.name, SIZE.headerTitle),
       label: fit(partsOf2(performer), SIZE.headerLabel),
-      detail: `${plural(performer.recordings, "recording")} of ${plural(performer.works, "work")}`,
+      detail: `${plural2(performer.recordings, "recording")} of ${plural2(performer.works, "work")}`,
       artworkUrl: portrait2,
       destination: artist
     }),
@@ -50549,11 +51365,11 @@ var LOOKED_AT = 20;
 function namedBy(query, names) {
   const asked = words2(query);
   const people = names.map(words2).filter((name) => name.length);
-  const same4 = (a, b) => a === b || skeleton(a) && skeleton(a) === skeleton(b) || slipsIn(a) > 0 && a[0] === b[0] && editDistance(a, b, slipsIn(a)) <= slipsIn(a);
-  if (people.some((name) => asked.every((word) => name.some((other) => same4(word, other))))) return "whole";
+  const same5 = (a, b) => a === b || skeleton(a) && skeleton(a) === skeleton(b) || slipsIn(a) > 0 && a[0] === b[0] && editDistance(a, b, slipsIn(a)) <= slipsIn(a);
+  if (people.some((name) => asked.every((word) => name.some((other) => same5(word, other))))) return "whole";
   if (people.some((name) => asked.every((word) => name.some((other) => other.startsWith(word))))) return "start";
   const surname2 = people[0]?.at(-1) || "";
-  return surname2.length > 2 && asked.some((word) => same4(word, surname2)) ? "part" : "";
+  return surname2.length > 2 && asked.some((word) => same5(word, surname2)) ? "part" : "";
 }
 function searchLibrary(c, query) {
   const text6 = String(query ?? "").trim().slice(0, LONGEST);
@@ -50586,8 +51402,8 @@ function searchLibrary(c, query) {
     const work = !works.some((other) => other.id === ref) && readOwnedWork(c, ref);
     if (work) works.push(work);
   }
-  const asWork = (work) => ({ type: "page", id: `work-${work.id}`, title: work.title, detail: [work.composers.join(", "), plural(work.recordings, "recording")].filter(Boolean).join(" \xB7 "), page: workPageKey(work.id) });
-  const asComposer = (composer) => ({ type: "page", id: `composer-${composer.id}`, title: composer.name, detail: `Composer \xB7 ${plural(composer.works, "work")}`, page: composerPageKey(composer.id) });
+  const asWork = (work) => ({ type: "page", id: `work-${work.id}`, title: work.title, detail: [work.composers.join(", "), plural2(work.recordings, "recording")].filter(Boolean).join(" \xB7 "), page: workPageKey(work.id) });
+  const asComposer = (composer) => ({ type: "page", id: `composer-${composer.id}`, title: composer.name, detail: `Composer \xB7 ${plural2(composer.works, "work")}`, page: composerPageKey(composer.id) });
   const titled = works[0] && fold2(works[0].title) === fold2(text6);
   const start = whole2.length ? [] : composers.filter((composer) => composer.how === "start").slice(0, 2);
   const theirName = new Set(start.flatMap((composer) => words2(composer.name)));
@@ -50626,230 +51442,17 @@ var ADMIN_PAGE_ACTIONS = [
   { id: "classical-album-rescan", label: "Rescan", target: "page", admin: true },
   { id: "classical-conductor-tags", label: "Use the tags", target: "page", admin: true }
 ];
-var PAGE_ACTIONS = [...WORK_PAGE_ACTIONS, ...ADMIN_PAGE_ACTIONS].map((action) => action.id);
+var FILL_PAGE_ACTIONS = [
+  { id: "classical-fill-write", label: "Write these tags", target: "page", admin: true, background: true },
+  { id: "classical-fill-continue", label: "Keep looking", target: "page", admin: true, background: true },
+  { id: "classical-fill-discard", label: "Discard", target: "page", admin: true }
+];
+var PAGE_ACTIONS = [...WORK_PAGE_ACTIONS, ...ADMIN_PAGE_ACTIONS, ...FILL_PAGE_ACTIONS].map((action) => action.id);
 
 // src/model/runtime.js
-import { randomUUID as randomUUID16 } from "node:crypto";
-import fs13 from "node:fs/promises";
-import path14 from "node:path";
-
-// src/model/performer-lookup.js
-var PERFORMERS = "performer_lookup";
-var LOOKUP_VERSION = "p3";
-var PERFORMERS_PRIORITY = -1;
-var RETRY_MS2 = 60 * 60 * 1e3;
-var UNCHECKED2 = `WITH first AS (
-  SELECT p.id AS performance,p.data AS data,
-    (SELECT json_extract(t.evidence,'$.hints.recordingMbid') FROM relation pw
-       JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id
-       JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
-     WHERE pw.kind='performance_work' AND pw.source_id=p.id AND coalesce(json_extract(t.evidence,'$.hints.recordingMbid'),'')!=''
-     ORDER BY r.id,i.sequence LIMIT 1) AS recording
-  FROM entity p WHERE p.kind='performance' AND p.deleted_at IS NULL)
-SELECT performance,recording FROM first
-WHERE recording IS NOT NULL AND coalesce(json_extract(data,'$.performersChecked'),'')!=?||':'||recording`;
-function uncheckedPerformances(catalogue) {
-  return catalogue.db.prepare(`${UNCHECKED2} ORDER BY performance`).all(LOOKUP_VERSION);
-}
-function enqueuePerformersIfIdle(catalogue) {
-  const db = catalogue.db;
-  if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
-  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(PERFORMERS, Date.now() - RETRY_MS2)) return false;
-  if (!db.prepare(`${UNCHECKED2} LIMIT 1`).get(LOOKUP_VERSION)) return false;
-  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(PERFORMERS);
-  new ModelJobs(catalogue).enqueue(PERFORMERS, `${PERFORMERS}:${LOOKUP_VERSION}:${Date.now()}`, { priority: PERFORMERS_PRIORITY }, { maxAttempts: 5 });
-  return true;
-}
-var NOT_INSTRUMENTS = /* @__PURE__ */ new Set(["solo", "guest", "additional", "co", "assistant", "executive", "minor", "task"]);
-var capital = (value) => value ? value[0].toUpperCase() + value.slice(1) : value;
-var kindOf = (artist) => {
-  const type = String(artist?.type || "").toLowerCase();
-  if (type === "person" || type === "character") return "person";
-  if (["orchestra", "choir", "group"].includes(type)) return "ensemble";
-  return ENSEMBLE.test(artist?.name || "") ? "ensemble" : "person";
-};
-var ensembleRole2 = (artist) => {
-  const type = String(artist?.type || "").toLowerCase();
-  if (type === "orchestra" || /\b(orchestr\w*|philharmoni\w*|symphon\w*|sinfoni\w*|staatskapelle)\b/i.test(artist?.name || "")) return "orchestra";
-  if (type === "choir" || /\b(choir\w*|chor\w*|coro|chorus|singers|voices)\b/i.test(artist?.name || "")) return "choir";
-  return "ensemble";
-};
-function recordingPerformers(recording, { composerIds = [] } = {}) {
-  const out = [];
-  const add = (artist, role, instrument = null) => {
-    if (!artist?.id) return;
-    const kind = kindOf(artist);
-    const fitted = kind === "ensemble" ? ensembleRole2(artist) : ["orchestra", "choir", "ensemble"].includes(role) ? "performer" : role;
-    const key = `${artist.id}|${fitted}|${instrument || ""}`;
-    if (out.some((entry) => `${entry.artist.id}|${entry.role}|${entry.instrument || ""}` === key)) return;
-    out.push({ artist, kind, role: fitted, instrument: kind === "ensemble" ? null : instrument });
-  };
-  for (const rel of recording?.relations || []) {
-    if (!rel.artist) continue;
-    const attributes = (rel.attributes || []).map((value) => String(value).toLowerCase());
-    if (rel.type === "conductor") add(rel.artist, "conductor");
-    else if (rel.type === "performing orchestra") add(rel.artist, "orchestra");
-    else if (rel.type === "instrument") {
-      const role = attributes.includes("solo") ? "soloist" : "performer";
-      const played = attributes.filter((value) => !NOT_INSTRUMENTS.has(value));
-      if (!played.length) add(rel.artist, role);
-      for (const instrument of played) add(rel.artist, role, capital(instrument));
-    } else if (rel.type === "vocal") {
-      const voice = attributes.filter((value) => !NOT_INSTRUMENTS.has(value)).map((value) => value.replace(/\s+vocals?$/, ""))[0];
-      if (voice === "choir") add(rel.artist, "choir");
-      else add(rel.artist, attributes.includes("solo") ? "soloist" : "performer", capital(voice && voice !== "lead" ? voice : "voice"));
-    } else if (rel.type === "performer") add(rel.artist, "performer");
-  }
-  if (!out.length) {
-    for (const credit of recording?.["artist-credit"] || []) if (!composerIds.includes(credit.artist?.id)) add(credit.artist, "performer");
-  }
-  return out.filter((entry) => entry.instrument || !out.some((other) => other !== entry && other.artist.id === entry.artist.id && other.instrument));
-}
-function replacePerformers(catalogue, performance2, performers, { index = null, metadata = null } = {}) {
-  const db = catalogue.db;
-  return transaction(db, () => {
-    const roles2 = [...PERFORMING_ROLES];
-    const touched = db.prepare(`SELECT 1 FROM credit WHERE target_id=? AND role IN (${roles2.map(() => "?").join(",")}) AND (source='manual' OR state='removed') LIMIT 1`).get(performance2, ...roles2);
-    if (touched || !performers.length) return 0;
-    db.prepare(`DELETE FROM credit WHERE target_id=? AND source='derived' AND role IN (${roles2.map(() => "?").join(",")})`).run(performance2, ...roles2);
-    index ??= contributorIndex(catalogue);
-    metadata ??= new Metadata(catalogue);
-    let position = db.prepare("SELECT coalesce(max(position),0) AS n FROM credit WHERE target_id=?").get(performance2).n;
-    let added = 0;
-    for (const entry of performers) {
-      const contributor = contributorFor(catalogue, index, entry.name, { kind: entry.kind, mbid: entry.mbid, metadata });
-      if (!contributor) continue;
-      const exists = db.prepare("SELECT 1 FROM credit WHERE target_id=? AND contributor_id=? AND role=? AND instrument IS ? AND state='active'").get(performance2, contributor, entry.role, entry.instrument);
-      if (exists) continue;
-      catalogue.credit(performance2, contributor, entry.role, { instrument: entry.instrument, position: ++position, source: "provider" });
-      added++;
-    }
-    return added;
-  });
-}
-var WRITING = /* @__PURE__ */ new Set(["composer", "writer", "lyricist", "librettist", "translator", "reconstructed by", "revised by"]);
-var ARRANGING = /* @__PURE__ */ new Set(["arranger", "instrument arranger", "orchestrator", "vocal arranger"]);
-var WORK_INC = "aliases+artist-rels+work-rels";
-async function whoWrote(ctx, tracks, recording, performers) {
-  const nameKeys = (artist, shown) => {
-    const [surname2, given] = String(artist["sort-name"] || "").split(/,\s*/);
-    return [shown, artist.name, given && `${given} ${surname2}`].filter(Boolean).map(contributorKey);
-  };
-  const plays = new Set(performers.flatMap((entry) => nameKeys(entry.artist, entry.name)));
-  const playing = /* @__PURE__ */ new Set([...performers.map((entry) => entry.artist.id), ...(recording?.["artist-credit"] || []).map((credit) => credit.artist?.id)]);
-  const wrote = /* @__PURE__ */ new Set();
-  const arrangers = /* @__PURE__ */ new Map();
-  const add = async (artist, arranged) => {
-    if (!artist?.id || playing.has(artist.id)) return;
-    const person = await ctx.resolver.person(artist);
-    for (const key of nameKeys(artist, person?.name)) wrote.add(key);
-    if (arranged) arrangers.set(artist.id, { artist, name: person?.name || artist.name });
-  };
-  for (const rel of recording?.relations || []) if (ARRANGING.has(rel.type)) await add(rel.artist, true);
-  const asked = /* @__PURE__ */ new Set();
-  const read = /* @__PURE__ */ new Map();
-  for (const hints of tracks) {
-    const names = performerNames(hints).map(contributorKey).filter((key) => key && !plays.has(key) && !wrote.has(key) && !asked.has(key));
-    if (!names.length || !hints.workId) continue;
-    let above = [hints.workId];
-    for (let depth = 0; depth < 4 && above.length && names.some((key) => !wrote.has(key)); depth++) {
-      const next = [];
-      for (const id of above) {
-        if (read.has(id)) {
-          next.push(...read.get(id));
-          continue;
-        }
-        const work = await ctx.mb.get("work", id, WORK_INC);
-        if (!work && ctx.mb.lastResult === "failed") throw new Error(`MusicBrainz didn't answer for work ${id}`);
-        for (const rel of work?.relations || []) {
-          if (WRITING.has(rel.type) || ARRANGING.has(rel.type)) await add(rel.artist, ARRANGING.has(rel.type));
-        }
-        const parents = (work?.relations || []).filter((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id).map((rel) => rel.work.id);
-        read.set(id, parents);
-        next.push(...parents);
-      }
-      above = next;
-    }
-    for (const key of names) asked.add(key);
-  }
-  return { arrangers: [...arrangers.values()], names: [...wrote].filter((key) => key && !plays.has(key)) };
-}
-var tracksOf = (catalogue, performance2) => catalogue.db.prepare(
-  `SELECT t.evidence FROM relation pw JOIN realization r ON r.performance_work_id=pw.id JOIN realization_item i ON i.realization_id=r.id
-       JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
-       WHERE pw.kind='performance_work' AND pw.source_id=? ORDER BY r.id,i.sequence`
-).all(performance2).map((row3) => JSON.parse(row3.evidence).hints || {});
-function keepWriters(catalogue, performance2, { arrangers, names }, { index, metadata = new Metadata(catalogue) }) {
-  const db = catalogue.db;
-  transaction(db, () => {
-    db.prepare("UPDATE entity SET data=json_set(data,'$.wrote',json(?)) WHERE id=?").run(JSON.stringify(names), performance2);
-    const roles2 = [...PERFORMING_ROLES].map((role) => `'${role}'`).join(",");
-    const playing = db.prepare(`SELECT id,contributor_id AS person,source FROM credit WHERE target_id=? AND state='active' AND role IN (${roles2})`).all(performance2);
-    const writers = playing.filter((credit) => credit.source === "derived" && names.includes(contributorKey(resolvedName(catalogue, credit.person, "name"))));
-    if (writers.length < playing.length) for (const { id } of writers) db.prepare("DELETE FROM credit WHERE id=?").run(id);
-    if (db.prepare("SELECT 1 FROM credit WHERE target_id=? AND role='arranger' AND (source='manual' OR state='removed') LIMIT 1").get(performance2)) return;
-    db.prepare("DELETE FROM credit WHERE target_id=? AND role='arranger' AND source='provider'").run(performance2);
-    let position = db.prepare("SELECT coalesce(max(position),0) AS n FROM credit WHERE target_id=?").get(performance2).n;
-    for (const { artist, name } of arrangers) {
-      const contributor = kindOf(artist) === "person" && contributorFor(catalogue, index, name, { mbid: artist.id, metadata });
-      if (contributor) catalogue.credit(performance2, contributor, "arranger", { position: ++position, source: "provider" });
-    }
-  });
-}
-var markChecked = (catalogue, performance2, recording, released = null) => catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.performersChecked',?,'$.firstReleased',?) WHERE id=?").run(`${LOOKUP_VERSION}:${recording}`, String(released || "").match(/^\d{4}/)?.[0] ?? null, performance2);
-function composerIdsOf(catalogue, performance2) {
-  return catalogue.db.prepare(
-    `SELECT DISTINCT x.record_id FROM relation pw JOIN credit k ON k.target_id=pw.target_id AND k.role='composer' AND k.state='active'
-       JOIN external_identity x ON x.entity_id=k.contributor_id AND x.provider='musicbrainz' AND x.record_kind='artist' AND x.state='active'
-       WHERE pw.kind='performance_work' AND pw.source_id=?`
-  ).all(performance2).map((row3) => row3.record_id);
-}
-async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt) {
-  try {
-    const pending2 = uncheckedPerformances(catalogue);
-    const progress = { cursor: 0, credited: 0, total: pending2.length, ...job.progress };
-    let index = null;
-    let failures = 0;
-    while (progress.cursor < pending2.length) {
-      if (Date.now() >= deadline || await interrupt()) {
-        jobs.checkpoint(job, progress, { leaseMs: 6e4 });
-        jobs.yield(job);
-        return;
-      }
-      const { performance: performance2, recording } = pending2[progress.cursor];
-      try {
-        const found = await ctx.resolver.getRecording(recording);
-        if (!found && ctx.mb.lastResult !== "missing") throw new Error(`MusicBrainz didn't answer for recording ${recording}`);
-        const performers = [];
-        for (const entry of recordingPerformers(found, { composerIds: composerIdsOf(catalogue, performance2) })) {
-          const person = await ctx.resolver.person(entry.artist);
-          if (person?.name) performers.push({ ...entry, name: person.name, mbid: entry.artist.id });
-        }
-        const writers = found ? await whoWrote(ctx, tracksOf(catalogue, performance2), found, performers) : null;
-        index ??= contributorIndex(catalogue);
-        if (writers) keepWriters(catalogue, performance2, writers, { index });
-        progress.credited += replacePerformers(catalogue, performance2, performers, { index });
-        markChecked(catalogue, performance2, recording, found?.["first-release-date"]);
-        failures = 0;
-      } catch (error) {
-        progress.unanswered = (progress.unanswered || 0) + 1;
-        ctx.log(`Performer lookup skipped: ${error.message}`);
-        if (++failures >= 3) {
-          jobs.checkpoint(job, { ...progress, stopped: error.message }, { done: true, leaseMs: 6e4 });
-          return;
-        }
-      }
-      progress.cursor++;
-      jobs.checkpoint(job, progress, { leaseMs: 6e4 });
-    }
-    jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 6e4 });
-  } catch (error) {
-    jobs.fail(job, error.message);
-    ctx.log(`Performer lookup failed: ${error.message}`);
-  }
-}
-
-// src/model/runtime.js
+import { randomUUID as randomUUID17 } from "node:crypto";
+import fs14 from "node:fs/promises";
+import path15 from "node:path";
 function englishTitle(work, fallback = work.title) {
   return ClassicalResolver.bestEnglishAlias(work.aliases)?.name ?? fallback;
 }
@@ -51002,17 +51605,17 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
             title,
             piece || !version2 && (entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name || entry && headingFor(catalogue, work, null, title))
           );
-          const same4 = verified || catalogueSubject(title) && [entry?.title, english].some((name) => catalogueSubject(name || "") === catalogueSubject(title));
-          if (english && same4 && english !== title) {
+          const same5 = verified || catalogueSubject(title) && [entry?.title, english].some((name) => catalogueSubject(name || "") === catalogueSubject(title));
+          if (english && same5 && english !== title) {
             metadata.derived(work, "title", english);
             progress.renamed++;
           }
-          if (entry && same4) {
+          if (entry && same5) {
             const form = formOf("", entry.type);
             if (form && !formOf(english || title) && typeof resolvedName(catalogue, work, "form") !== "string") metadata.derived(work, "form", entry.type);
             progress.composers = (progress.composers || 0) + identifyComposers(catalogue, work, entry, "model-english");
           }
-          const above = entry && !version2 && (verified || same4) && (entry.relations || []).find((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id);
+          const above = entry && !version2 && (verified || same5) && (entry.relations || []).find((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id);
           const hasParts = (entry?.relations || []).some((rel) => rel.type === "parts" && rel.direction === "forward");
           if (above && hasParts && (isCollectionLike(above.work.title || "") || namesCatalogueRange(above.work.title || ""))) {
             const filed = catalogue.db.prepare("SELECT 1 FROM relation WHERE kind='collection_member' AND target_id=?").get(work);
@@ -51051,7 +51654,7 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
          ORDER BY t.id`
     ).all(String(albumId));
     const progress = { cursor: 0, matches: [], failed: [], errors: 0, ...job.progress };
-    const lookUp2 = async (row3) => {
+    const lookUp3 = async (row3) => {
       const match2 = await identifyTrack(ctx, JSON.parse(row3.evidence).hints || {});
       if (match2) progress.matches.push([row3.id, match2]);
     };
@@ -51060,7 +51663,7 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
       if (Date.now() >= deadline || await interrupt()) break;
       const row3 = rows[progress.cursor];
       try {
-        await lookUp2(row3);
+        await lookUp3(row3);
         streak = [];
       } catch (error) {
         streak.push(row3.id);
@@ -51084,7 +51687,7 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
       const row3 = rows.find((candidate) => candidate.id === id);
       if (!row3) continue;
       try {
-        await lookUp2(row3);
+        await lookUp3(row3);
       } catch (error) {
         progress.errors++;
         ctx.log(`Classical work identification skipped: ${error.message}`);
@@ -51121,11 +51724,11 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
 var SLICE_MS = 15e3;
 var VERIFY_EVERY_MS = 24 * 60 * 6e4;
 async function verifyDaily(ctx, catalogue) {
-  const marker = path14.join(modelFolder(ctx), "verified-at");
-  const stat = await fs13.stat(marker).catch(() => null);
+  const marker = path15.join(modelFolder(ctx), "verified-at");
+  const stat = await fs14.stat(marker).catch(() => null);
   if (stat && Date.now() - stat.mtimeMs < VERIFY_EVERY_MS) return;
   validateDatabase(catalogue.db);
-  await fs13.writeFile(marker, (/* @__PURE__ */ new Date()).toISOString());
+  await fs14.writeFile(marker, (/* @__PURE__ */ new Date()).toISOString());
 }
 var INDEX_EVERY_MS = 10 * 6e4;
 function refreshSearchIndex(ctx, catalogue) {
@@ -51151,7 +51754,7 @@ async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = t
   useOwnCredit(ctx.settings);
   const catalogue = await openCatalogue(modelFolder(ctx));
   catalogue.db.exec("PRAGMA busy_timeout=60000");
-  const jobs = new ModelJobs(catalogue), owner = randomUUID16(), deadline = Date.now() + budgetMs;
+  const jobs = new ModelJobs(catalogue), owner = randomUUID17(), deadline = Date.now() + budgetMs;
   let roots = null;
   let english = crawl && minPriority == null;
   let dates = english;
@@ -51270,10 +51873,11 @@ async function identifyTrack(ctx, hints) {
 }
 
 // src/index.js
-import { randomUUID as randomUUID17 } from "node:crypto";
+import { randomUUID as randomUUID18 } from "node:crypto";
 var BACKGROUND_BUDGET_MS = 4 * 6e4;
 var ACTION_BUDGET_MS = 25 * 6e4;
 var SET_WORK_BUDGET_MS = 6e4;
+var FILL_WAIT_MS = 2e4;
 var SCHEDULE_CALL_MS = 9.5 * 6e4;
 var SCHEDULE_WORK_MS = 13.5 * 6e4;
 var log = (...args) => console.log(...args);
@@ -51387,7 +51991,7 @@ function searchOptions(input) {
   return { manual: input.manual === true || typed !== "", typed: typed || null, upgrade: input.upgrade ?? null };
 }
 var workWriter = (input) => ({ startWorker: () => modelInBackground(makeContext(input)) });
-var plural3 = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
+var plural5 = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
 function requireAdmin(input) {
   if (input.user?.role !== "admin") throw new Error("Only an admin can do this");
 }
@@ -51415,9 +52019,10 @@ var index_default = {
   // An album's By work tab, from the classical catalogue.
   albumGroups: (input) => albumGroups(input, { startWorker: () => modelInBackground(makeContext(input)), log }),
   // A work's pages (`works/<workId>`), a composer's (`composers/<id>`), a
-  // performer's (`people/<id>`), the home page and its lists, and the admin
-  // page (`admin`).
+  // performer's (`people/<id>`), the home page and its lists, the admin page
+  // (`admin`), and an album's blank tags to fill in (`fill/<request>`).
   page(input) {
+    if (fillIdOf(input?.page)) return fillPage(input, { declared: PAGE_ACTIONS });
     if (input?.page === ADMIN_PAGE) return adminPage(input, { declared: PAGE_ACTIONS });
     const key = parsePageKey(input?.page);
     if (key?.composerId) return composerPage(input);
@@ -51445,19 +52050,54 @@ var index_default = {
       const what = `"${input.album.title}"`;
       return { message: await tagNow(ctx, albumPaths(input.album), { mode: "restore", what, actor: input.user, target: `album:${input.album.id}` }) };
     },
+    // Looks up the album's blank classical tags and opens a page of what
+    // would be written; that page's buttons write or discard it.
+    async "classical-fill"(input) {
+      requireAdmin(input);
+      if (!hostHas(input, "pages") || !hostHas(input, "actionResults")) return { message: "This Aurral can't show what would be written. Update Aurral to fill in classical tags." };
+      const ctx = makeContext(input);
+      if (!albumPaths(input.album).length) return { message: `No files in "${input.album.title}"` };
+      const request = await startFill(ctx, input.album);
+      const looking = planFill(ctx, request.id, Date.now() + BACKGROUND_BUDGET_MS);
+      looking.catch((error) => console.warn(`Looking up blank tags stopped: ${error.message}`));
+      let timer;
+      await Promise.race([looking, new Promise((resolve) => timer = setTimeout(resolve, FILL_WAIT_MS))]).finally(() => clearTimeout(timer));
+      return { destination: { type: "page", page: fillPageKey(request.id) } };
+    },
+    async "classical-fill-continue"(input) {
+      requireAdmin(input);
+      const request = await planFill(makeContext(input), fillIdOf(input.page), Date.now() + ACTION_BUDGET_MS);
+      if (!request) throw new Error("These lookups are gone. Choose Fill in classical tags again.");
+      const looked = `Looked up ${request.files.length} of ${plural5(request.tracks.length, "track")}.`;
+      return { message: request.unreachable ? `${looked} MusicBrainz couldn't be reached.` : looked, refresh: "page" };
+    },
+    async "classical-fill-write"(input) {
+      requireAdmin(input);
+      return { message: await writeFill(makeContext(input), fillIdOf(input.page)), refresh: "page" };
+    },
+    async "classical-fill-discard"(input) {
+      requireAdmin(input);
+      await discardFill(makeContext(input), fillIdOf(input.page));
+      return { message: "Discarded. No tags were written.", destination: { type: "page", page: "home" } };
+    },
+    // Clears what was filled in, and only that.
+    async "classical-fill-undo"(input) {
+      requireAdmin(input);
+      return { message: await undoFills(makeContext(input), albumPaths(input.album), `"${input.album.title}"`) };
+    },
     // Reads this album's files again now, groups it, and looks its unplaced
     // classical tracks up on MusicBrainz (one request a second on public
     // MusicBrainz); the rest of the Library follows in the background.
     async "classical-rescan"(input) {
       requireAdmin(input);
       const ctx = makeContext(input);
-      const key = `${IDENTIFY}:${RULES}:manual:${input.album.id}:${randomUUID17()}`;
+      const key = `${IDENTIFY}:${RULES}:manual:${input.album.id}:${randomUUID18()}`;
       await requestAlbumScan(ctx, input.album, { priority: PRIORITY.action, force: true, match: key });
       if (canCrawl(ctx)) await requestModelSync(ctx);
       await modelJobs(ctx, { budgetMs: ACTION_BUDGET_MS, minPriority: PRIORITY.action, crawl: false });
       modelInBackground(ctx);
       const result = await albumMatchResult(ctx, key);
-      const works = result?.state !== "done" ? "Still looking it up on MusicBrainz in the background: reload it in a few minutes." : result.matched > 0 ? `Matched ${plural3(result.matched, "more work")} from tags, titles and MusicBrainz. Reload the album to see it By work.` : "Reload the album to see it By work. Its tags, titles and MusicBrainz found no more works to group.";
+      const works = result?.state !== "done" ? "Still looking it up on MusicBrainz in the background: reload it in a few minutes." : result.matched > 0 ? `Matched ${plural5(result.matched, "more work")} from tags, titles and MusicBrainz. Reload the album to see it By work.` : "Reload the album to see it By work. Its tags, titles and MusicBrainz found no more works to group.";
       const library = canCrawl(ctx) ? "" : " Turn on Aurral API access for the plugin so the rest of the Library is read too.";
       return { message: `Rescanned "${input.album.title}". ${works}${library}`.slice(0, 500) };
     },
@@ -51534,7 +52174,7 @@ var index_default = {
       new Promise((resolve) => timer = setTimeout(resolve, callMs))
     ]);
     clearTimeout(timer);
-    await pruneCache(path15.join(ctx.dataFolder, "mb-cache"), TTL.default).catch(() => {
+    await pruneCache(path16.join(ctx.dataFolder, "mb-cache"), TTL.default).catch(() => {
     });
   },
   downloadSource: {
