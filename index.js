@@ -50383,15 +50383,18 @@ async function albumMatchResult(ctx, key) {
     catalogue.close();
   }
 }
-async function englishWorkTitles(ctx, catalogue, albumId) {
+async function englishWorkTitles(ctx, catalogue, albumId, { after = "", step }) {
   const rows = catalogue.db.prepare(
     `SELECT DISTINCT r.work_id AS work,x.record_id AS mbid FROM realization r
        JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
        JOIN external_identity x ON x.entity_id=r.work_id AND x.provider='musicbrainz' AND x.record_kind='work' AND x.state='active'
-       WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?`
-  ).all(String(albumId));
+       WHERE CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=? AND r.work_id>? ORDER BY r.work_id,x.record_id`
+  ).all(String(albumId), after);
   const metadata = new Metadata(catalogue);
+  let last2 = null;
   for (const { work, mbid } of rows) {
+    if (last2 && work !== last2 && !await step(last2)) return false;
+    last2 = work;
     const current2 = catalogue.db.prepare("SELECT a.value,a.source FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id JOIN metadata_target m ON m.id=f.target_id WHERE m.entity_id=? AND f.field='title'").get(work);
     if (!current2 || current2.source !== "derived") continue;
     try {
@@ -50402,6 +50405,25 @@ async function englishWorkTitles(ctx, catalogue, albumId) {
       ctx.log(`English work title skipped: ${error.message}`);
     }
   }
+  if (last2) await step(last2);
+  return true;
+}
+function matchLeftovers(catalogue, jobs, job, progress, deadline) {
+  if (catalogue.db.prepare("SELECT 1 FROM model_job WHERE type=? AND id!=? AND state IN ('queued','running','retry') LIMIT 1").get(IDENTIFY, job.id)) return true;
+  const albums = catalogue.db.prepare(
+    `SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS id FROM track_link t
+       JOIN classification c ON c.target_id=t.id AND c.state='classical'
+       WHERE t.state='active' AND NOT EXISTS(SELECT 1 FROM segment s JOIN realization_item i ON i.segment_id=s.id WHERE s.track_link_id=t.id)
+       AND EXISTS(SELECT 1 FROM model_job j WHERE j.type=? AND j.state='done' AND CAST(json_extract(j.input,'$.albumId') AS TEXT)=CAST(json_extract(t.evidence,'$.albumId') AS TEXT))
+       ORDER BY id`
+  ).all(IDENTIFY).filter(({ id }) => id > (progress.again ?? ""));
+  for (const { id } of albums) {
+    if (Date.now() >= deadline) return false;
+    autoMatchTaggedWorks(catalogue, { albumId: id, actor: "model-identify", allowStructuredTitles: true, settled: true });
+    progress.again = id;
+    jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+  }
+  return true;
 }
 function headingFor(catalogue, work, albumId, title) {
   const subject = catalogueSubject(title);
@@ -50547,7 +50569,7 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
       if (match2) progress.matches.push([row3.id, match2]);
     };
     let streak = [];
-    while (progress.cursor < rows.length) {
+    while (!progress.done && progress.cursor < rows.length) {
       if (Date.now() >= deadline || await interrupt()) break;
       const row3 = rows[progress.cursor];
       try {
@@ -50567,7 +50589,7 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
       progress.cursor++;
       jobs.checkpoint(job, progress, { leaseMs: 6e4 });
     }
-    if (progress.cursor < rows.length) {
+    if (!progress.done && progress.cursor < rows.length) {
       jobs.yield(job);
       return;
     }
@@ -50581,15 +50603,28 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
         ctx.log(`Classical work identification skipped: ${error.message}`);
       }
     }
-    const result = autoMatchTaggedWorks(catalogue, {
-      albumId,
-      actor: "model-identify",
-      allowStructuredTitles: true,
-      providerMatches: new Map(progress.matches),
-      settled: true
-    });
-    await englishWorkTitles(ctx, catalogue, albumId);
-    jobs.checkpoint(job, { cursor: progress.cursor, identified: progress.matches.length, matched: result.created, errors: progress.errors }, { done: true, leaseMs: 6e4 });
+    if (!progress.done) {
+      const result = autoMatchTaggedWorks(catalogue, {
+        albumId,
+        actor: "model-identify",
+        allowStructuredTitles: true,
+        providerMatches: new Map(progress.matches),
+        settled: true
+      });
+      progress.done = { cursor: progress.cursor, identified: progress.matches.length, matched: result.created, errors: progress.errors };
+      progress.matches = [];
+      jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+    }
+    const step = async (work) => {
+      progress.titled = work;
+      jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+      return Date.now() < deadline && !await interrupt();
+    };
+    if (!await englishWorkTitles(ctx, catalogue, albumId, { after: progress.titled, step }) || !matchLeftovers(catalogue, jobs, job, progress, deadline)) {
+      jobs.yield(job);
+      return;
+    }
+    jobs.checkpoint(job, progress.done, { done: true, leaseMs: 6e4 });
   } catch (error) {
     jobs.fail(job, error.message);
     ctx.log(`Classical identification of album ${job.input.albumId} failed: ${error.message}`);
