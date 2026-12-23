@@ -200,7 +200,8 @@ Each work the catalogue knows has a page (lklynet/aurral#3011). The **By work** 
 - **The work**: its composer, title, catalogue number, date and number of
   movements, a link to its [composer's page](#composer-pages), and **Play** for
   your recording of it. Under that, the start of its
-  description, with **More** for the rest and what the catalogue knows of it.
+  [introduction](#introductions), with **More** for the rest and what the catalogue
+  knows of it.
 - **Your pick**, when there is one, with its cover: the recording you chose, or
   the **Household pick** an admin chose for everyone.
 - **In your Library**: a few of your other recordings of it, each with its
@@ -229,6 +230,23 @@ Aurral's artist pages show. Aurral is asked once an hour for each; one it doesn'
 know, or a page that would wait more than a second and a half, shows no picture. Covers
 are the archive's 500px thumbnails, not the full-size scans, so a page loads them
 quickly. An album Aurral has no MusicBrainz release for has no cover here yet.
+
+### Introductions
+
+A work's introduction is the opening of its article on English Wikipedia, credited under
+its licence (CC BY-SA 4.0) and linked from **More**. A work with no article, or none
+that is surely its own, shows no introduction.
+
+The article is the one Wikidata links to the work's MusicBrainz ID, never one found by
+name. It is left out when Wikidata gives it another composer, when it is a film or an
+album, or when it is about something larger, such as an aria's opera or a song's set. An
+arrangement gets none, because the article would be about the original.
+
+Once nothing else waits, the background worker sends the works' MusicBrainz IDs to
+Wikidata, 50 at a time, and asks Wikipedia for each article, one request a second. It
+keeps the answers for half a year. When they don't answer, it tries again an hour later.
+
+### Recordings
 
 Choosing a recording opens its own page, headed by its cover, the composer, the
 work and who plays it. Under that are its movements, each playable on its own;

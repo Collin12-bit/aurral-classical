@@ -1,6 +1,7 @@
 import path from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { MusicBrainz, mbBaseUrl, TTL } from "./mb.js";
+import { Wikimedia } from "./wikimedia.js";
 import { ClassicalResolver } from "./resolver.js";
 import { parseOrder, separatorFrom, slskdSettings } from "./settings.js";
 import { Slskd } from "./slskd.js";
@@ -68,6 +69,7 @@ export function makeContext(input, { fetchImpl = fetch } = {}) {
     log,
     mb,
     resolver,
+    wikimedia: new Wikimedia({ fetchImpl }),
   };
 }
 

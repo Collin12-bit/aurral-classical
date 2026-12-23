@@ -35473,6 +35473,80 @@ var MusicBrainz = class {
   }
 };
 
+// src/wikimedia.js
+var WIKIDATA = "https://query.wikidata.org/sparql";
+var WIKIPEDIA = "https://en.wikipedia.org";
+var REQUEST_TIMEOUT_MS2 = 3e4;
+var UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+var Wikimedia = class {
+  constructor({ fetchImpl = fetch, intervalMs = 1e3 } = {}) {
+    this.userAgent = `AurralClassical/${VERSION} (${REPOSITORY})`;
+    this.fetch = fetchImpl;
+    this.intervalMs = intervalMs;
+    this.next = 0;
+  }
+  // The answer's JSON, or null for a 404. Throws when there is no answer.
+  async request(url, init = {}) {
+    const wait = this.next - Date.now();
+    if (wait > 0) await sleep(wait);
+    try {
+      const response = await this.fetch(url, {
+        ...init,
+        headers: { "User-Agent": this.userAgent, Accept: "application/json", ...init.headers },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS2)
+      });
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error(`${new URL(url).hostname} answered ${response.status}`);
+      return await response.json();
+    } finally {
+      this.next = Date.now() + this.intervalMs;
+    }
+  }
+  // The Wikidata items that carry these MusicBrainz work IDs and have an
+  // English Wikipedia article: Map of work ID to [{ item, article,
+  // composers }], `composers` as MusicBrainz artist IDs. Films, broadcasts
+  // and albums are left out: some carry the ID of the music in them.
+  async articlesFor(workIds) {
+    const ids = [...new Set(workIds.filter((id) => UUID.test(id)).map((id) => id.toLowerCase()))];
+    const found = /* @__PURE__ */ new Map();
+    if (!ids.length) return found;
+    const query = `SELECT ?work ?item ?article ?composer WHERE {
+ VALUES ?work { ${ids.map((id) => `"${id}"`).join(" ")} }
+ ?item wdt:P435 ?work. ?article schema:about ?item; schema:isPartOf <${WIKIPEDIA}/>.
+ OPTIONAL { ?item wdt:P86/wdt:P434 ?composer. }
+ FILTER NOT EXISTS { VALUES ?other { wd:Q2431196 wd:Q482994 } ?item wdt:P31/wdt:P279* ?other. }
+}`;
+    const answer = await this.request(WIKIDATA, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/sparql-results+json" },
+      body: new URLSearchParams({ query }).toString()
+    });
+    if (!Array.isArray(answer?.results?.bindings)) throw new Error("Wikidata's answer can't be read");
+    for (const row3 of answer.results.bindings) {
+      const work = row3.work.value.toLowerCase();
+      const item = row3.item.value.split("/").pop();
+      if (!found.has(work)) found.set(work, []);
+      let entry = found.get(work).find((other) => other.item === item);
+      if (!entry) found.get(work).push(entry = { item, article: row3.article.value, composers: [] });
+      if (row3.composer) entry.composers.push(row3.composer.value.toLowerCase());
+    }
+    return found;
+  }
+  // The opening of an article, by its address: { item, title, url, text,
+  // about }, or null when there is none. `item` is the Wikidata item of the
+  // article it ended up at, which a redirect may have changed.
+  async opening(article) {
+    const prefix = `${WIKIPEDIA}/wiki/`;
+    if (!String(article).startsWith(prefix)) return null;
+    const name = article.slice(prefix.length).replaceAll("/", "%2F");
+    const page = await this.request(`${WIKIPEDIA}/api/rest_v1/page/summary/${name}`);
+    const url = page?.content_urls?.desktop?.page;
+    const text6 = typeof page?.extract === "string" ? page.extract.trim() : "";
+    if (page?.type !== "standard" || !text6 || !page.title || !String(url).startsWith(prefix)) return null;
+    return { item: page.wikibase_item, title: page.title, url, text: text6, about: page.description || "" };
+  }
+};
+
 // src/roles.js
 var DEFAULT_ORDER = ["composers", "arrangers", "soloists", "ensembles", "conductors", "credited"];
 var ROLES = DEFAULT_ORDER;
@@ -38585,7 +38659,7 @@ function buildDocuments(c) {
     if (!recordingsOf3.has(workId)) recordingsOf3.set(workId, []);
     recordingsOf3.get(workId).push(group);
   }
-  const composersOf3 = (workId) => (creditsOf2.get(workId) || []).filter((k) => k.role === "composer");
+  const composersOf4 = (workId) => (creditsOf2.get(workId) || []).filter((k) => k.role === "composer");
   const workTitle2 = (workId) => text2(values.get(workId)?.title) || "Untitled work";
   const docs = [];
   const workFacets = /* @__PURE__ */ new Map();
@@ -38593,7 +38667,7 @@ function buildDocuments(c) {
   for (const { id } of entities.filter((e) => e.kind === "work")) {
     const v = values.get(id) || {};
     const title = workTitle2(id);
-    const composers = composersOf3(id);
+    const composers = composersOf4(id);
     const facets = [];
     for (const k of composers) facets.push(["composer", k.id, name(k.id)]);
     if (text2(v.period)) facets.push(["period", fold2(v.period), text2(v.period)]);
@@ -38623,7 +38697,7 @@ function buildDocuments(c) {
   }
   for (const [workId, movements] of movementsOf) {
     const title = workTitle2(workId);
-    const composers = composersOf3(workId).map((k) => name(k.id));
+    const composers = composersOf4(workId).map((k) => name(k.id));
     const owned = (recordingsOf3.get(workId) || []).length > 0;
     movements.forEach((movement, index) => {
       const v = values.get(movement) || {};
@@ -38650,7 +38724,7 @@ function buildDocuments(c) {
     const lead = group.realizations[0];
     const work = values.get(lead.workId) || {};
     const title = workTitle2(lead.workId);
-    const composers = composersOf3(lead.workId).map((k) => name(k.id));
+    const composers = composersOf4(lead.workId).map((k) => name(k.id));
     const albums2 = [...new Set(group.realizations.map((r) => r.album).filter(Boolean))];
     const years = group.realizations.map((r) => r.year).filter(Boolean);
     const movements = movementsOf.get(lead.workId) || [];
@@ -38677,7 +38751,7 @@ function buildDocuments(c) {
         roles: Object.fromEntries(lead.people.map((p) => [p.id, p.role])),
         performance: lead.performanceId,
         work: title,
-        composers: composersOf3(lead.workId).map((k) => [k.id, name(k.id)]),
+        composers: composersOf4(lead.workId).map((k) => [k.id, name(k.id)]),
         people,
         have,
         of: movements.length,
@@ -41489,7 +41563,7 @@ function mergeTwinWorks(catalogue, albumId, actor) {
     `SELECT DISTINCT json_extract(t.evidence,'$.hints.workId') AS id FROM realization r CROSS JOIN realization_item i ON i.realization_id=r.id
      CROSS JOIN segment s ON s.id=i.segment_id CROSS JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=? AND i.movement_id IS NOT NULL`
   );
-  const sameWork = (a, b) => {
+  const sameWork2 = (a, b) => {
     if (!a.numbers.size || a.name !== b.name || JSON.stringify([...a.numbers]) !== JSON.stringify([...b.numbers])) return false;
     if (words3(a.title) === words3(b.title) && [...a.numbers.values()].some((number) => number.includes(":"))) return true;
     const held2 = new Set(parts.all(a.id).map((row3) => row3.id).filter(Boolean));
@@ -41534,7 +41608,7 @@ function mergeTwinWorks(catalogue, albumId, actor) {
       const before = merged;
       for (const other of rest) {
         const { id } = other;
-        if (auto(id) && !keptDistinct(catalogue, keep.id, id) && (compatibleAutoWorks(catalogue, keep.id, id) || sameWork(keep, other)) && (keep.familiar && keep.spelled !== other.spelled || orchestrated(keep, other) || orchestrated(other, keep) ? joinWhole(catalogue, keep.id, id, actor) : mergeWork(catalogue, keep.id, id, actor, { loose: true }))) merged++;
+        if (auto(id) && !keptDistinct(catalogue, keep.id, id) && (compatibleAutoWorks(catalogue, keep.id, id) || sameWork2(keep, other)) && (keep.familiar && keep.spelled !== other.spelled || orchestrated(keep, other) || orchestrated(other, keep) ? joinWhole(catalogue, keep.id, id, actor) : mergeWork(catalogue, keep.id, id, actor, { loose: true }))) merged++;
       }
       const [numbered] = rest.filter((work) => work.numbers.size && !live2.get(work.id) && (!keep.numbers.size || !keep.key && work.key || keep.numbers.has("cd") && work.numbers.has("l"))).sort((a, b) => b.numbers.size - a.numbers.size);
       if (merged > before && numbered) new Metadata(catalogue).derived(keep.id, "title", numbered.title);
@@ -42264,7 +42338,7 @@ function joinSiblingRuns(catalogue, albumId, actor) {
   const TRAILING_NUMBER = /,\s*([A-Z]{1,5}\.?\s*\d[\w./:-]*)\s*$/;
   const nameOf2 = (work) => words3(titleOf(work).replace(TRAILING_NUMBER, ""));
   const numberOf2 = (work) => words3(titleOf(work).match(TRAILING_NUMBER)?.[1] || "");
-  const sameWork = (a, b) => a === b || nameOf2(a) && nameOf2(a) === nameOf2(b) && (!numberOf2(a) || !numberOf2(b) || numberOf2(a) === numberOf2(b));
+  const sameWork2 = (a, b) => a === b || nameOf2(a) && nameOf2(a) === nameOf2(b) && (!numberOf2(a) || !numberOf2(b) || numberOf2(a) === numberOf2(b));
   const composers = (work) => db.prepare("SELECT contributor_id FROM credit WHERE target_id=? AND role='composer' AND state='active'").all(work).map((row3) => row3.contributor_id);
   const identified = db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND provider='musicbrainz' AND state='active'");
   const itemCount = db.prepare("SELECT count(*) AS n FROM realization_item WHERE realization_id=?");
@@ -42281,7 +42355,7 @@ function joinSiblingRuns(catalogue, albumId, actor) {
     const runs = [];
     for (const item of items.sort(albumOrder)) {
       const last2 = runs.at(-1)?.at(-1);
-      if (last2 && followsOn(last2, item) && sameWork(last2.work, item.work)) runs.at(-1).push(item);
+      if (last2 && followsOn(last2, item) && sameWork2(last2.work, item.work)) runs.at(-1).push(item);
       else runs.push([item]);
     }
     for (const run of runs) {
@@ -43349,8 +43423,8 @@ function pieceGroups(c, album, following) {
       endMs: null,
       position: albumPosition(row3)
     };
-    const sameWork = last2 && sameNamedWork(last2.title, heading);
-    if (head && sameWork && sameCredits(last2, heading, names) && following.get(last2.next) === item.position)
+    const sameWork2 = last2 && sameNamedWork(last2.title, heading);
+    if (head && sameWork2 && sameCredits(last2, heading, names) && following.get(last2.next) === item.position)
       last2.items.push(item);
     else
       pieces.push({ id: item.id, workId: null, title: heading, composer, names: names.map(words4), credited: names, items: [item], missing: [] });
@@ -44003,10 +44077,10 @@ function periodsOf({ name = "", mbid = "", life = null }) {
 }
 
 // src/model/page-keys.js
-var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+var UUID2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 var NUMBER = /^[1-9]\d{0,3}$/;
 var PAGE_KEY = /^[a-zA-Z0-9][a-zA-Z0-9/_.:-]{0,199}$/;
-var isUuid = (value) => UUID.test(String(value ?? ""));
+var isUuid = (value) => UUID2.test(String(value ?? ""));
 var hostHas = (input, feature) => Array.isArray(input?.hostFeatures) && input.hostFeatures.includes(feature);
 var valid = (key) => PAGE_KEY.test(key) ? key : null;
 var workPageKey = (workId) => isUuid(workId) ? valid(`works/${workId}`) : null;
@@ -49294,6 +49368,145 @@ function recordingsOf2(c, performer, composer, from, to) {
   });
 }
 
+// src/model/introductions.js
+var INTRODUCTIONS = "work_introductions";
+var INTRODUCTIONS_VERSION = "i1";
+var LICENCE = "CC BY-SA 4.0";
+var INTRODUCTIONS_PRIORITY = -1;
+var RETRY_MS2 = 60 * 60 * 1e3;
+var REFRESH_MS = 180 * 24 * 60 * 60 * 1e3;
+var BATCH = 50;
+function introductionOf(c, workId) {
+  const kept = JSON.parse(c.db.prepare("SELECT json_extract(data,'$.introduction') AS value FROM entity WHERE id=?").get(workId)?.value || "null");
+  return kept?.text && kept.url ? { text: kept.text, title: kept.title, url: kept.url } : null;
+}
+function worksToIntroduce(catalogue, now = Date.now()) {
+  return catalogue.db.prepare(
+    `SELECT e.id,json_extract(a.value,'$') AS title,json_extract(e.data,'$.introduction.key') AS asked,json_extract(e.data,'$.introduction.at') AS at,
+         (SELECT record_id FROM external_identity x WHERE x.entity_id=e.id AND x.provider='musicbrainz' AND x.record_kind='work' AND x.state='active' LIMIT 1) AS mbid
+       FROM entity e JOIN metadata_target m ON m.entity_id=e.id JOIN field_resolution f ON f.target_id=m.id AND f.field='title' JOIN assertion a ON a.id=f.assertion_id
+       WHERE e.id IN (SELECT w.id FROM ${OWNED_WORKS}) ORDER BY e.id`
+  ).all().map(({ id, title, asked, at, mbid }) => ({ id, title: String(title || ""), mbid, asked, at, key: `${INTRODUCTIONS_VERSION}:${mbid || ""}:${title}` })).filter(({ asked, at, key }) => asked !== key || !(now - at < REFRESH_MS));
+}
+function enqueueIntroductionsIfIdle(catalogue) {
+  const db = catalogue.db;
+  if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
+  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(INTRODUCTIONS, Date.now() - RETRY_MS2)) return false;
+  if (!worksToIntroduce(catalogue).length) return false;
+  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(INTRODUCTIONS);
+  new ModelJobs(catalogue).enqueue(INTRODUCTIONS, `${INTRODUCTIONS}:${INTRODUCTIONS_VERSION}:${Date.now()}`, { priority: INTRODUCTIONS_PRIORITY }, { maxAttempts: 5 });
+  return true;
+}
+var composersOf2 = (catalogue, work) => catalogue.db.prepare(
+  `SELECT json_extract(a.value,'$') AS name,
+         (SELECT record_id FROM external_identity x WHERE x.entity_id=k.contributor_id AND x.provider='musicbrainz' AND x.record_kind='artist' AND x.state='active' LIMIT 1) AS mbid
+       FROM credit k JOIN metadata_target m ON m.entity_id=k.contributor_id JOIN field_resolution f ON f.target_id=m.id AND f.field='name' JOIN assertion a ON a.id=f.assertion_id
+       WHERE k.target_id=? AND k.role='composer' AND k.state='active'`
+).all(work).map(({ name, mbid }) => ({ name: String(name || ""), mbid: (mbid || "").toLowerCase() }));
+function sameWork(entry, title, composers) {
+  const credited = (entry?.relations || []).filter((rel) => rel.type === "composer" && rel.artist?.id).map((rel) => rel.artist);
+  const same5 = composers.some(({ name, mbid }) => credited.some((artist) => mbid ? artist.id.toLowerCase() === mbid : fold2(artist.name) === fold2(name) || spellingsAgree(artist.name, name)));
+  if (!same5) return false;
+  const names = [entry.title, ...(entry.aliases || []).map((alias) => alias.name)].filter(Boolean);
+  const subject = catalogueSubject(title);
+  return subject ? names.some((name) => catalogueSubject(name) === subject) : names.some((name) => fold2(name) === fold2(title));
+}
+function wholeWorkId(entry, title) {
+  const subject = catalogueSubject(title);
+  const above = subject && (entry.relations || []).find((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id && catalogueSubject(rel.work.title) === subject);
+  return above ? above.work.id : entry.id;
+}
+function isPieceOf(title, article) {
+  if (catalogueSubject(title.match(/\bfrom\s+(.*)$/i)?.[1])) return true;
+  const [ours, theirs] = [title, article].map(catalogueSubject);
+  const system = (subject) => subject.split(":")[1];
+  return Boolean(ours && theirs) && ours !== theirs && system(ours) === system(theirs);
+}
+function byComposer(composers, wikidata, opening) {
+  const known2 = composers.map(({ mbid }) => mbid).filter(Boolean);
+  if (known2.length && wikidata.length) return known2.some((mbid) => wikidata.includes(mbid));
+  const text6 = ` ${fold2(`${opening.about} ${opening.text}`)} `;
+  return composers.some(({ name }) => {
+    const surname2 = fold2(name).replace(/ (?:i{1,3}|iv|jr|sr)$/, "").split(" ").pop();
+    return surname2 && text6.includes(` ${surname2} `);
+  });
+}
+async function runIntroductions(ctx, catalogue, jobs, job, deadline, interrupt, { entryFor }) {
+  try {
+    const progress = { asked: 0, found: 0, unanswered: 0, ...job.progress };
+    const save3 = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.introduction',json(?)) WHERE id=?");
+    const keep = (work, opening = null) => {
+      save3.run(JSON.stringify({ key: work.key, at: Date.now(), ...opening && { text: opening.text, title: opening.title, url: opening.url } }), work.id);
+      progress.asked++;
+      if (opening) progress.found++;
+    };
+    const paused = async () => {
+      jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+      if (Date.now() < deadline && !await interrupt()) return false;
+      jobs.yield(job);
+      return true;
+    };
+    const works = worksToIntroduce(catalogue);
+    let failures = 0;
+    const failed = (message) => {
+      progress.unanswered++;
+      ctx.log(`Introduction skipped: ${message}`);
+      return ++failures >= 3;
+    };
+    let down = false;
+    for (let start = 0; start < works.length && !down; start += BATCH) {
+      const asking = [];
+      for (const work of works.slice(start, start + BATCH)) {
+        if (await paused()) return;
+        const composers = composersOf2(catalogue, work.id);
+        let { mbid } = work;
+        if (ARRANGEMENT.test(work.title)) mbid = null;
+        else if (!mbid) {
+          const { entry } = await entryFor(ctx, catalogue, work.id);
+          if (!entry && ctx.mb?.lastResult === "failed") {
+            if (down = failed("MusicBrainz didn't answer")) break;
+            continue;
+          }
+          failures = 0;
+          if (entry && sameWork(entry, work.title, composers)) mbid = wholeWorkId(entry, work.title);
+        }
+        if (mbid) asking.push({ ...work, composers, mbid: mbid.toLowerCase() });
+        else keep(work);
+      }
+      if (down || !asking.length) continue;
+      if (await paused()) return;
+      let articles;
+      try {
+        articles = await ctx.wikimedia.articlesFor(asking.map(({ mbid }) => mbid));
+      } catch (error) {
+        progress.unanswered += asking.length;
+        ctx.log(`Introductions stopped: ${error.message}`);
+        break;
+      }
+      for (const work of asking) {
+        const [article, another] = articles.get(work.mbid) || [];
+        if (!article || another) {
+          keep(work);
+          continue;
+        }
+        if (await paused()) return;
+        try {
+          const opening = await ctx.wikimedia.opening(article.article);
+          const fits = opening?.item === article.item && !isPieceOf(work.title, opening.title) && byComposer(work.composers, article.composers, opening);
+          keep(work, fits ? opening : null);
+          failures = 0;
+        } catch (error) {
+          if (down = failed(error.message)) break;
+        }
+      }
+    }
+    jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 6e4 });
+  } catch (error) {
+    jobs.fail(job, error.message);
+    ctx.log(`Introductions failed: ${error.message}`);
+  }
+}
+
 // src/model/work-pages.js
 var LIMITS = {
   sections: 12,
@@ -49391,10 +49604,13 @@ function readWork(c, workId, user) {
     artworkUrl: null
   }));
   const composer = data.work.credits.find((credit) => credit.role === "composer");
+  const introduction = data.work.description?.trim() ? null : introductionOf(c, workId);
   return {
     ...data,
+    introduction,
     work: {
       ...data.work,
+      ...introduction && { description: introduction.text },
       // Each composer's own page, for the header and "On this recording".
       credits: withMbid(data.work.credits).map(
         (credit) => credit.role === "composer" && hasOwnedWork(c, credit.id) ? { ...credit, page: composerPageKey(credit.id) } : credit
@@ -49590,7 +49806,7 @@ function relatedWorks(c, metadata, workId, credits2) {
       JOIN classification k ON k.target_id=t.id AND k.state='classical' WHERE i.realization_id=r.id)
     AND r.work_id IN`;
   const composers = credits2.filter((credit) => credit.role === "composer").map((credit) => credit.id);
-  const byComposer = composers.length ? c.db.prepare(
+  const byComposer2 = composers.length ? c.db.prepare(
     `${owned} (SELECT target_id FROM credit WHERE role='composer' AND state='active' AND contributor_id IN (${composers.map(() => "?").join(",")})) GROUP BY r.work_id ORDER BY n DESC,r.work_id LIMIT ${RELATED * 4}`
   ).all(workId, ...composers) : [];
   const form = c.db.prepare(
@@ -49628,7 +49844,7 @@ function relatedWorks(c, metadata, workId, credits2) {
     seen.add(key);
     return true;
   }).slice(0, RELATED);
-  return withRecordings(c, [...pick(byComposer), ...pick(byForm2)]).works;
+  return withRecordings(c, [...pick(byComposer2), ...pick(byForm2)]).works;
 }
 var pickedOf = ({ recordings, pickedRealizationId }) => recordings.find((recording) => recording.id === pickedRealizationId) || null;
 var leadOf = (data) => pickedOf(data) || data.recordings.find(
@@ -49762,11 +49978,12 @@ function buildWorkPage(data, user, { actions = /* @__PURE__ */ new Set() } = {})
   const sections = [];
   if (work.description?.trim()) {
     const { text: text6, cut: cut2 } = excerpt(work.description);
-    const more2 = cut2 && aboutPageKey(work.id);
+    const more2 = (cut2 || data.introduction) && aboutPageKey(work.id);
     sections.push(
       compact({
         type: "text",
         id: "about",
+        detail: data.introduction ? `From Wikipedia, ${LICENCE}` : void 0,
         body: fit(text6, SIZE.body),
         more: more2 ? { label: "More", destination: { type: "page", page: more2 } } : void 0
       })
@@ -50027,13 +50244,16 @@ function buildRecordingPage(data, user, recordingId, { actions = /* @__PURE__ */
 function buildAboutPage(data, user) {
   const ctx = context(data, user, /* @__PURE__ */ new Set());
   const { work } = ctx;
+  const { introduction } = data;
   const facts = [
     ["Catalogue", data.catalogue?.join(", ")],
     ["Composed", data.date],
     ["Key", data.key],
     ["Form", data.form],
     ["Period", data.period],
-    ["Movements", ctx.movements > 1 ? String(ctx.movements) : ""]
+    ["Movements", ctx.movements > 1 ? String(ctx.movements) : ""],
+    ["Text", introduction && `The opening of \u201C${introduction.title}\u201D on Wikipedia, by its contributors`],
+    ["Licence", introduction && `${LICENCE} (creativecommons.org/licenses/by-sa/4.0)`]
   ].flatMap(
     ([label, value]) => fit(value, 500) ? [{ label, value: fit(value, 500) }] : []
   );
@@ -50046,6 +50266,10 @@ function buildAboutPage(data, user) {
       compact({
         type: "text",
         id: "about",
+        more: introduction ? {
+          label: "Read on Wikipedia",
+          destination: { type: "url", url: introduction.url }
+        } : void 0,
         body: fit(work.description, SIZE.body),
         items: facts.length ? facts : void 0
       })
@@ -50315,7 +50539,7 @@ import path14 from "node:path";
 import { randomUUID as randomUUID15 } from "node:crypto";
 var CRAWL = "library_crawl";
 var CRAWL_INTERVAL_MS = 6 * 60 * 6e4;
-var REFRESH_MS = 7 * 24 * 60 * 6e4;
+var REFRESH_MS2 = 7 * 24 * 60 * 6e4;
 var PAGE = 1e3;
 var PAUSE_MS = 25;
 var REQUEST_MS = 3e4;
@@ -50442,7 +50666,7 @@ async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 2e4 } =
           const id = String(artist.id);
           const stats = statsOf(artist.statistics);
           const last2 = db.prepare("SELECT stats,albums,listed_at FROM crawl_artist WHERE artist_id=?").get(id);
-          if (last2 && last2.stats === stats && startedAt - last2.listed_at < REFRESH_MS) {
+          if (last2 && last2.stats === stats && startedAt - last2.listed_at < REFRESH_MS2) {
             db.prepare("UPDATE crawl_artist SET crawled_at=? WHERE artist_id=?").run(startedAt, id);
             db.prepare("UPDATE album_source SET crawled_at=? WHERE album_id IN (SELECT value FROM json_each(?))").run(startedAt, last2.albums);
           } else if (Number(artist.statistics?.albumCount ?? 1) > 0 || last2) progress.artists.push([id, stats]);
@@ -50467,7 +50691,7 @@ async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 2e4 } =
         const stats = statsOf(album.statistics);
         const last2 = db.prepare("SELECT stats,crawled_at,scanned_at FROM album_source WHERE album_id=?").get(albumId);
         if (last2?.crawled_at === startedAt) continue;
-        const refresh = Boolean(last2?.scanned_at) && startedAt - last2.scanned_at >= REFRESH_MS;
+        const refresh = Boolean(last2?.scanned_at) && startedAt - last2.scanned_at >= REFRESH_MS2;
         if (!last2 || last2.stats !== stats || !last2.scanned_at || refresh) {
           await crawlAlbum(ctx, catalogue, album, deadline, progress, refresh, () => jobs.checkpoint(job, progress, { leaseMs: 6e4 }));
           progress.albums++;
@@ -50681,7 +50905,8 @@ var JOBS = {
   library_crawl: "Library listings",
   work_english: "English work names",
   composer_dates: "Composer dates",
-  performer_lookup: "Performer lookups"
+  performer_lookup: "Performer lookups",
+  work_introductions: "Work introductions"
 };
 var albumDestination = (id) => Number.isSafeInteger(Number(id)) && Number(id) > 0 ? { type: "album", albumId: Number(id) } : void 0;
 function albumItem(data, album, detail, actions) {
@@ -50980,7 +51205,7 @@ async function findComposer(mb, name) {
 var DATES = "composer_dates";
 var DATES_VERSION = "d1";
 var DATES_PRIORITY = -1;
-var RETRY_MS2 = 60 * 60 * 1e3;
+var RETRY_MS3 = 60 * 60 * 1e3;
 var UNCHECKED2 = `SELECT e.id AS composer,a.record_id AS mbid FROM entity e
   JOIN external_identity a ON a.entity_id=e.id AND a.provider='musicbrainz' AND a.record_kind='artist' AND a.state='active'
   WHERE e.kind IN ('person','ensemble') AND e.deleted_at IS NULL
@@ -50991,7 +51216,7 @@ var undatedComposers = (catalogue) => catalogue.db.prepare(`${UNCHECKED2} ORDER 
 function enqueueDatesIfIdle(catalogue, { search = false } = {}) {
   const db = catalogue.db;
   if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
-  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(DATES, Date.now() - RETRY_MS2)) return false;
+  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(DATES, Date.now() - RETRY_MS3)) return false;
   if (!db.prepare(`${UNCHECKED2} LIMIT 1`).get(DATES_VERSION) && !(search && unidentifiedComposers(catalogue).length)) return false;
   db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(DATES);
   new ModelJobs(catalogue).enqueue(DATES, `${DATES}:${DATES_VERSION}:${Date.now()}`, { priority: DATES_PRIORITY }, { maxAttempts: 5 });
@@ -51435,13 +51660,13 @@ function readList(c, key) {
   const shown = listed2.slice(from, from + PER_PAGE2);
   return shown.length ? { total: listed2.length, works: withRecordings(c, shown).works } : null;
 }
-var composersOf2 = (work) => work.composers.map((composer) => composer.name).join(", ");
+var composersOf3 = (work) => work.composers.map((composer) => composer.name).join(", ");
 var workCard = (work, covers) => {
   const { title, detail } = listedAs(work);
   return compact({
     id: work.id,
     title: fit(title, SIZE.itemTitle),
-    detail: fit(composersOf2(work), SIZE.itemDetail),
+    detail: fit(composersOf3(work), SIZE.itemDetail),
     meta: fit(detail, META),
     artworkUrl: covers.get(work.album) || void 0,
     trackIds: work.trackIds,
@@ -51555,7 +51780,7 @@ async function homePage(input) {
     title: "By composer",
     items: data.works.map((work) => {
       const { title: title2, detail: number } = listedAs(work);
-      return compact({ id: work.id, title: fit(title2, SIZE.itemTitle), detail: fit([composersOf2(work), number].filter(Boolean).join(" \xB7 "), SIZE.itemDetail), meta: plural2(work.recordings, "recording"), destination: toPage2(workPageKey(work.id)) });
+      return compact({ id: work.id, title: fit(title2, SIZE.itemTitle), detail: fit([composersOf3(work), number].filter(Boolean).join(" \xB7 "), SIZE.itemDetail), meta: plural2(work.recordings, "recording"), destination: toPage2(workPageKey(work.id)) });
     })
   };
   return { header: { title, detail, destination: toPage2("home") }, sections: [list3, ...turns] };
@@ -52129,6 +52354,7 @@ async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = t
   let english = crawl && minPriority == null;
   let dates = english;
   let performers = english;
+  let introductions = english;
   let index = english;
   try {
     await verifyDaily(ctx, catalogue);
@@ -52141,6 +52367,7 @@ async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = t
       if (english && enqueueEnglishNamesIfIdle(catalogue)) english = false;
       if (dates && typeof ctx.resolver?.getArtist === "function" && enqueueDatesIfIdle(catalogue, { search: typeof ctx.mb?.query === "function" })) dates = false;
       if (performers && typeof ctx.resolver?.getRecording === "function" && enqueuePerformersIfIdle(catalogue)) performers = false;
+      if (introductions && ctx.wikimedia && enqueueIntroductionsIfIdle(catalogue)) introductions = false;
       const job = jobs.claim(owner, { leaseMs: 6e4, minPriority });
       const started = Date.now();
       const interrupt = async () => Date.now() - started >= sliceMs && await pendingRequests(ctx);
@@ -52158,6 +52385,7 @@ async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = t
         else if (job.type === ENGLISH) await runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt);
         else if (job.type === DATES) await runComposerDates(ctx, catalogue, jobs, job, deadline, interrupt);
         else if (job.type === PERFORMERS) await runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt);
+        else if (job.type === INTRODUCTIONS) await runIntroductions(ctx, catalogue, jobs, job, deadline, interrupt, { entryFor: englishEntryFor });
         else jobs.fail(job, "Unknown model job type");
       } catch (error) {
         if (error.message === "Stale job lease") return;
@@ -52272,7 +52500,8 @@ function makeContext(input, { fetchImpl = fetch } = {}) {
     fetch: fetchImpl,
     log,
     mb,
-    resolver
+    resolver,
+    wikimedia: new Wikimedia({ fetchImpl })
   };
 }
 var scheduledPass = null;

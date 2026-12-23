@@ -3486,7 +3486,7 @@ function compatibleAutoWorks(catalogue, a, b) {
   return ![...composers(a)].some(([name, ids]) => distinctIdentities(ids, other.get(name) || new Set()));
 }
 
-const ARRANGEMENT = /\b(?:arr(?:\.|anged|angement)?|transcr(?:\.|ibed|iption)?|version for|versions? pour|fassung f[üu]r|reduction|orchestrated|orch\.)(?=\s|$|\b)/i;
+export const ARRANGEMENT = /\b(?:arr(?:\.|anged|angement)?|transcr(?:\.|ibed|iption)?|version for|versions? pour|fassung f[üu]r|reduction|orchestrated|orch\.)(?=\s|$|\b)/i;
 const arrangement = (catalogue, id) => ARRANGEMENT.test(String(resolvedName(catalogue, id, "title") || ""));
 // Duplicate-work questions earlier versions asked: no page answers them, and
 // the rules below now decide each pair (different MusicBrainz works, "Aida"

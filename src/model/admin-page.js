@@ -216,6 +216,7 @@ const JOBS = {
   work_english: "English work names",
   composer_dates: "Composer dates",
   performer_lookup: "Performer lookups",
+  work_introductions: "Work introductions",
 };
 
 const albumDestination = (id) => (Number.isSafeInteger(Number(id)) && Number(id) > 0 ? { type: "album", albumId: Number(id) } : undefined);

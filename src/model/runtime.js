@@ -18,6 +18,7 @@ import { formOf } from "./forms.js";
 import { identifyComposers } from "./composer-ids.js";
 import { DATES, enqueueDatesIfIdle, runComposerDates } from "./composer-dates.js";
 import { PERFORMERS, enqueuePerformersIfIdle, runPerformerLookup } from "./performer-lookup.js";
+import { INTRODUCTIONS, enqueueIntroductionsIfIdle, runIntroductions } from "./introductions.js";
 
 export { modelFolder };
 
@@ -512,6 +513,7 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
   let english = crawl && minPriority == null;
   let dates = english;
   let performers = english;
+  let introductions = english;
   let index = english;
   try {
     await verifyDaily(ctx, catalogue);
@@ -529,6 +531,8 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
       if (dates && typeof ctx.resolver?.getArtist === "function" && enqueueDatesIfIdle(catalogue, { search: typeof ctx.mb?.query === "function" })) dates = false;
       // Then who plays each recording, as MusicBrainz credits it.
       if (performers && typeof ctx.resolver?.getRecording === "function" && enqueuePerformersIfIdle(catalogue)) performers = false;
+      // Last, an introduction for each work that Wikipedia has an article on.
+      if (introductions && ctx.wikimedia && enqueueIntroductionsIfIdle(catalogue)) introductions = false;
       const job = jobs.claim(owner, { leaseMs: 60_000, minPriority });
       const started = Date.now();
       const interrupt = async () => Date.now() - started >= sliceMs && (await pendingRequests(ctx));
@@ -549,6 +553,7 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
         else if (job.type === ENGLISH) await runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt);
         else if (job.type === DATES) await runComposerDates(ctx, catalogue, jobs, job, deadline, interrupt);
         else if (job.type === PERFORMERS) await runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt);
+        else if (job.type === INTRODUCTIONS) await runIntroductions(ctx, catalogue, jobs, job, deadline, interrupt, { entryFor: englishEntryFor });
         else jobs.fail(job, "Unknown model job type");
       } catch (error) {
         // A lost lease means another run took the job over; this one stops.

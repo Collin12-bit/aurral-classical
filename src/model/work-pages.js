@@ -24,6 +24,7 @@ import { applyAdminMutation } from "./admin-changes.js";
 import { hasOwnedWork, readComposer, withRecordings } from "./composers.js";
 import { periodName, periodsOf } from "./periods.js";
 import { isPerformer } from "./performers.js";
+import { LICENCE, introductionOf } from "./introductions.js";
 import {
   aboutPageKey,
   composerPageKey,
@@ -174,10 +175,16 @@ export function readWork(c, workId, user) {
     artworkUrl: null,
   }));
   const composer = data.work.credits.find((credit) => credit.role === "composer");
+  // An editor's own description comes before Wikipedia's.
+  const introduction = data.work.description?.trim()
+    ? null
+    : introductionOf(c, workId);
   return {
     ...data,
+    introduction,
     work: {
       ...data.work,
+      ...(introduction && { description: introduction.text }),
       // Each composer's own page, for the header and "On this recording".
       credits: withMbid(data.work.credits).map((credit) =>
         credit.role === "composer" && hasOwnedWork(c, credit.id)
@@ -697,11 +704,14 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
 
   if (work.description?.trim()) {
     const { text, cut } = excerpt(work.description);
-    const more = cut && aboutPageKey(work.id);
+    // Wikipedia's licence asks for credit beside its text; About has the
+    // link to the article.
+    const more = (cut || data.introduction) && aboutPageKey(work.id);
     sections.push(
       compact({
         type: "text",
         id: "about",
+        detail: data.introduction ? `From Wikipedia, ${LICENCE}` : undefined,
         body: fit(text, SIZE.body),
         more: more
           ? { label: "More", destination: { type: "page", page: more } }
@@ -1052,6 +1062,7 @@ export function buildRecordingPage(
 export function buildAboutPage(data, user) {
   const ctx = context(data, user, new Set());
   const { work } = ctx;
+  const { introduction } = data;
   const facts = [
     ["Catalogue", data.catalogue?.join(", ")],
     ["Composed", data.date],
@@ -1059,6 +1070,8 @@ export function buildAboutPage(data, user) {
     ["Form", data.form],
     ["Period", data.period],
     ["Movements", ctx.movements > 1 ? String(ctx.movements) : ""],
+    ["Text", introduction && `The opening of “${introduction.title}” on Wikipedia, by its contributors`],
+    ["Licence", introduction && `${LICENCE} (creativecommons.org/licenses/by-sa/4.0)`],
   ].flatMap(([label, value]) =>
     fit(value, 500) ? [{ label, value: fit(value, 500) }] : [],
   );
@@ -1071,6 +1084,12 @@ export function buildAboutPage(data, user) {
       compact({
         type: "text",
         id: "about",
+        more: introduction
+          ? {
+              label: "Read on Wikipedia",
+              destination: { type: "url", url: introduction.url },
+            }
+          : undefined,
         body: fit(work.description, SIZE.body),
         items: facts.length ? facts : undefined,
       }),
