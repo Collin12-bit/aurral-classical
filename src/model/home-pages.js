@@ -1,8 +1,9 @@
 // The plugin's home page in Aurral's Library, and the lists it opens: every
 // composer A to Z (`browse/composers/<n>`), every conductor, orchestra or
-// soloist (`browse/conductors/<n>`) and the works of one form
-// (`browse/form/<form>/<n>`). Like the other pages, a call has 5 seconds and
-// only reads the catalogue.
+// soloist (`browse/conductors/<n>`), the composers of one period
+// (`browse/period/<period>/<n>`) and the works of one form or for one
+// instrument (`browse/form/<form>/<n>`, `browse/instrument/…`). Like the
+// other pages, a call has 5 seconds and only reads the catalogue.
 import { openForPage } from "./album-groups.js";
 import { modelFolder } from "./album-scan.js";
 import { ADMIN_PAGE } from "./admin-page.js";
@@ -12,9 +13,11 @@ import { artistsNamed, pageOf } from "./composer-pages.js";
 import { readTransaction } from "./database.js";
 import { contributorKey } from "./contributors.js";
 import { formName, formOf } from "./forms.js";
+import { instrumentName, instrumentsOf } from "./instruments.js";
 import { performersByPart } from "./performers.js";
+import { periodKeys, periodName, periodYears, periodsOf } from "./periods.js";
 import { withScoring } from "./scoring.js";
-import { browseComposersPageKey, browseFormPageKey, browsePerformersPageKey, composerPageKey, parsePageKey, personPageKey, workPageKey } from "./page-keys.js";
+import { browseComposersPageKey, browseFormPageKey, browseInstrumentPageKey, browsePerformersPageKey, browsePeriodPageKey, composerPageKey, parsePageKey, personPageKey, workPageKey } from "./page-keys.js";
 import { LIMITS, SIZE, compact, fit, leadTrackIds, libraryArtists, listener, pagePictures, plural } from "./work-pages.js";
 import { fold } from "../search/normalize.js";
 
@@ -32,6 +35,7 @@ const META = 120;
 const SHOWN_OF_ALBUM = 3;
 
 const toPage = (page) => ({ type: "page", page });
+const texts = (values = []) => values.filter((entry) => typeof entry === "string");
 const parsed = (value) => {
   const text = [].concat(JSON.parse(value) ?? []).find((entry) => typeof entry === "string" && entry.trim());
   return text ? text.trim() : "";
@@ -56,11 +60,11 @@ const byName = (a, b) => a.sort.localeCompare(b.sort, "en") || (a.id < b.id ? -1
 function readLibrary(c) {
   const fields = c.db.prepare(
     `SELECT f.target_id AS id,f.field,a.value FROM json_each(?) j JOIN field_resolution f ON f.target_id=j.value JOIN assertion a ON a.id=f.assertion_id
-     WHERE f.field IN ('title','name','form','nickname','catalogue')`,
+     WHERE f.field IN ('title','name','form','nickname','catalogue','instrumentation')`,
   );
   const valuesOf = (ids) => {
     const values = new Map(ids.map((id) => [id, {}]));
-    for (const { id, field, value } of fields.iterate(JSON.stringify(ids))) values.get(id)[field] = field === "catalogue" ? [].concat(JSON.parse(value) ?? []) : parsed(value);
+    for (const { id, field, value } of fields.iterate(JSON.stringify(ids))) values.get(id)[field] = ["catalogue", "instrumentation"].includes(field) ? [].concat(JSON.parse(value) ?? []) : parsed(value);
     return values;
   };
   const credits = c.db.prepare(`SELECT w.id AS work,x.contributor_id AS composer FROM ${OWNED_WORKS} ORDER BY x.position,x.id`).all();
@@ -71,7 +75,7 @@ function readLibrary(c) {
   }
   const works = new Map();
   for (const [id, values] of valuesOf([...new Set(credits.map((row) => row.work))]))
-    works.set(id, { id, title: values.title || "Untitled work", nickname: values.nickname || "", catalogue: (values.catalogue || []).filter((entry) => typeof entry === "string"), form: formOf(values.title, values.form), composers: [] });
+    works.set(id, { id, title: values.title || "Untitled work", nickname: values.nickname || "", catalogue: texts(values.catalogue), instrumentation: texts(values.instrumentation), form: formOf(values.title, values.form), composers: [] });
   for (const { work, composer } of credits) {
     if (composers.get(composer).works.has(work)) continue;
     composers.get(composer).works.add(work);
@@ -97,6 +101,21 @@ function withDetails(c, composers) {
     const row = data.get(composer.id);
     return { ...composer, mbid: row.mbid?.toLowerCase() || "", life: JSON.parse(row.data).life || null };
   });
+}
+
+// The composers of each period that has any, earliest period first:
+// [period, composers].
+const byPeriod = (c, composers) => {
+  const placed = withDetails(c, composers).map((composer) => ({ ...composer, periods: periodsOf(composer) }));
+  return periodKeys.map((period) => [period, placed.filter((composer) => composer.periods.includes(period))]).filter(([, of]) => of.length);
+};
+
+// The works for each instrument that has any: [instrument, works].
+function byInstrument(c, works) {
+  const listed = new Map();
+  for (const [id, instruments] of instrumentsOf(c, [...works.values()]))
+    for (const instrument of instruments) listed.set(instrument, [...(listed.get(instrument) || []), works.get(id)]);
+  return listed;
 }
 
 // The albums each work is on: { album, added }, the newest first. An album
@@ -171,12 +190,16 @@ function readHome(c, user) {
     recent,
     composers: withDetails(c, composers.sort(byWorks).slice(0, PORTRAITS)),
     performers: Object.entries(readPerformers(c)).map(([list, people]) => ({ list, total: people.length, people: withDetails(c, people.sort(byWorks).slice(0, SHELF)) })),
+    periods: byPeriod(c, composers).map(([period, of]) => ({ period, composers: of.length })),
+    instruments: [...byInstrument(c, works)]
+      .map(([instrument, of]) => ({ instrument, name: instrumentName(instrument), works: of.length }))
+      .sort((a, b) => b.works - a.works || a.name.localeCompare(b.name, "en")),
     forms,
   };
 }
 
-// A page of composers or performers, or of one form's works by composer, then catalogue number;
-// null past the last.
+// A page of composers or performers, or of the works of one form or for one
+// instrument, by composer, then catalogue number; null past the last.
 function readList(c, key) {
   const from = (key.number - 1) * PER_PAGE;
   if (key.view === "browse-performers") {
@@ -185,11 +208,13 @@ function readList(c, key) {
     return shown.length ? { total: people.length, people: withDetails(c, shown) } : null;
   }
   const { works, composers } = readLibrary(c);
-  if (key.view === "browse-composers") {
-    const shown = composers.sort(byName).slice(from, from + PER_PAGE);
-    return shown.length ? { total: composers.length, composers: withDetails(c, shown) } : null;
+  if (key.view === "browse-composers" || key.period) {
+    const everyone = key.period ? byPeriod(c, composers).find(([period]) => period === key.period)?.[1] || [] : composers;
+    const shown = everyone.sort(byName).slice(from, from + PER_PAGE);
+    return shown.length ? { total: everyone.length, composers: withDetails(c, shown) } : null;
   }
-  const theirs = Map.groupBy([...works.values()].filter((work) => work.form === key.form), (work) => work.composers[0]);
+  const chosen = key.instrument ? byInstrument(c, works).get(key.instrument) || [] : [...works.values()].filter((work) => work.form === key.form);
+  const theirs = Map.groupBy(chosen, (work) => work.composers[0]);
   const listed = [...theirs].sort(([a], [b]) => byName(a, b)).flatMap(([, of]) => byCatalogue(of));
   const shown = listed.slice(from, from + PER_PAGE);
   return shown.length ? { total: listed.length, works: withRecordings(c, shown).works } : null;
@@ -221,7 +246,7 @@ const personItem = (person, portrait, detail, pageKey = composerPageKey) =>
     destination: toPage(pageKey(person.id)),
   });
 
-function buildHome({ works, composerTotal, favourites, recent, composers, performers, forms }, { covers, portrait, admin }) {
+function buildHome({ works, composerTotal, favourites, recent, composers, performers, periods, instruments, forms }, { covers, portrait, admin }) {
   const sections = [
     favourites.length && { type: "cards", id: "favourites", title: "Your favourites", items: favourites.map((work) => workCard(work, covers)) },
     recent.length && { type: "cards", id: "recent", title: "Recently added", items: recent.map((work) => workCard(work, covers)) },
@@ -244,6 +269,18 @@ function buildHome({ works, composerTotal, favourites, recent, composers, perfor
           more: { label: total > people.length ? `See all ${total}` : "See all", destination: toPage(browsePerformersPageKey(list, 1)) },
         },
     ),
+    periods.length && {
+      type: "links",
+      id: "periods",
+      title: "Browse by period",
+      items: periods.map(({ period, composers: count }) => ({ id: period, title: periodName(period), detail: periodYears(period), meta: plural(count, "composer"), destination: toPage(browsePeriodPageKey(period)) })),
+    },
+    instruments.length && {
+      type: "links",
+      id: "instruments",
+      title: "Browse by instrument",
+      items: instruments.map(({ instrument, name, works: count }) => ({ id: instrument, title: name, meta: plural(count, "work"), destination: toPage(browseInstrumentPageKey(instrument)) })),
+    },
     forms.length && {
       type: "links",
       id: "forms",
@@ -273,13 +310,13 @@ async function portraitsByName(api, people) {
   return new Map(known.map(([id, mbid]) => [id, portraits.get(mbid)]));
 }
 
-const EMPTY = { works: 0, composerTotal: 0, favourites: [], recent: [], composers: [], performers: [], forms: [] };
+const EMPTY = { works: 0, composerTotal: 0, favourites: [], recent: [], composers: [], performers: [], periods: [], instruments: [], forms: [] };
 
 // page({ page: "home" | "browse/…" }): null past a list's last page, or for
-// a form with no work.
+// a form, period or instrument with nothing in it.
 export async function homePage(input) {
   const key = parsePageKey(input?.page);
-  if (!["home", "browse-composers", "browse-performers", "browse-form"].includes(key?.view)) return null;
+  if (key?.view !== "home" && !key?.view.startsWith("browse-")) return null;
   const user = listener(input.user);
   const home = key.view === "home";
   const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
@@ -309,9 +346,16 @@ export async function homePage(input) {
     const items = people.map((person) => personItem(person, portrait, lifeText(person.life), personPageKey));
     return { header: { title, detail, destination: toPage("home") }, sections: [{ type: "links", id: key.list, title: "A to Z", items }, ...turns] };
   }
-  const everyone = key.view === "browse-composers";
-  const { detail, turns } = pageOf(key.number, data.total, everyone ? { what: "Composers", one: "composer", pageKey: browseComposersPageKey } : { what: "Works", one: "work", pageKey: (to) => browseFormPageKey(key.form, to) });
-  const list = everyone
+  const ofComposers = Boolean(data.composers);
+  const [title, pageKey] = key.period
+    ? [periodName(key.period), (to) => browsePeriodPageKey(key.period, to)]
+    : key.instrument
+      ? [instrumentName(key.instrument), (to) => browseInstrumentPageKey(key.instrument, to)]
+      : key.form
+        ? [formName(key.form), (to) => browseFormPageKey(key.form, to)]
+        : ["Composers", browseComposersPageKey];
+  const { detail, turns } = pageOf(key.number, data.total, { ...(ofComposers ? { what: "Composers", one: "composer" } : { what: "Works", one: "work" }), pageKey });
+  const list = ofComposers
     ? { type: "links", id: "composers", title: "A to Z", items: people.map((composer) => personItem(composer, portrait, lifeText(composer.life))) }
     : {
         type: "links",
@@ -322,5 +366,5 @@ export async function homePage(input) {
           return compact({ id: work.id, title: fit(title, SIZE.itemTitle), detail: fit([composersOf(work), number].filter(Boolean).join(" · "), SIZE.itemDetail), meta: plural(work.recordings, "recording"), destination: toPage(workPageKey(work.id)) });
         }),
       };
-  return { header: { title: everyone ? "Composers" : formName(key.form), detail, destination: toPage("home") }, sections: [list, ...turns] };
+  return { header: { title, detail, destination: toPage("home") }, sections: [list, ...turns] };
 }

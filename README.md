@@ -400,6 +400,11 @@ catalogue is busy scanning is saved by the background worker a moment later.
   works, and **See all**. Someone who conducts and plays is in both, with the works they do
   each in. One your files only call a performer is with the soloists until MusicBrainz says
   what they do.
+- **Browse by period**: Medieval to Contemporary, each opening its composers. A composer's
+  birth year decides where it is clear, and a list of names where it isn't; one between two
+  periods (Beethoven, Ravel) is in both. A composer nothing places is left out.
+- **Browse by instrument**: works for piano, cello, soprano and so on, by what the title
+  names and whom your recordings feature. Orchestra members and accompanists don't count.
 - **Browse by form**: symphonies, concertos, songs and so on, each opening its works by
   composer.
 - Admins also get a link to the admin page.

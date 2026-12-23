@@ -634,6 +634,7 @@ test("a description: its first paragraph under the header, all of it with the fa
   assert.deepEqual(pageProblems(about), []);
   assert.equal(about.sections[0].body, description);
   assert.deepEqual(about.sections[0].items, [
+    { label: "Period", value: "Classical, Romantic" },
     { label: "Movements", value: "4" },
   ]);
 });

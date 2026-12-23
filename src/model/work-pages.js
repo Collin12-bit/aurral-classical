@@ -21,7 +21,8 @@ import {
 } from "./presentation.js";
 import { fold } from "../search/normalize.js";
 import { applyAdminMutation } from "./admin-changes.js";
-import { hasOwnedWork, withRecordings } from "./composers.js";
+import { hasOwnedWork, readComposer, withRecordings } from "./composers.js";
+import { periodName, periodsOf } from "./periods.js";
 import { isPerformer } from "./performers.js";
 import {
   aboutPageKey,
@@ -172,6 +173,7 @@ export function readWork(c, workId, user) {
     ),
     artworkUrl: null,
   }));
+  const composer = data.work.credits.find((credit) => credit.role === "composer");
   return {
     ...data,
     work: {
@@ -188,7 +190,12 @@ export function readWork(c, workId, user) {
     date: one(field(workId, "date")),
     key: one(field(workId, "key")),
     form: one(field(workId, "form")),
-    period: one(field(workId, "period")),
+    // The catalogue's own, else the composer's.
+    period:
+      one(field(workId, "period")) ||
+      periodsOf((composer && readComposer(c, composer.id)) || {})
+        .map(periodName)
+        .join(", "),
     related: relatedWorks(c, metadata, workId, data.work.credits),
   };
 }

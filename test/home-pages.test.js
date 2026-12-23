@@ -42,7 +42,7 @@ test("home: recently added, composers by how much there is, and forms", async (t
   added(7, 40);
   const page = await open("home");
   assert.deepEqual(page.header, { title: "Classical", detail: "14 works by 10 composers" });
-  assert.deepEqual(page.sections.map((section) => section.id), ["recent", "composers", "soloists", "forms"], "no favourites, and no admin link");
+  assert.deepEqual(page.sections.map((section) => section.id), ["recent", "composers", "soloists", "periods", "instruments", "forms"], "no favourites, and no admin link");
   // By the newest album of each; one with no date isn't listed.
   assert.deepEqual(titles(sectionOf(page, "recent")), ["Mazurkas", "Symphony No. 5 in C minor", "Piano Concerto No. 5 in E-flat major"]);
   assert.deepEqual(sectionOf(page, "recent").items[1], {
@@ -149,7 +149,7 @@ test("conductors, orchestras and soloists: most works first, each list A to Z", 
   role("Daniel Barenboim", "Symphony No. 7, Op. 92", "conductor");
   role("Daniel Barenboim", "Piano Sonata No. 14", "soloist", "piano");
   const home = await open("home");
-  assert.deepEqual(home.sections.map((section) => section.id), ["composers", "conductors", "orchestras", "soloists", "forms"]);
+  assert.deepEqual(home.sections.map((section) => section.id), ["composers", "conductors", "orchestras", "soloists", "periods", "instruments", "forms"]);
   const shown = (id) => sectionOf(home, id).items.map((item) => [item.title, item.meta]);
   assert.deepEqual(shown("conductors"), [["Daniel Barenboim", "3 works"], ["Carlos Kleiber", "1 work"]]);
   assert.deepEqual(shown("orchestras"), [["Alban Berg Quartett", "1 work"], ["The Cleveland Orchestra", "1 work"]]);
@@ -210,4 +210,45 @@ test("before the Library is read, home says so", async (t) => {
   const page = await plugin.page({ settings: {}, ...folders, hostFeatures: ["pages"], user: ADMIN, page: "home" });
   assert.deepEqual(pageProblems(page), []);
   assert.deepEqual(page.sections.map((section) => section.id), ["empty"]);
+});
+
+test("browse by period: its composers A to Z, one between two periods in both, one nothing places in none", async (t) => {
+  const { open, db, person } = await setup(t);
+  const life = (name, born, died) => db.prepare("UPDATE entity SET data=json_set(data,'$.life',json(?)) WHERE id=?").run(JSON.stringify({ born, died }), person(name));
+  life("Johann Sebastian Bach", "1685", "1750");
+  life("George Frideric Handel", "1685", "1759");
+  life("Frédéric Chopin", "1810", "1849");
+  const periods = sectionOf(await open("home"), "periods");
+  // Beethoven, Debussy and Rachmaninoff have no dates or ID here, and go by name.
+  assert.deepEqual(periods.items.map((item) => [item.title, item.detail, item.meta, item.destination.page]), [
+    ["Baroque", "1600–1750", "2 composers", "browse/period/baroque"],
+    ["Classical", "1730–1820", "1 composer", "browse/period/classical"],
+    ["Romantic", "1800–1910", "4 composers", "browse/period/romantic"],
+    ["Early 20th century", "1900–1945", "1 composer", "browse/period/early-20th"],
+  ]);
+  const baroque = await open("browse/period/baroque");
+  assert.deepEqual(baroque.header, { title: "Baroque", detail: "2 composers", destination: { type: "page", page: "home" } });
+  assert.deepEqual(sectionOf(baroque, "composers").items.map((item) => [item.title, item.detail, item.destination.page]), [
+    ["Johann Sebastian Bach", "1685–1750", `composers/${person("Johann Sebastian Bach")}`],
+    ["George Frideric Handel", "1685–1759", `composers/${person("George Frideric Handel")}`],
+  ]);
+  assert.deepEqual(titles(sectionOf(await open("browse/period/classical"), "composers")), ["Ludwig van Beethoven"]);
+  assert.deepEqual(titles(sectionOf(await open("browse/period/romantic"), "composers")), ["Ludwig van Beethoven", "Frédéric Chopin", "Claude Debussy", "Sergei Rachmaninoff"]);
+  for (const page of ["browse/period/medieval", "browse/period/nope", "browse/period/baroque/2", "browse/period"]) assert.equal(await open(page), null, page);
+});
+
+test("browse by instrument: works by composer, by title and by who plays them", async (t) => {
+  const { open, db, person } = await setup(t);
+  db.prepare("UPDATE credit SET instrument='Violin' WHERE contributor_id=? AND role='performer'").run(person("Julia Fischer"));
+  db.prepare("UPDATE credit SET instrument='Piano' WHERE contributor_id=? AND role='performer'").run(person("Glenn Gould"));
+  const home = sectionOf(await open("home"), "instruments");
+  assert.deepEqual(home.items.map((item) => [item.title, item.meta, item.destination.page]), [
+    ["Piano", "4 works", "browse/instrument/piano"],
+    ["Cello", "1 work", "browse/instrument/cello"],
+    ["Violin", "1 work", "browse/instrument/violin"],
+  ]);
+  const piano = await open("browse/instrument/piano");
+  assert.equal(piano.header.title, "Piano");
+  assert.deepEqual(titles(sectionOf(piano, "works")), ["Goldberg Variations", "Piano Sonata No. 14 in C-sharp minor", "Piano Concerto No. 5 in E-flat major", "Piano Concerto No. 20 in D minor"]);
+  for (const page of ["browse/instrument/tuba", "browse/instrument/nope", "browse/instrument/piano/2"]) assert.equal(await open(page), null, page);
 });

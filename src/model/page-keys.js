@@ -13,12 +13,16 @@
 //   people/<personId>                       a performer: their recordings, by composer
 //   people/<personId>/composers/<n>         page n of the composers they play
 //   people/<personId>/composers/<id>/<n>    page n of their recordings of one composer
-//   home                                    favourites, recently added, composers and forms
+//   home                                    favourites, recently added, composers, performers, periods, instruments and forms
 //   browse/composers/<n>                    page n of every composer, A to Z
 //   browse/conductors/<n>                   page n of every conductor; `orchestras` and `soloists` alike
 //   browse/form/<form>[/<n>]                page n of the works of one form
+//   browse/period/<period>[/<n>]            page n of the composers of one period
+//   browse/instrument/<instrument>[/<n>]    page n of the works for one instrument
 //   fill/<request>                          blank tags to fill in on an album (src/fill-page.js)
 import { isForm } from "./forms.js";
+import { isInstrument } from "./instruments.js";
+import { isPeriod } from "./periods.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NUMBER = /^[1-9]\d{0,3}$/;
@@ -49,11 +53,16 @@ const isPageNumber = (number) => Number.isSafeInteger(number) && number > 0;
 export const browseComposersPageKey = (number) => (isPageNumber(number) ? valid(`browse/composers/${number}`) : null);
 export const PERFORMER_LISTS = ["conductors", "orchestras", "soloists"];
 export const browsePerformersPageKey = (list, number) => (PERFORMER_LISTS.includes(list) && isPageNumber(number) ? valid(`browse/${list}/${number}`) : null);
-export const browseFormPageKey = (form, number = 1) => (isForm(form) && isPageNumber(number) ? valid(`browse/form/${form}${number > 1 ? `/${number}` : ""}`) : null);
+// The lists that take one of a fixed set of keys.
+const LISTS = { form: isForm, period: isPeriod, instrument: isInstrument };
+const browseKey = (list) => (key, number = 1) => (LISTS[list](key) && isPageNumber(number) ? valid(`browse/${list}/${key}${number > 1 ? `/${number}` : ""}`) : null);
+export const browseFormPageKey = browseKey("form");
+export const browsePeriodPageKey = browseKey("period");
+export const browseInstrumentPageKey = browseKey("instrument");
 
 // { view, workId, recordingId? }, { view, composerId, number? },
 // { view, personId, of?, number? } (`of` a composer), or for the home page
-// and its lists { view, list?, form?, number? }; null for any other key.
+// and its lists { view, list?, form?, period?, instrument?, number? }; null for any other key.
 export function parsePageKey(page) {
   const parts = typeof page === "string" ? page.trim().split("/") : [];
   if (parts[0] === "composers" && isUuid(parts[1])) {
@@ -78,7 +87,8 @@ export function parsePageKey(page) {
     const numbered = NUMBER.test(number);
     if (parts[1] === "composers" && parts.length === 3 && numbered) return { view: "browse-composers", number: Number(number) };
     if (PERFORMER_LISTS.includes(parts[1]) && parts.length === 3 && numbered) return { view: "browse-performers", list: parts[1], number: Number(number) };
-    if (parts[1] === "form" && isForm(parts[2]) && (parts.length === 3 || (parts.length === 4 && numbered))) return { view: "browse-form", form: parts[2], number: parts.length === 4 ? Number(number) : 1 };
+    if (Object.hasOwn(LISTS, parts[1]) && LISTS[parts[1]](parts[2]) && (parts.length === 3 || (parts.length === 4 && numbered)))
+      return { view: `browse-${parts[1]}`, [parts[1]]: parts[2], number: parts.length === 4 ? Number(number) : 1 };
     return null;
   }
   if (parts[0] !== "works" || !isUuid(parts[1])) return null;

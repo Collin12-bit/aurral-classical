@@ -4,12 +4,12 @@
 // page groups works, so it always fits the recordings as they are now.
 import { fold } from "../search/normalize.js";
 
-const KEYBOARD = /^(?:(?:grand |prepared |upright )?piano|fortepiano|harpsichord|clavichord|celesta|keyboard)$/;
-const ORGAN = /^(?:chamber )?organ$/;
-const VOICE = /^(?:soprano|mezzo ?-?soprano|contralto|alto|countertenor|tenor|baritone|bass ?-?baritone|bass|treble|vocals?|lead vocals|voice|spoken|narrator)$/;
-const ORCHESTRA = /(?<![a-z])(?:orch(?:estra|estre|ester)|orquesta|orkest(?:er)?|philharmoni\w*|filarmonica|sinfoni(?:a|etta|ker)|symphoni(?:ker|c)|staatskapelle|camerata|academy of)(?![a-z])/;
-const CHOIR = /(?<![a-z])(?:choirs?|chorus|choeurs?|coro|chor|singers|\w+chor|cantorey|kantorei|schola)(?![a-z])/;
-const GROUP = /(?<![a-z])(?:quartet\w*|quintet\w*|trio|duo|ensemble|consort|players|band|quatuor)(?![a-z])/;
+export const KEYBOARD = /^(?:(?:grand |prepared |upright )?piano|fortepiano|harpsichord|clavichord|celesta|keyboard)$/;
+export const ORGAN = /^(?:chamber )?organ$/;
+export const VOICE = /^(?:soprano|mezzo ?-?soprano|contralto|alto|countertenor|tenor|baritone|bass ?-?baritone|bass|treble|vocals?|lead vocals|voice|spoken|narrator)$/;
+export const ORCHESTRA = /(?<![a-z])(?:orch(?:estra|estre|ester)|orquesta|orkest(?:er)?|philharmoni\w*|filarmonica|sinfoni(?:a|etta|ker)|symphoni(?:ker|c)|staatskapelle|camerata|academy of)(?![a-z])/;
+export const CHOIR = /(?<![a-z])(?:choirs?|chorus|choeurs?|coro|chor|singers|\w+chor|cantorey|kantorei|schola)(?![a-z])/;
+export const GROUP = /(?<![a-z])(?:quartet\w*|quintet\w*|trio|duo|ensemble|consort|players|band|quatuor)(?![a-z])/;
 // "Act I", "Atto primo": staged.
 const ACT = /(?<!\p{L})(?:act|acte|atto|akt)\s+(?:[ivx]+|\d+|one|two|three|four|five|prim[oa]|second[oa]|terz[oa]|quart[oa])(?!\p{L})|(?<!\p{L})(?:erster|zweiter|dritter)\s+(?:akt|aufzug)(?!\p{L})/iu;
 // Its overture is all most Libraries have of many an opera.
@@ -42,21 +42,20 @@ function scoringOf(credits, usual) {
   return "chamber-works";
 }
 
-// The broad groups of these works, by ID: those whose recordings say. A work
-// played in several ways is what most of them make it, and orchestral before
-// an arrangement for piano where they are even.
-const FULLEST = ["choral-works", "vocal-works", "orchestral-works", "chamber-works", "organ-works", "piano-works"];
-export function scoringsOf(c, workIds) {
-  const found = new Map();
-  if (!workIds.length) return found;
-  const rows = c.db
+// Who is on each recording of these works, but the composer: { work,
+// realization, id, role, instrument, name }.
+export const creditsOf = (c, workIds) =>
+  c.db
     .prepare(
       `SELECT r.work_id AS work,r.id AS realization,k.contributor_id AS id,k.role,k.instrument,(SELECT json_extract(a.value,'$') FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id WHERE f.target_id=k.contributor_id AND f.field='name') AS name
        FROM json_each(?) j CROSS JOIN realization r ON r.work_id=j.value JOIN relation p ON p.id=r.performance_work_id
        JOIN credit k ON k.target_id=p.source_id AND k.state='active' AND k.role<>'composer'`,
     )
     .all(JSON.stringify(workIds));
-  // What someone credited only as a performer here plays everywhere else.
+
+// What someone credited only as a performer on one recording plays everywhere
+// else, by their ID.
+export function usualParts(c) {
   const usual = new Map();
   for (const { id, played } of c.db
     .prepare(
@@ -65,6 +64,18 @@ export function scoringsOf(c, workIds) {
     )
     .all())
     usual.set(id, fold(played));
+  return usual;
+}
+
+// The broad groups of these works, by ID: those whose recordings say. A work
+// played in several ways is what most of them make it, and orchestral before
+// an arrangement for piano where they are even.
+const FULLEST = ["choral-works", "vocal-works", "orchestral-works", "chamber-works", "organ-works", "piano-works"];
+export function scoringsOf(c, workIds) {
+  const found = new Map();
+  if (!workIds.length) return found;
+  const rows = creditsOf(c, workIds);
+  const usual = usualParts(c);
   const staged = new Set(
     c.db
       .prepare(
