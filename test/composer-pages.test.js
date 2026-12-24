@@ -406,6 +406,26 @@ test("albums: newest first, live ones on a shelf of their own, all of them a pag
   assert.equal(await open(`composers/${composer}/albums/2`), null);
 });
 
+test("an album has its own year, not one of its recordings'", async (t) => {
+  const { composer, model, open } = await setup(t);
+  const yearOf = async () => sectionOf(await open(`composers/${composer}`), "albums").items.find((item) => item.id === "album-801").meta;
+  const setYears = (years) =>
+    model((c) => {
+      for (const { id, evidence } of c.db.prepare("SELECT id,evidence FROM track_link WHERE CAST(json_extract(evidence,'$.albumId') AS TEXT)='801' ORDER BY id").all()) {
+        const data = JSON.parse(evidence);
+        delete data.hints.year;
+        const year = years.shift() ?? years.last;
+        c.db.prepare("UPDATE track_link SET evidence=? WHERE id=?").run(JSON.stringify({ ...data, hints: { ...data.hints, ...(year && { year }) } }), id);
+      }
+      c.db.prepare("UPDATE entity SET data=json_set(data,'$.firstReleased',1962) WHERE kind='performance'").run();
+    });
+  await setYears(Object.assign([1999], { last: 2013 }));
+  assert.equal(await yearOf(), "2013");
+  // Files that don't say.
+  await setYears([]);
+  assert.equal(await yearOf(), "1962");
+});
+
 test("an album's performers leave out the composers on it", async (t) => {
   const { model } = await setup(t);
   const [album] = await model((c) => withoutComposers(c, [{ id: "801", performers: ["Ludwig van Beethoven", "Berliner Philharmoniker"] }]));

@@ -8,7 +8,7 @@ import { MOVEMENT_PREFIX, PIECE_OF_SET, WITH_FUGUE, catalogueSubject, movementPa
 import { resolvedName } from "./names.js";
 import { asVariation, loneMovement, movementPiece, namesWhole, partOf, pieceNumber, sameNameAbbreviated, sectionTitles, workMovements } from "./movements.js";
 import { ARRANGED_NOTE, arrangedNote } from "./arrangements.js";
-import { recordingTitle } from "./groups.js";
+import { proposedWork, recordingTitle } from "./groups.js";
 import { fullerTitle, hasManualEdits, placeTrack, transferIdentities } from "./filing.js";
 
 export function repairMovementTitles(catalogue, { albumId }) {
@@ -128,6 +128,8 @@ export function keyMovementTitles(catalogue, { albumId }) {
 // grises, 5. L'heure exquise"), and, where the Library has another
 // recording, whose arrangement one album plays.
 const ARRANGED_BY = /\s*(?:\s[-–—]\s*|[([]\s*)(?:arr\.|arranged|transcr\.|transcribed|\p{L}+ transcription)[^()[\]]*[)\]]?$/iu;
+// A name with no Latin letter in it, for which MusicBrainz has no English one.
+const unreadable = (name) => /\p{L}/u.test(name) && !/\p{Script=Latin}/u.test(name);
 export function tidyTitles(catalogue, albumId) {
   const { db } = catalogue;
   const metadata = new Metadata(catalogue);
@@ -143,7 +145,10 @@ export function tidyTitles(catalogue, albumId) {
     const movements = workMovements(catalogue, id);
     const title = resolvedName(catalogue, id, "title");
     if (typeof title !== "string") continue;
-    const name = wholeWorkName(title);
+    // "Я помню чудное мгновенье" goes by what its track is called: "I remember
+    // the wonderful moment".
+    const spelled = unreadable(title) && nameOnTracks(db, albumId, id);
+    const name = wholeWorkName(spelled || title);
     if (name !== title && !hasManualEdits(catalogue, [id])) metadata.derived(id, "title", name);
     for (const movement of movements) {
       const given = String(movement.title || "");
@@ -161,6 +166,22 @@ export function tidyTitles(catalogue, albumId) {
       if (part && part !== given && !hasManualEdits(catalogue, [movement.id])) metadata.derived(movement.id, "title", part);
     }
   }
+}
+function nameOnTracks(db, albumId, work) {
+  const names = db
+    .prepare(
+      `SELECT DISTINCT i.movement_id AS movement,t.evidence FROM realization r CROSS JOIN realization_item i ON i.realization_id=r.id CROSS JOIN segment s ON s.id=i.segment_id
+       CROSS JOIN track_link t ON t.id=s.track_link_id WHERE t.state='active' AND r.work_id=? AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?`,
+    )
+    .all(work, String(albumId))
+    .map((row) => {
+      const { title, composer, work } = JSON.parse(row.evidence).hints || {};
+      const own = withoutComposer(title, composer);
+      // What a track says before its movement, or the title of one that is
+      // the whole work.
+      return [proposedWork({ title: own, work })?.title, row.movement ? null : own].find((name) => name && !unreadable(name) && /\p{L}/u.test(name));
+    });
+  return names.every((name) => name && name === names[0]) ? names[0] : null;
 }
 const MOVEMENT_NAME = /^(?:\d+[.)]\s*)?\p{Lu}[\p{L}'’ ]{3}/u;
 
@@ -182,6 +203,54 @@ export function besideTheirOriginals(movements, numberOf) {
   }
   return sorted.every((m, i) => !i || numberOf(m) >= numberOf(sorted[i - 1])) ? sorted : movements;
 }
+// The movements only files since replaced played, where the new files have
+// the movement of that name or number: the work lists them once. A file is
+// replaced when it is gone and its album has another at its place.
+const LETTERED = /^(?:[ivxlc]+|\d+)[a-d][.)]/i;
+function mergeReplaced(db, work, movements) {
+  const tracks = db.prepare(
+    `SELECT i.id,t.state,json_extract(t.evidence,'$.albumId') AS album,json_extract(t.evidence,'$.hints.discNumber') AS disc,json_extract(t.evidence,'$.hints.trackNumber') AS track
+     FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE i.movement_id=?`,
+  );
+  const held = new Map(movements.map((m) => [m.id, tracks.all(m.id)]));
+  const isLive = (m) => held.get(m.id).some((row) => row.state === "active");
+  const live = movements.filter(isLive);
+  if (!live.length || live.length === movements.length) return movements;
+  const places = new Map();
+  const placesOf = (album) => {
+    if (!places.has(album))
+      places.set(
+        album,
+        new Set(
+          db
+            .prepare(
+              `SELECT json_extract(evidence,'$.hints.discNumber')||'.'||json_extract(evidence,'$.hints.trackNumber') AS at FROM track_link
+               WHERE state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?`,
+            )
+            .all(String(album))
+            .map((row) => row.at),
+        ),
+      );
+    return places.get(album);
+  };
+  const numbers = live.map((m) => m.index).filter(Boolean);
+  const byNumber = numbers.length === live.length && new Set(numbers).size === numbers.length && !movements.some((m) => LETTERED.test(m.title));
+  const move = db.prepare("UPDATE realization_item SET movement_id=?,occurrence=? WHERE id=?");
+  return movements.filter((m) => {
+    const rows = held.get(m.id);
+    if (!rows.length || isLive(m) || !rows.every((row) => row.state === "missing" && placesOf(row.album).has(`${row.disc}.${row.track}`))) return true;
+    const twin = live.find((other) => words(other.title) === words(m.title)) || (byNumber && live.find((other) => other.index === m.index));
+    if (!twin) return true;
+    let occurrence = db.prepare("SELECT max(occurrence) AS n FROM realization_item WHERE movement_id=?").get(twin.id).n;
+    for (const row of rows) move.run(twin.id, ++occurrence, row.id);
+    db.prepare("UPDATE recording_content SET movement_id=? WHERE movement_id=?").run(twin.id, m.id);
+    db.prepare("DELETE FROM relation WHERE kind='movement' AND source_id=? AND target_id=?").run(work, m.id);
+    transferIdentities(db, twin.id, m.id);
+    db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id=?").run(Date.now(), Date.now(), m.id);
+    return false;
+  });
+}
+
 export function tidyMovements(catalogue, albumId, actor) {
   // Tracks all titled with the symphony alone, on the movements their places
   // on the disc give: all of them, or with one missing in between ("5, 6, 8" of
@@ -279,7 +348,9 @@ export function tidyMovements(catalogue, albumId, actor) {
     const setSubject = catalogueSubject(title);
     const numberOf = (m) => m.index ?? movementPiece(m, setSubject);
     transaction(db, () => {
-      let merged = 0;
+      const listed = movements.length;
+      movements = mergeReplaced(db, work, movements);
+      let merged = listed - movements.length;
       const placesIn = (list) => publishedOrder(words(title), list.map((m) => m.text || words(m.title)));
       const spots = placesIn(movements);
       for (const [i, movement] of movements.entries()) {

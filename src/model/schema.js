@@ -352,4 +352,29 @@ DROP TABLE track_evidence;
 DELETE FROM audit_event WHERE action IN ('entity.create','relation.create','track.create','track.reconcile');
 `,
   },
+  // Scanned again, for the names and movements now put right: albums with a
+  // work a transcription was taken out of, one whose name has no Latin letter,
+  // or one with a movement that only files no longer there played.
+  {
+    version: 13,
+    sql: `
+CREATE TEMP TABLE wrong AS SELECT target_id AS work FROM audit_event WHERE action='work.separate_transcriptions';
+INSERT INTO wrong SELECT m.entity_id FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id JOIN metadata_target m ON m.id=f.target_id
+ JOIN entity e ON e.id=m.entity_id AND e.kind='work' AND e.deleted_at IS NULL
+ WHERE f.field='title' AND json_extract(a.value,'$') NOT GLOB '*[A-Za-z]*' AND json_extract(a.value,'$') GLOB '*[^ -~]*';
+CREATE TEMP TABLE played AS SELECT i.movement_id AS movement,max(t.state='active') AS live FROM realization_item i
+ JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE i.movement_id IS NOT NULL GROUP BY 1;
+INSERT INTO wrong SELECT r.source_id FROM played p JOIN relation r ON r.kind='movement' AND r.target_id=p.movement WHERE p.live=0;
+CREATE TEMP TABLE rescan AS SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album_id FROM realization r
+ JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+ WHERE r.work_id IN (SELECT work FROM wrong);
+UPDATE album_source SET signature=NULL,scanned_at=NULL WHERE album_id IN (SELECT album_id FROM rescan);
+UPDATE crawl_artist SET listed_at=0
+ WHERE EXISTS(SELECT 1 FROM json_each(crawl_artist.albums) j WHERE j.value IN (SELECT album_id FROM rescan));
+DELETE FROM model_job WHERE key='library_crawl' AND state='done' AND EXISTS(SELECT 1 FROM rescan);
+DROP TABLE wrong;
+DROP TABLE played;
+DROP TABLE rescan;
+`,
+  },
 ];

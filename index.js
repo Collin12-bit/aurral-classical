@@ -36940,11 +36940,36 @@ CREATE TABLE library_summary (
 DROP TABLE track_evidence;
 DELETE FROM audit_event WHERE action IN ('entity.create','relation.create','track.create','track.reconcile');
 `
+  },
+  // Scanned again, for the names and movements now put right: albums with a
+  // work a transcription was taken out of, one whose name has no Latin letter,
+  // or one with a movement that only files no longer there played.
+  {
+    version: 13,
+    sql: `
+CREATE TEMP TABLE wrong AS SELECT target_id AS work FROM audit_event WHERE action='work.separate_transcriptions';
+INSERT INTO wrong SELECT m.entity_id FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id JOIN metadata_target m ON m.id=f.target_id
+ JOIN entity e ON e.id=m.entity_id AND e.kind='work' AND e.deleted_at IS NULL
+ WHERE f.field='title' AND json_extract(a.value,'$') NOT GLOB '*[A-Za-z]*' AND json_extract(a.value,'$') GLOB '*[^ -~]*';
+CREATE TEMP TABLE played AS SELECT i.movement_id AS movement,max(t.state='active') AS live FROM realization_item i
+ JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE i.movement_id IS NOT NULL GROUP BY 1;
+INSERT INTO wrong SELECT r.source_id FROM played p JOIN relation r ON r.kind='movement' AND r.target_id=p.movement WHERE p.live=0;
+CREATE TEMP TABLE rescan AS SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album_id FROM realization r
+ JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+ WHERE r.work_id IN (SELECT work FROM wrong);
+UPDATE album_source SET signature=NULL,scanned_at=NULL WHERE album_id IN (SELECT album_id FROM rescan);
+UPDATE crawl_artist SET listed_at=0
+ WHERE EXISTS(SELECT 1 FROM json_each(crawl_artist.albums) j WHERE j.value IN (SELECT album_id FROM rescan));
+DELETE FROM model_job WHERE key='library_crawl' AND state='done' AND EXISTS(SELECT 1 FROM rescan);
+DROP TABLE wrong;
+DROP TABLE played;
+DROP TABLE rescan;
+`
   }
 ];
 
 // src/model/database.js
-var SCHEMA_VERSION = 12;
+var SCHEMA_VERSION = 13;
 function validateDatabase(db) {
   if (db.prepare("PRAGMA integrity_check").get().integrity_check !== "ok" || db.prepare("PRAGMA foreign_key_check").all().length)
     throw new Error("Classical database integrity check failed");
@@ -46215,12 +46240,35 @@ function separateTranscriptions(catalogue, albumId, actor) {
     const titles = tracksOf2.all(work).map((row3) => words(JSON.parse(row3.evidence).hints?.title));
     const own = parts.filter((part2, n) => !n || !numberedByAnother(part2, composers) || titles.some((title) => ` ${title} `.includes(` ${words(part2)} `)));
     if (own.length < parts.length) new Metadata(catalogue).derived(work, "title", own.join(", "));
+    nameMovementsAnew(catalogue, work);
     const given = albumWorks.all(work);
     const kept2 = new Set(given.filter((row3) => row3.state === "active").map((row3) => row3.id));
     for (const { id } of given)
       if (id && !kept2.has(id)) db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='musicbrainz' AND record_kind='work' AND record_id=?").run(work, id);
   }
   return taken;
+}
+function nameMovementsAnew(catalogue, work) {
+  const db = catalogue.db;
+  const elsewhere = db.prepare(
+    `SELECT 1 FROM relation r JOIN entity e ON e.id=r.source_id AND e.deleted_at IS NULL JOIN metadata_target m ON m.entity_id=r.target_id
+     JOIN field_resolution f ON f.target_id=m.id AND f.field='title' JOIN assertion a ON a.id=f.assertion_id
+     WHERE r.kind='movement' AND r.source_id!=? AND a.value=? LIMIT 1`
+  );
+  const tracksOf2 = db.prepare(
+    `SELECT t.evidence FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+     WHERE t.state='active' AND i.movement_id=? AND (SELECT count(*) FROM realization_item o WHERE o.segment_id=i.segment_id)=1 ORDER BY t.id`
+  );
+  const title = String(resolvedName(catalogue, work, "title") || "");
+  const wordsOf = (name) => new Set(movementParts(name).text.split(" "));
+  for (const movement of workMovements(catalogue, work)) {
+    const said = wordsOf(movement.title);
+    const parts = tracksOf2.all(movement.id).map((row3) => JSON.parse(row3.evidence).hints || {}).map((hints) => partOf(withoutComposer(hints.title, hints.composer), title, hints.work)).filter(Boolean);
+    const nearly = (part2) => said.intersection(wordsOf(part2)).size >= said.size * 0.75;
+    if (!parts.length || parts.some(nearly) || hasManualEdits(catalogue, [movement.id]) || !elsewhere.get(work, JSON.stringify(movement.title))) continue;
+    const [[name]] = [...Map.groupBy(parts, (part2) => words(part2)).values()].sort((a, b) => b.length - a.length);
+    new Metadata(catalogue).derived(movement.id, "title", name);
+  }
 }
 function rejoinOwnedPieces(catalogue, recredited, actor) {
   const db = catalogue.db;
@@ -46923,6 +46971,7 @@ function keyMovementTitles(catalogue, { albumId }) {
   return keyed;
 }
 var ARRANGED_BY2 = new RegExp("\\s*(?:\\s[-\u2013\u2014]\\s*|[([]\\s*)(?:arr\\.|arranged|transcr\\.|transcribed|\\p{L}+ transcription)[^()[\\]]*[)\\]]?$", "iu");
+var unreadable = (name) => new RegExp("\\p{L}", "u").test(name) && !new RegExp("\\p{Script=Latin}", "u").test(name);
 function tidyTitles(catalogue, albumId) {
   const { db } = catalogue;
   const metadata = new Metadata(catalogue);
@@ -46936,7 +46985,8 @@ function tidyTitles(catalogue, albumId) {
     const movements = workMovements(catalogue, id);
     const title = resolvedName(catalogue, id, "title");
     if (typeof title !== "string") continue;
-    const name = wholeWorkName(title);
+    const spelled = unreadable(title) && nameOnTracks(db, albumId, id);
+    const name = wholeWorkName(spelled || title);
     if (name !== title && !hasManualEdits(catalogue, [id])) metadata.derived(id, "title", name);
     for (const movement of movements) {
       const given = String(movement.title || "");
@@ -46953,6 +47003,17 @@ function tidyTitles(catalogue, albumId) {
     }
   }
 }
+function nameOnTracks(db, albumId, work) {
+  const names = db.prepare(
+    `SELECT DISTINCT i.movement_id AS movement,t.evidence FROM realization r CROSS JOIN realization_item i ON i.realization_id=r.id CROSS JOIN segment s ON s.id=i.segment_id
+       CROSS JOIN track_link t ON t.id=s.track_link_id WHERE t.state='active' AND r.work_id=? AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?`
+  ).all(work, String(albumId)).map((row3) => {
+    const { title, composer, work: work2 } = JSON.parse(row3.evidence).hints || {};
+    const own = withoutComposer(title, composer);
+    return [proposedWork({ title: own, work: work2 })?.title, row3.movement ? null : own].find((name) => name && !unreadable(name) && new RegExp("\\p{L}", "u").test(name));
+  });
+  return names.every((name) => name && name === names[0]) ? names[0] : null;
+}
 var MOVEMENT_NAME = new RegExp("^(?:\\d+[.)]\\s*)?\\p{Lu}[\\p{L}'\u2019 ]{3}", "u");
 var VERSION_WORDS = new RegExp("(?<!\\p{L})(?:(?:first|second|third|alternative|other)\\s+(?:version|text|setting)|no \\d+)(?!\\p{L})", "giu");
 function besideTheirOriginals(movements, numberOf2) {
@@ -46967,6 +47028,47 @@ function besideTheirOriginals(movements, numberOf2) {
     else sorted.splice(at + 1, 0, m);
   }
   return sorted.every((m, i) => !i || numberOf2(m) >= numberOf2(sorted[i - 1])) ? sorted : movements;
+}
+var LETTERED = /^(?:[ivxlc]+|\d+)[a-d][.)]/i;
+function mergeReplaced(db, work, movements) {
+  const tracks = db.prepare(
+    `SELECT i.id,t.state,json_extract(t.evidence,'$.albumId') AS album,json_extract(t.evidence,'$.hints.discNumber') AS disc,json_extract(t.evidence,'$.hints.trackNumber') AS track
+     FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE i.movement_id=?`
+  );
+  const held2 = new Map(movements.map((m) => [m.id, tracks.all(m.id)]));
+  const isLive = (m) => held2.get(m.id).some((row3) => row3.state === "active");
+  const live2 = movements.filter(isLive);
+  if (!live2.length || live2.length === movements.length) return movements;
+  const places = /* @__PURE__ */ new Map();
+  const placesOf = (album) => {
+    if (!places.has(album))
+      places.set(
+        album,
+        new Set(
+          db.prepare(
+            `SELECT json_extract(evidence,'$.hints.discNumber')||'.'||json_extract(evidence,'$.hints.trackNumber') AS at FROM track_link
+               WHERE state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?`
+          ).all(String(album)).map((row3) => row3.at)
+        )
+      );
+    return places.get(album);
+  };
+  const numbers = live2.map((m) => m.index).filter(Boolean);
+  const byNumber = numbers.length === live2.length && new Set(numbers).size === numbers.length && !movements.some((m) => LETTERED.test(m.title));
+  const move = db.prepare("UPDATE realization_item SET movement_id=?,occurrence=? WHERE id=?");
+  return movements.filter((m) => {
+    const rows = held2.get(m.id);
+    if (!rows.length || isLive(m) || !rows.every((row3) => row3.state === "missing" && placesOf(row3.album).has(`${row3.disc}.${row3.track}`))) return true;
+    const twin = live2.find((other) => words(other.title) === words(m.title)) || byNumber && live2.find((other) => other.index === m.index);
+    if (!twin) return true;
+    let occurrence = db.prepare("SELECT max(occurrence) AS n FROM realization_item WHERE movement_id=?").get(twin.id).n;
+    for (const row3 of rows) move.run(twin.id, ++occurrence, row3.id);
+    db.prepare("UPDATE recording_content SET movement_id=? WHERE movement_id=?").run(twin.id, m.id);
+    db.prepare("DELETE FROM relation WHERE kind='movement' AND source_id=? AND target_id=?").run(work, m.id);
+    transferIdentities(db, twin.id, m.id);
+    db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id=?").run(Date.now(), Date.now(), m.id);
+    return false;
+  });
 }
 function tidyMovements(catalogue, albumId, actor) {
   const untitledPlaces = (db2, recording, movements, title) => {
@@ -47047,7 +47149,9 @@ function tidyMovements(catalogue, albumId, actor) {
     const setSubject = catalogueSubject(title);
     const numberOf2 = (m) => m.index ?? movementPiece(m, setSubject);
     transaction(db, () => {
-      let merged = 0;
+      const listed2 = movements.length;
+      movements = mergeReplaced(db, work, movements);
+      let merged = listed2 - movements.length;
       const placesIn = (list3) => publishedOrder(words(title), list3.map((m) => m.text || words(m.title)));
       const spots = placesIn(movements);
       for (const [i, movement] of movements.entries()) {
@@ -49718,10 +49822,20 @@ function withRecordings(c, works) {
       }
     return { ...work, recordings: groupRecordings(recordings, state).length };
   });
+  const years = albumYears(c, [...albums.keys()]);
+  for (const [id, album] of albums) album.year = years.get(id) ?? album.year;
   return {
     works: counted,
     albums: [...albums.values()].map((album) => ({ ...album, performers: [...album.performers] })).sort((a, b) => (b.year || 0) - (a.year || 0) || a.title.localeCompare(b.title, "en") || Number(a.id) - Number(b.id))
   };
+}
+function albumYears(c, ids) {
+  const rows = c.db.prepare(
+    `SELECT CAST(json_extract(evidence,'$.albumId') AS TEXT) AS album,json_extract(evidence,'$.hints.year') AS year,count(*) AS n FROM track_link
+       WHERE state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT) IN (SELECT value FROM json_each(?)) AND json_extract(evidence,'$.hints.year')>0
+       GROUP BY 1,2 ORDER BY n,year DESC`
+  ).all(JSON.stringify(ids.map(String)));
+  return new Map(rows.map((row3) => [row3.album, row3.year]));
 }
 var eachName = (name) => {
   const parts = name.split(/\s*[,;]\s+/).filter(Boolean);
@@ -51561,12 +51675,12 @@ var troubleSection = ({ at, message }) => ({
   title: "Background work stopped",
   body: fit3(`On ${day(at)}, with: ${message}`, 4e3)
 });
-var unreadableSection = (unreadable) => ({ type: "text", id: "unreadable", title: "Records that can't be read", body: fit3(unreadable.join("\n\n"), 4e3) });
-function buildWaitingPage({ exists, unreadable, trouble, crawl }) {
+var unreadableSection = (unreadable2) => ({ type: "text", id: "unreadable", title: "Records that can't be read", body: fit3(unreadable2.join("\n\n"), 4e3) });
+function buildWaitingPage({ exists, unreadable: unreadable2, trouble, crawl }) {
   const waits = exists ? "The catalogue can't be read right now. An update may be changing its format, which takes a few minutes; open this page again then." : crawl ? "The catalogue isn't made yet. The plugin reads the Library in the background, starting within 15 minutes of being turned on; open this page again then." : "The catalogue isn't made yet. Without Aurral API access, which is off for this plugin, it reads only the albums someone opens. Turn on API access in the plugin's settings and it reads the whole Library.";
   return {
     header: { title: "Classical catalogue", label: "Admin" },
-    sections: [unreadable.length && unreadableSection(unreadable), trouble && troubleSection(trouble), { type: "text", id: "waiting", title: "Catalogue", body: waits }].filter(Boolean)
+    sections: [unreadable2.length && unreadableSection(unreadable2), trouble && troubleSection(trouble), { type: "text", id: "waiting", title: "Catalogue", body: waits }].filter(Boolean)
   };
 }
 function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
@@ -51754,10 +51868,10 @@ async function adminPage(input, { declared = [] } = {}) {
   } catch (error) {
     broken = { at: Date.now(), message: error.message };
   }
-  const [unreadable, trouble] = await Promise.all([unreadableRecords(input), readTrouble(input)]);
+  const [unreadable2, trouble] = await Promise.all([unreadableRecords(input), readTrouble(input)]);
   if (!c) {
     const exists = await fs15.access(path16.join(modelFolder(input), "classical.sqlite")).then(() => true, () => false);
-    return buildWaitingPage({ exists, unreadable, trouble: trouble || broken, crawl: canCrawl(input) });
+    return buildWaitingPage({ exists, unreadable: unreadable2, trouble: trouble || broken, crawl: canCrawl(input) });
   }
   let data;
   try {
@@ -51765,7 +51879,7 @@ async function adminPage(input, { declared = [] } = {}) {
   } finally {
     c.close();
   }
-  Object.assign(data, { unreadable, trouble });
+  Object.assign(data, { unreadable: unreadable2, trouble });
   data.filled = await fillTotals(input).catch(() => null);
   return buildAdminPage(data, { actions: pageActions(input, declared) });
 }
@@ -53357,8 +53471,8 @@ var index_default = {
   async test(input) {
     const ctx = makeContext(input);
     if (ctx.settingsProblem) throw new Error(`${ctx.settingsProblem} Downloads still work; tagging waits until it's fixed.`);
-    const unreadable = await unreadableRecords(ctx);
-    if (unreadable.length) throw new Error(unreadable.join(" ").slice(0, 500));
+    const unreadable2 = await unreadableRecords(ctx);
+    if (unreadable2.length) throw new Error(unreadable2.join(" ").slice(0, 500));
     const trouble = await readTrouble(ctx);
     if (trouble) throw new Error(`By work: the plugin's background work stopped with: ${trouble.message}`.slice(0, 500));
     const parts = [];

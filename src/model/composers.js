@@ -149,7 +149,9 @@ export function byForm(works) {
 
 // Each work with its number of recordings, as its own page counts them (one
 // recording on two releases is one), and the albums they are on: { id,
-// title, year, live, performers }, newest first, those with no year last.
+// title, year, live, performers }, newest first, those with no year last. The
+// year is the album's own, as its files say, or a recording's when they don't:
+// a box set's recordings each have another.
 export function withRecordings(c, works) {
   const values = lazyValues(c);
   const state = reissueState(c);
@@ -166,6 +168,8 @@ export function withRecordings(c, works) {
       }
     return { ...work, recordings: groupRecordings(recordings, state).length };
   });
+  const years = albumYears(c, [...albums.keys()]);
+  for (const [id, album] of albums) album.year = years.get(id) ?? album.year;
   return {
     works: counted,
     albums: [...albums.values()]
@@ -173,6 +177,19 @@ export function withRecordings(c, works) {
       .sort((a, b) => (b.year || 0) - (a.year || 0) || a.title.localeCompare(b.title, "en") || Number(a.id) - Number(b.id)),
   };
 }
+// The year most of an album's files have, by album.
+function albumYears(c, ids) {
+  const rows = c.db
+    .prepare(
+      `SELECT CAST(json_extract(evidence,'$.albumId') AS TEXT) AS album,json_extract(evidence,'$.hints.year') AS year,count(*) AS n FROM track_link
+       WHERE state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT) IN (SELECT value FROM json_each(?)) AND json_extract(evidence,'$.hints.year')>0
+       GROUP BY 1,2 ORDER BY n,year DESC`,
+    )
+    .all(JSON.stringify(ids.map(String)));
+  // The last of an album is its most common, the earlier of two.
+  return new Map(rows.map((row) => [row.album, row.year]));
+}
+
 // "Daniil Trifonov, Franz Liszt" in one tag is two people; "Trifonov,
 // Daniil" is one.
 const eachName = (name) => {

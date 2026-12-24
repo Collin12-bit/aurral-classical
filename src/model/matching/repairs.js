@@ -389,12 +389,44 @@ export function separateTranscriptions(catalogue, albumId, actor) {
     const titles = tracksOf.all(work).map((row) => words(JSON.parse(row.evidence).hints?.title));
     const own = parts.filter((part, n) => !n || !numberedByAnother(part, composers) || titles.some((title) => ` ${title} `.includes(` ${words(part)} `)));
     if (own.length < parts.length) new Metadata(catalogue).derived(work, "title", own.join(", "));
+    nameMovementsAnew(catalogue, work);
     const given = albumWorks.all(work);
     const kept = new Set(given.filter((row) => row.state === "active").map((row) => row.id));
     for (const { id } of given)
       if (id && !kept.has(id)) db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='musicbrainz' AND record_kind='work' AND record_id=?").run(work, id);
   }
   return taken;
+}
+
+// And its movements' names: "I. (Partial transcription) Poco sostenuto" on an
+// orchestra's Beethoven 7. One that none of the movement's own tracks nearly
+// says, and a movement of another work has, is named as those tracks do.
+function nameMovementsAnew(catalogue, work) {
+  const db = catalogue.db;
+  const elsewhere = db.prepare(
+    `SELECT 1 FROM relation r JOIN entity e ON e.id=r.source_id AND e.deleted_at IS NULL JOIN metadata_target m ON m.entity_id=r.target_id
+     JOIN field_resolution f ON f.target_id=m.id AND f.field='title' JOIN assertion a ON a.id=f.assertion_id
+     WHERE r.kind='movement' AND r.source_id!=? AND a.value=? LIMIT 1`,
+  );
+  const tracksOf = db.prepare(
+    `SELECT t.evidence FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+     WHERE t.state='active' AND i.movement_id=? AND (SELECT count(*) FROM realization_item o WHERE o.segment_id=i.segment_id)=1 ORDER BY t.id`,
+  );
+  const title = String(resolvedName(catalogue, work, "title") || "");
+  const wordsOf = (name) => new Set(movementParts(name).text.split(" "));
+  for (const movement of workMovements(catalogue, work)) {
+    const said = wordsOf(movement.title);
+    const parts = tracksOf
+      .all(movement.id)
+      .map((row) => JSON.parse(row.evidence).hints || {})
+      .map((hints) => partOf(withoutComposer(hints.title, hints.composer), title, hints.work))
+      .filter(Boolean);
+    const nearly = (part) => said.intersection(wordsOf(part)).size >= said.size * 0.75;
+    if (!parts.length || parts.some(nearly) || hasManualEdits(catalogue, [movement.id]) || !elsewhere.get(work, JSON.stringify(movement.title))) continue;
+    // As most of them say it.
+    const [[name]] = [...Map.groupBy(parts, (part) => words(part)).values()].sort((a, b) => b.length - a.length);
+    new Metadata(catalogue).derived(movement.id, "title", name);
+  }
 }
 
 // One album's set that was filed as a work per composer (Liszt's

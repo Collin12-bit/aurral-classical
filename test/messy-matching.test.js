@@ -13,13 +13,14 @@ import { artistCredits, composersOf } from "../src/model/credits.js";
 import { classificationEvidence } from "../src/model/classify-evidence.js";
 import { splitTitle, stripWorkPrefix, withoutComposer, movementParts, catalogueSubject, workKey, provablyDifferent, movementTitle } from "../src/model/matching/titles.js";
 import { resolvedName } from "../src/model/matching/names.js";
-import { mapToMovements, sectionTitles, numberedPart } from "../src/model/matching/movements.js";
+import { mapToMovements, sectionTitles, numberedPart, workMovements } from "../src/model/matching/movements.js";
 import { recordTaggedLeaves } from "../src/model/matching/filing.js";
 import { mergeWork, mergeDuplicateAutoWorks } from "../src/model/matching/merges.js";
 import { besideTheirOriginals } from "../src/model/matching/tidy.js";
 import { autoMatchTaggedWorks } from "../src/model/auto-match.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
+import { migrations } from "../src/model/schema.js";
 import { reconcile, reconcileAlbum, classify } from "../src/model/reconcile.js";
 import { renderAlbumPresentation, workData } from "../src/model/presentation.js";
 import { catalogueNumber, wholeWorkName } from "../src/works.js";
@@ -2322,10 +2323,74 @@ test("matching: a symphony filed as its transcription, or titled with its number
   new Metadata(c).derived(again, "title", `${sixth}, S. 464 No. 6`);
   matchAll(c, ["sixth"]);
   assert.equal(resolvedName(c, workOn(c, "sixth")[0], "title"), sixth);
+  // Nor does it keep the names a transcription's movements left on it. A name
+  // no other work has is MusicBrainz's, and stays.
+  const metadata = new Metadata(c);
+  const [one, two] = workMovements(c, seventh);
+  c.audit("work.separate_transcriptions", seventh, {}, "admin");
+  metadata.derived(one.id, "title", "I. (Partial transcription) Poco sostenuto");
+  metadata.derived(two.id, "title", "II. Sempre piano");
+  matchAll(c, ["seventh"]);
+  assert.deepEqual(workMovementTitles(c, seventh), ["I. Poco sostenuto", "II. Sempre piano"]);
+  assert.deepEqual(workMovementTitles(c, fragment), ["I. (Partial transcription) Poco sostenuto"]);
   // Ives has S. numbers too, and keeps them.
   const ives = await catalogueWith(t, [albumOf("ives", "Charles Ives", ['Variations on "America", S. 140', "Symphony No. 2, S. 2"])]);
   matchAll(ives, ["ives", "ives"]);
   assert.match(resolvedName(ives, workOn(ives, "ives")[0], "title"), /S\. 140/);
+});
+
+test("matching: a work MusicBrainz names in Cyrillic alone goes by its track's title", async (t) => {
+  const c = await catalogueWith(t, [
+    albumOf("songs", "Mikhail Glinka", [["How sweet to be with you (Live)", "g1"], ["The Lark", "g2"]]),
+    albumOf("suite", "Mikhail Glinka", ["I. Allegro", "II. Largo"].map((m) => `Grand Sextet: ${m}`)),
+    albumOf("moscow", "Mikhail Glinka", ["Сомнение"]),
+  ]);
+  const ids = ["songs", "suite", "moscow"];
+  matchAll(c, ids);
+  const works = () => ids.flatMap((id) => workOn(c, id));
+  const before = works();
+  const [sweet, lark, sextet] = before;
+  const metadata = new Metadata(c);
+  for (const [work, title] of [[sweet, "Как сладко с тобою мне быть"], [lark, "The Lark (Жаворонок)"], [sextet, "Большой секстет"]]) metadata.derived(work, "title", title);
+  matchAll(c, ids);
+  assert.deepEqual(works(), before);
+  // A name readable in part stays, and so does one no file spells otherwise.
+  assert.deepEqual(before.map((work) => resolvedName(c, work, "title")), ["How sweet to be with you", "The Lark (Жаворонок)", "Grand Sextet", "Сомнение"]);
+});
+
+test("matching: a movement only replaced files played is listed once", async (t) => {
+  const winter = "Winterreise, S. 561";
+  const c = await catalogueWith(t, [
+    albumOf("box", "Franz Liszt", ["II. Die Nebensonnen", "III. Mut", "X. Das Wirtshaus"].map((m) => `${winter}: ${m}`)),
+    albumOf("gone", "Franz Liszt", [`${winter}: IV. Im Dorfe`]),
+  ]);
+  matchAll(c, ["box", "gone"]);
+  const [work] = workOn(c, "box");
+  assert.deepEqual(workOn(c, "gone"), [work]);
+  // As earlier versions left it: movements of the files the album had before,
+  // one under another name, on the same places; and one of a file that is gone.
+  const insert = (table, values) => c.db.prepare(`INSERT INTO ${table}(${Object.keys(values)}) VALUES (${Object.keys(values).map(() => "?")})`).run(...Object.values(values));
+  const rows = c.db.prepare("SELECT i.*,s.track_link_id AS track FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE json_extract(t.evidence,'$.albumId')='box' ORDER BY i.sequence").all();
+  for (const [n, title] of [[0, "II. Die Nebensonnen"], [1, "III. Courage"]]) {
+    const link = c.db.prepare("SELECT * FROM track_link WHERE id=?").get(rows[n].track);
+    const track = `old-${n}`;
+    insert("track_link", { ...link, id: track, core_id: track, file_id: track, state: "missing" });
+    insert("segment", { ...c.db.prepare("SELECT * FROM segment WHERE id=?").get(rows[n].segment_id), id: track, track_link_id: track });
+    const movement = c.createEntity("movement");
+    new Metadata(c).derived(movement, "title", title);
+    c.relate("movement", work, movement, { position: 20 + n });
+    insert("realization_item", { id: track, realization_id: rows[n].realization_id, movement_id: movement, segment_id: track, sequence: 20 + n, occurrence: 1 });
+  }
+  c.db.prepare("UPDATE track_link SET state='missing' WHERE json_extract(evidence,'$.albumId')='gone'").run();
+  assert.equal(workMovementTitles(c, work).length, 6);
+  for (const album of ["box", "gone"]) c.db.prepare("INSERT INTO album_source(album_id,files,signature,scanned_at) VALUES (?,'[]','s',1)").run(album);
+  // The upgrade has the album scanned again.
+  c.db.exec(migrations.find((migration) => migration.version === 13).sql);
+  assert.deepEqual(c.db.prepare("SELECT album_id AS id FROM album_source WHERE signature IS NULL").all().map((row) => row.id), ["box"]);
+  matchAll(c, ["box"]);
+  assert.deepEqual(workMovementTitles(c, work), ["II. Die Nebensonnen", "III. Mut", "IV. Im Dorfe", "X. Das Wirtshaus"]);
+  const listed = new Set(workMovements(c, work).map((m) => m.id));
+  assert.ok(c.db.prepare("SELECT movement_id AS id FROM realization_item").all().every((row) => listed.has(row.id)));
 });
 
 test("matching: one work under two titles is joined by MusicBrainz's work, its number, or a name everyone knows", async (t) => {

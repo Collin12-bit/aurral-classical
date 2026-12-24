@@ -484,8 +484,8 @@ Aurral artist page.
 - **Works**: the five with the most recordings, each with its catalogue number and
   nickname beneath and how many recordings you have. **See all** lists every one, 50 a
   page: ten or more are grouped by form, each group by catalogue number.
-- **Albums**: the albums in your Library with their music, newest first, with who plays
-  it. **See all** lists the rest past 12.
+- **Albums**: the albums in your Library with their music, newest first, each with its own
+  year and who plays it. **See all** lists the rest past 12.
 - **Live albums**: the live ones, when there are more than 12 albums in all.
 - **Biography**: the start of Aurral's biography of them; **More** opens the whole of it.
 - **Related composers**: up to six composers in your Library that Aurral finds similar.
