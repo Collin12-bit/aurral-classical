@@ -40,8 +40,9 @@ refuses to load a plugin that declares any. On 3.4.x, stay on Aurral Classical 3
 | Name order | Roles in the artist tag, as chips in order: type two letters to pick a role. Click the field to edit the order as text. Roles you leave out aren't included; empty means the default, `composers, arrangers, soloists, ensembles, conductors`. |
 | Separator | Between names: dash (the default, ` — `), semicolon, comma or slash. |
 | Custom separator | Optional. When filled in, it's used instead of the Separator. |
+| Names | How names are written in tags: in English (the default, Berlin Philharmonic) or as MusicBrainz lists them (Berliner Philharmoniker). Names in other alphabets are always written in Latin letters. By work and searches keep English names. |
 
-Changing Name order or either separator re-tags the Library in the new format over time (with
+Changing Name order, Names or either separator re-tags the Library in the new format over time (with
 automatic tagging on), or right away for an album with **Tag as classical**. A mistyped
 Name order stops tagging until it's fixed (Test says why); downloads keep working.
 
@@ -55,7 +56,7 @@ composer, and writes:
 | `ARTIST` | Composer — Arranger — Soloist — Ensemble — Conductor |
 | `COMPOSER` | The composers |
 | `WORK`, `MUSICBRAINZ_WORKID` | The Work performed (usually a movement) |
-| `ALBUMARTIST`, `MUSICBRAINZ_ALBUMARTISTID` | The album's credit on MusicBrainz. An album credited to one artist gets that artist's name in English (Pyotr Tchaikovsky, not Пётр Ильич Чайковский). A FLAC file's `ALBUM ARTIST`, if it has one, gets the same name |
+| `ALBUMARTIST`, `MUSICBRAINZ_ALBUMARTISTID` | The album's credit on MusicBrainz. An album credited to one artist gets that artist's name in English (Pyotr Tchaikovsky, not Пётр Ильич Чайковский), or as the Names setting says. A FLAC file's `ALBUM ARTIST`, if it has one, gets the same name |
 
 An album credited to several artists ("Chopin, Liszt; Argerich, Abbado") keeps the
 whole credit, so Aurral shows it on the page of each credited artist in your Library:
@@ -188,8 +189,8 @@ When the tags don't say which work a track belongs to, an admin can say it:
 asks for the work and suggests the catalogue's works as you type, as
 `Title — Composer`. It also takes a MusicBrainz work link, or any title, optionally
 followed by ` — Composer`. The plugin keeps the choice and reads it as the files'
-WORK tag; it writes nothing to them, so read-only folders work too. **Clear the work
-set by hand** goes back to the tags.
+WORK tag; it writes nothing to them, so read-only folders work too. The choice follows a
+file that is renamed or moved. **Clear the work set by hand** goes back to the tags.
 
 **Works on MusicBrainz**, in every album's menu, lists links to the album's own
 entry on musicbrainz.org (the release Aurral matched it to) and to each of its works,
@@ -565,7 +566,7 @@ backups and leaves the edited tags in your music files. To recover MusicBrainz
 credits after reinstalling, run **Remove classical tags** before tagging those
 files again. If the plugin tags them first, it saves the already-edited tags as
 the originals and uses that backup when you undo. If you customized **Name
-order** or **Separator**, restore those settings so the plugin can recognize the
+order**, **Separator** or **Names**, restore those settings so the plugin can recognize the
 credit it previously wrote.
 
 When the file still matches the plugin's tagging format and MusicBrainz has a
@@ -623,6 +624,20 @@ data folder. The By work catalogue is `model/classical.sqlite` there; deleting t
 `model` folder makes the plugin read the Library again from the start. Before an update
 changes the catalogue's format, the plugin copies it to `model/backups`, where it keeps
 the latest two copies.
+
+An older version can't read a catalogue a newer one has changed. To go back to one:
+
+1. Turn the plugin off in Aurral, and wait 15 minutes or restart Aurral, so nothing is
+   still using the catalogue.
+2. In the `model` folder, move `classical.sqlite`, `classical.sqlite-wal` and
+   `classical.sqlite-shm` somewhere else.
+3. Copy the newest file in `model/backups` to `model/classical.sqlite`. It is the
+   catalogue as the version before the last update left it.
+4. Install the older version and turn it on.
+
+Favourites, recordings picked and changes made on the admin page since the copy are lost.
+Without a copy, leave step 3 out: the older version reads the Library again from the
+start.
 
 If a file nothing else could make again is damaged (`originals.json`, `fills.json`,
 `excluded.json`, `fill-excluded.json`, `model/manual-works.json`), the plugin leaves it

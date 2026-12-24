@@ -32,9 +32,9 @@ export const TAG_FIELDS = ["artist", "albumArtist", "albumArtistSpaced", "albumA
 // as well as its ALBUMARTIST; 5: albums credited to several keep every
 // credited artist, and files version 3 or 4 reduced to one get them back).
 const TAGGING_VERSION = 5;
-// The artist tag's format: the Name order and Separator settings. A file
-// tagged in another format is tagged again by the Library pass.
-const formatOf = (resolver) => JSON.stringify([resolver.order, resolver.separator]);
+// The artist tag's format: the Name order, Separator and Names settings. A
+// file tagged in another format is tagged again by the Library pass.
+const formatOf = (resolver) => JSON.stringify([resolver.order, resolver.separator, ...(resolver.localNames ? ["local"] : [])]);
 const DEFAULT_FORMAT = JSON.stringify([parseOrder(""), parseSeparator("")]);
 const outdated = (record, format = DEFAULT_FORMAT) =>
   maybeUnanswered(record) || record && (record.status === "tagged" || record.status === "unchanged") && ((record.v ?? 1) < TAGGING_VERSION || (record.fmt ?? DEFAULT_FORMAT) !== format);

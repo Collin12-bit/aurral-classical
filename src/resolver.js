@@ -159,6 +159,7 @@ export class ClassicalResolver {
     checkArtistGenres = true,
     separator = " — ",
     listSeparator = " / ",
+    localNames = false,
     order = DEFAULT_ORDER,
     maxSoloists = 4,
     maxArtistSoloists = 4,
@@ -181,6 +182,7 @@ export class ClassicalResolver {
     this.checkArtistGenres = checkArtistGenres;
     this.separator = separator;
     this.listSeparator = listSeparator;
+    this.localNames = localNames;
     this.order = [...order];
     this.maxSoloists = maxSoloists;
     this.maxArtistSoloists = maxArtistSoloists;
@@ -265,6 +267,12 @@ export class ClassicalResolver {
     return ClassicalResolver.bestEnglishAlias(aliases)?.name ?? null;
   }
 
+  // The same resolver, giving names in English whatever the Names setting
+  // says: for the catalogue and searches, which go by them.
+  inEnglish() {
+    return this.localNames ? Object.create(this, { localNames: { value: false } }) : this;
+  }
+
   async englishName(artist) {
     return (await this.englishNames(artist))[0];
   }
@@ -274,6 +282,7 @@ export class ClassicalResolver {
     const id = artist.id;
     const name = artist.name || "";
     const sortName = artist["sort-name"] || artist.sort_name || "";
+    if (this.localNames && name && isLatin(name)) return [name, sortName || null];
     const override = [id, name, sortName]
       .filter((key) => key && Object.hasOwn(this.knownNames, key))
       .map((key) => this.knownNames[key])[0];

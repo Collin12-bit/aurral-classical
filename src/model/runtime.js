@@ -534,6 +534,8 @@ function refreshDerived(ctx, catalogue) {
 
 export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, crawl = true, batchSize = 200, checkpointMs = 10_000, sliceMs = SLICE_MS } = {}) {
   useOwnCredit(ctx.settings);
+  // The catalogue's names are in English, whatever the Names setting says.
+  if (ctx.resolver?.localNames) ctx = { ...ctx, resolver: ctx.resolver.inEnglish() };
   const catalogue = await openCatalogue(modelFolder(ctx));
   // Background work may wait for another writer; a minute, not the
   // 5 seconds an album page can afford.

@@ -314,6 +314,21 @@ test("changing Name order or Separator has the Library pass tag files again in t
   assert.equal(readTags(file).artist, EXPECTED_ARTIST);
 });
 
+test("the Names setting writes names as MusicBrainz lists them, and tags the Library again when it changes", async () => {
+  const setting = JSON.parse(await fs.readFile(new URL("../manifest.json", import.meta.url), "utf8")).settings.find((entry) => entry.key === "names");
+  const [english, local] = setting.options.map((option) => option.value);
+  const file = await copyFixture("sine.flac", path.join(folders.libraryFolder, "names.flac"));
+  await plugin.scheduled(input());
+  assert.equal(readTags(file).artist, EXPECTED_ARTIST);
+  const { mtimeMs } = await fs.stat(file);
+  await plugin.scheduled(input({ settings: { ...baseSettings, names: english } }));
+  assert.equal((await fs.stat(file)).mtimeMs, mtimeMs, "the default is what a file tagged before the setting has");
+  await plugin.scheduled(input({ settings: { ...baseSettings, names: local } }));
+  assert.equal(readTags(file).artist, EXPECTED_ARTIST.replace("Berlin Philharmonic", "Berliner Philharmoniker"));
+  await plugin.scheduled(input());
+  assert.equal(readTags(file).artist, EXPECTED_ARTIST);
+});
+
 test("Name order is chips: the default and the suggestions are the plugin's own roles", async () => {
   const manifest = JSON.parse(await fs.readFile(new URL("../manifest.json", import.meta.url), "utf8"));
   const setting = manifest.settings.find((entry) => entry.key === "nameOrder");

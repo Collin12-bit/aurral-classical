@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { Metadata } from "./metadata.js";
+import { followPicks } from "./picks.js";
 import { prepared as prepareOnce, transaction, untilChanged } from "./database.js";
 import { catalogueNumber, catalogueOwner, catalogueOwners, cataloguePiece, foldedCatalogue, tidyName, wholeWorkName } from "../works.js";
 import { ENSEMBLE, artistCredits, composersOf } from "./credits.js";
@@ -663,7 +664,9 @@ function candidates(
     // A stray's own match is as wrong as its tag: its neighbour's work, less
     // the movement.
     const beside = strays.has(row.id) && providerMatches.get(strays.get(row.id).like);
-    const offered = strays.has(row.id) ? beside && { ...beside, movement: null, leafWorkId: null } : providerMatches.get(row.id);
+    // A work set by hand is the one whatever MusicBrainz or the title says.
+    const chosen = tagged.manualWork ? clean(tagged.work) : "";
+    const offered = chosen ? null : strays.has(row.id) ? beside && { ...beside, movement: null, leafWorkId: null } : providerMatches.get(row.id);
     const own = offered ? trackSubject(tagged) : "";
     // Nor a collection of works ("The Well-Tempered Clavier, BWV 846–893")
     // for a track whose own heading names one of them ("…, BWV 855: I.
@@ -672,7 +675,10 @@ function candidates(
     const inCollection = offered && CATALOGUE_RANGE.test(clean(offered.work)) && catalogueSubject(heading) && !CATALOGUE_RANGE.test(heading);
     const provider = (offered && own && provablyDifferent(own, catalogueSubject(clean(offered.work)))) || inCollection || (offered && transcribed(tagged, clean(offered.work))) || (offered && note && !ARRANGEMENT.test(offered.work)) ? null : offered;
     const local = proposedWork(hints, true);
-    const proposal = provider
+    const fromTag = chosen && proposedWork(hints, false);
+    const proposal = chosen
+      ? fromTag?.evidence === "work-tag" ? fromTag : { title: chosen, evidence: "work-tag" }
+      : provider
       ? {
           // The tags' own title wins when it names the same catalogue number.
           title:
@@ -3393,8 +3399,21 @@ export function mergeIntoOriginal(catalogue, keep, drop, actor, { addMissing = f
   return Boolean(mergeWork(catalogue, keep, drop, actor, { addMissing }));
 }
 
+// Tracks put in a work by hand (Set classical work…) stay in a work of that
+// name, whatever their titles or their album's other tracks say.
+const byHand = (evidence) => Boolean((typeof evidence === "string" ? JSON.parse(evidence) : evidence)?.hints?.manualWork);
+function apartByHand(catalogue, a, b) {
+  const held = catalogue.db.prepare(
+    `SELECT 1 FROM realization r CROSS JOIN realization_item i ON i.realization_id=r.id CROSS JOIN segment s ON s.id=i.segment_id CROSS JOIN track_link t ON t.id=s.track_link_id
+     WHERE r.work_id IN (?,?) AND json_extract(t.evidence,'$.hints.manualWork') LIMIT 1`,
+  );
+  if (!held.get(a, b)) return false;
+  const [one, two] = [a, b].map((id) => String(resolvedName(catalogue, id, "title") || ""));
+  return words(one) !== words(two) && !sameCatalogue(one, two);
+}
+
 export function mergeWork(catalogue, keep, drop, actor, { addMissing = false, loose = false, mapping = mergeMapping(catalogue, keep, drop, addMissing, loose) } = {}) {
-  if (!mapping) return false;
+  if (!mapping || apartByHand(catalogue, keep, drop)) return false;
   const map = new Map(mapping.dropMovements.map((m, i) => [m.id, mapping.mapped[i]]));
   const added = [];
   const db = catalogue.db;
@@ -4062,7 +4081,8 @@ function strayWorkTags(rows) {
       words(before.work) === words(after.work) &&
       [before, after].every((other) => words(other.title.head) === words(head)) &&
       nameOf(before.work) === nameOf(head) && nameOf(track.work) !== nameOf(head) &&
-      provablyDifferent(catalogueSubject(track.work), catalogueSubject(before.work))
+      provablyDifferent(catalogueSubject(track.work), catalogueSubject(before.work)) &&
+      !track.hints.manualWork
     )
       strays.set(track.id, { hints: { ...track.hints, work: `${before.work}: ${tail}`, workId: "" }, like: before.id });
   }
@@ -4405,6 +4425,8 @@ function repairMisreadNumbers(catalogue, albumId, actor) {
 
 // Tracks of one album taken off a work, so matching files them again.
 function takeOut(catalogue, work, items, action, albumId, actor) {
+  items = items.filter((item) => !byHand(item.evidence));
+  if (!items.length) return;
   const db = catalogue.db;
   const played = db.prepare("SELECT 1 FROM realization_item WHERE movement_id=? LIMIT 1");
   transaction(db, () => {
@@ -4961,7 +4983,7 @@ function repairCompletionSplits(catalogue, albumId, actor) {
       continue;
     const order = works.map((work, i) => ({ work, realization: realizations[i][0] })).sort((a, b) => a.realization.first - b.realization.first);
     const [keep, ...drops] = order;
-    if (drops.some(({ work }) => !compatibleAutoWorks(catalogue, keep.work, work))) continue;
+    if (drops.some(({ work }) => !compatibleAutoWorks(catalogue, keep.work, work) || apartByHand(catalogue, keep.work, work))) continue;
     transaction(db, () => {
       const now = Date.now();
       for (const drop of drops) {
@@ -5922,5 +5944,6 @@ export function autoMatchTaggedWorks(
   // One performance on several releases, stored once its performers are known.
   linkReissues(catalogue, { albumId });
   resolveSettledReviews(catalogue, albumId, actor);
+  if (created) followPicks(catalogue);
   return { created, candidates: groups.length };
 }

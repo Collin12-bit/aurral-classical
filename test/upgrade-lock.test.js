@@ -147,6 +147,21 @@ test("the copies made before the last two upgrades are kept, and older ones go",
   assert.equal((await backups(folder)).length, 4);
 });
 
+// The README's way back to an older version.
+test("the newest copy, put in the catalogue's place, is the catalogue the older version left", async (t) => {
+  const folder = await oldCatalogue(t);
+  (await openDatabase(folder)).db.close();
+  await assert.rejects(openDatabase(folder, v4), /newer than supported 4; restore a compatible backup/);
+  const [copy] = await backups(folder);
+  for (const end of ["", "-wal", "-shm"]) await fs.rm(path.join(folder, `classical.sqlite${end}`), { force: true });
+  await fs.copyFile(path.join(folder, "backups", copy), path.join(folder, "classical.sqlite"));
+  const { db } = await openDatabase(folder, v4);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM bulk").get().n, 40);
+  db.close();
+  // And the newer version upgrades it once more.
+  (await openDatabase(folder)).db.close();
+});
+
 test("upgrade: history nothing reads is dropped and the file shrinks; what matching goes by stays", async (t) => {
   const folders = await tempFolders();
   t.after(() => fs.rm(folders.root, { recursive: true, force: true }));

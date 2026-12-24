@@ -26,6 +26,7 @@ rules a change must keep.
 | `src/model/people-pages.js`, `src/model/performers.js` | Performer pages (`people/…`), and the sections on an Aurral artist page (`sections.artist`); who performs on the recordings in the Library |
 | `src/model/go-to-work.js` | **Go to work** in a track's menu |
 | `src/model/home-pages.js`, `src/model/forms.js` | The home page (`home`) and its lists of composers and forms (`browse/…`); a work's form, from its title unless the catalogue has one |
+| `src/model/manual-work-store.js`, `src/model/picks.js` | What people chose, kept through changes to the Library: works set by hand (`model/manual-works.json`, by file path) and picks, each followed to the files or recording they are now |
 | `src/model/library-summary.js` | What the home page and its lists show, worked out by the background worker after the catalogue changes and kept in `library_summary`, since a page has 5 seconds. Raise its `VERSION` when a rule or the shape changes |
 | `src/model/work-facts.js` | A work's catalogue numbers, key, nickname and form, read from its title when shown unless the catalogue has its own |
 | `src/model/search.js`, `src/search/engine.js`, `src/search/normalize.js` | Aurral's search (`search`): works and composers from an index the model worker rebuilds; a search only reads it, and reads what a result says from the catalogue |

@@ -42,6 +42,10 @@ export function separatorFrom(settings) {
   return parseSeparator(custom.trim() ? custom : settings?.separatorChoice);
 }
 
+// The Names dropdown: names as MusicBrainz lists them ("Berliner
+// Philharmoniker") where they are in Latin letters. English otherwise.
+export const localNamesFrom = (settings) => settings?.names === "local";
+
 export function compareCount(settings) {
   const n = Math.round(Number(settings.compareCount));
   return Number.isFinite(n) && n > 0 ? Math.min(n, 25) : DEFAULT_COMPARE_COUNT;

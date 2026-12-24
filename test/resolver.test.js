@@ -258,6 +258,21 @@ test("search hint and ended aliases ignored", () => {
   );
 });
 
+test("with names as MusicBrainz lists them, only other alphabets are put in Latin letters", async () => {
+  const chopin = artist("chop", "Fryderyk Chopin", "Chopin, Fryderyk");
+  const shost = artist("shos", "Дмитрий Дмитриевич Шостакович", "Shostakovich, Dmitri Dmitriyevich");
+  const entities = { ...symphony(), "artist:chop": { aliases: [{ name: "Frédéric Chopin", locale: "en", primary: true }] }, "artist:shos": { aliases: [{ name: "Dmitri Shostakovich", locale: "en", primary: true }] } };
+  const [local] = resolver(entities, { localNames: true, knownNames: undefined });
+  assert.equal((await local.resolve("rec")).artist, "Ludwig van Beethoven — Berliner Philharmoniker — Herbert von Karajan");
+  assert.equal(await local.englishName(chopin), "Fryderyk Chopin");
+  assert.equal(await local.englishName(shost), "Dmitri Shostakovich");
+  // The catalogue and searches keep to English.
+  const english = local.inEnglish();
+  assert.equal((await english.resolve("rec")).artist, "Ludwig van Beethoven — Berlin Philharmonic — Herbert von Karajan");
+  assert.equal(await english.englishName(chopin), "Frédéric Chopin");
+  assert.equal(await local.englishName(chopin), "Fryderyk Chopin");
+});
+
 test("known names by id and by name", async () => {
   const [r] = resolver({}, { knownNames: { "id-1": "By ID", "Сергей Сергеевич Прокофьев": "Sergei Prokofiev" } });
   assert.equal(await r.englishName(artist("id-1", "Whatever")), "By ID");

@@ -12,7 +12,8 @@ import { ModelJobs } from "./jobs.js";
 import { reconcileAlbum, classify, liftAlbumMajority } from "./reconcile.js";
 import { autoMatchTaggedWorks } from "./auto-match.js";
 import { IDENTIFY, queueAlbumIdentification } from "./identify-queue.js";
-import { keptManualWork, readManualWorks, withManualWork } from "./manual-work-store.js";
+import { followPicks } from "./picks.js";
+import { followMovedFiles, keptManualWork, readManualWorks, withManualWork } from "./manual-work-store.js";
 
 export const modelFolder = (ctx) => path.join(ctx.dataFolder, "model");
 export const ALBUM_SCAN = "album_scan";
@@ -397,10 +398,12 @@ export async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, {
     const album = String(input.albumId);
     const instance = catalogueInstance(catalogue);
     // Works set by hand for these files (Set classical work…).
-    const manual = await readManualWorks(ctx).catch((error) => {
-      ctx.log?.(`Works set by hand stay as last read: ${error.message}`);
-      return null;
-    });
+    const manual = await readManualWorks(ctx)
+      .then((all) => (input.remove ? all : followMovedFiles(ctx, catalogue, input.files, all)))
+      .catch((error) => {
+        ctx.log?.(`Works set by hand stay as last read: ${error.message}`);
+        return null;
+      });
     const withoutFills = ownFills(ctx);
     let cursor = job.progress.cursor || 0;
     let chunks = job.progress.chunks || 0;
@@ -497,13 +500,31 @@ const manualKey = (hints) => (hints?.manualWork ? JSON.stringify([hints.work || 
 function releaseManualChanges(catalogue, album, collected) {
   const db = catalogue.db;
   const stored = db.prepare("SELECT id,evidence FROM track_link WHERE core_id=? AND state!='missing' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?");
-  const items = db.prepare("SELECT i.id FROM realization_item i JOIN segment s ON s.id=i.segment_id WHERE s.track_link_id=?");
+  const items = db.prepare("SELECT i.id,r.work_id AS work FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN realization r ON r.id=i.realization_id WHERE s.track_link_id=?");
+  const left = new Set();
   for (const evidence of collected) {
     for (const link of stored.all(String(evidence.coreId), album)) {
       if (manualKey(JSON.parse(link.evidence).hints) === manualKey(evidence.hints)) continue;
-      for (const item of items.all(link.id)) catalogue.detachItem(item.id, { dropRecording: true });
+      for (const item of items.all(link.id)) {
+        catalogue.detachItem(item.id, { dropRecording: true });
+        left.add(item.work);
+      }
     }
   }
+  if (!left.size) return;
+  // Nor is an album looked up on MusicBrainz again for tracks it was looked up
+  // for before.
+  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed') AND CAST(json_extract(input,'$.albumId') AS TEXT)=?").run(IDENTIFY, album);
+  // Matching doesn't make a work again that an album made and has no track of
+  // any more: someone took them out. Here only the work set by hand did, and
+  // clearing it, or setting it again, makes the work again.
+  const holds = db.prepare(
+    `SELECT 1 FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+     WHERE r.work_id=? AND t.state='active' AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=? LIMIT 1`,
+  );
+  for (const work of left)
+    if (!holds.get(work, album))
+      db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND record_kind='album-work' AND state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?").run(work, album);
 }
 
 function commitAlbum(catalogue, job, instance, collected, offline) {
@@ -538,6 +559,7 @@ function commitAlbum(catalogue, job, instance, collected, offline) {
       queueAlbumIdentification(catalogue, album, { priority: input.priority || 0 });
     }
   }
+  followPicks(catalogue);
   if (input.remove) db.prepare("DELETE FROM album_source WHERE album_id=?").run(album);
   else
     db.prepare(

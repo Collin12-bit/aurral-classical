@@ -73,6 +73,16 @@
       "label": "Custom separator",
       "type": "text",
       "help": "Optional. When filled in, it's used instead of the Separator above."
+    },
+    {
+      "key": "names",
+      "label": "Names",
+      "type": "select",
+      "help": "How names are written in tags. Names in other alphabets are always written in Latin letters.",
+      "options": [
+        { "value": "english", "label": "In English (default)" },
+        { "value": "local", "label": "As MusicBrainz lists them" }
+      ]
     }
   ],
   "test": true,

@@ -36,56 +36,6 @@ export async function backupDatabase(db, destination) {
   return destination;
 }
 
-// Offline operation only: caller must stop every plugin process first.
-export async function restoreDatabase(
-  backupFile,
-  databaseFile,
-  { offline = false, maxVersion = SCHEMA_VERSION } = {},
-) {
-  if (!offline)
-    throw new Error("Stop all plugin processes before restoring the database");
-  if (path.resolve(backupFile) === path.resolve(databaseFile))
-    throw new Error("Restore source and destination must differ");
-  const { DatabaseSync } = await import("node:sqlite");
-  const source = new DatabaseSync(backupFile, { readOnly: true });
-  try {
-    validateDatabase(source);
-    if (source.prepare("PRAGMA user_version").get().user_version > maxVersion)
-      throw new Error("Backup is newer than the requested plugin version");
-    // Online backup reads a consistent source, even when its source uses WAL.
-    const staged = `${databaseFile}.${randomUUID()}.restore`;
-    await backupDatabase(source, staged);
-    try {
-      // Preserve the previous target if staging/replacement fails after an unclean shutdown.
-      // A successful checkpoint makes its main file independent of the old WAL sidecars.
-      try {
-        await fs.access(databaseFile);
-        const previous = new DatabaseSync(databaseFile);
-        try {
-          const checkpoint = previous
-            .prepare("PRAGMA wal_checkpoint(TRUNCATE)")
-            .get();
-          if (checkpoint.busy)
-            throw new Error(
-              "Database is still in use; offline restore refused",
-            );
-        } finally {
-          previous.close();
-        }
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-      }
-      await fs.rm(`${databaseFile}-wal`, { force: true });
-      await fs.rm(`${databaseFile}-shm`, { force: true });
-      await fs.rename(staged, databaseFile);
-    } finally {
-      await fs.rm(staged, { force: true });
-    }
-  } finally {
-    source.close();
-  }
-}
-
 // A full integrity check reads the whole file, seconds on a large library,
 // and each plugin process would pay it on its first request: long enough for
 // that request to time out. Opening never runs it. Migrations and backups

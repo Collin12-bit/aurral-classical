@@ -4014,7 +4014,7 @@ var require_byteVector = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ByteVector = exports.Encoding = exports.StringType = void 0;
     var IConv = require_lib();
-    var fs15 = __require("fs");
+    var fs16 = __require("fs");
     var utils_1 = require_utils();
     var StringType2;
     (function(StringType3) {
@@ -4237,7 +4237,7 @@ var require_byteVector = __commonJS({
        */
       static fromPath(path17) {
         utils_1.Guards.truthy(path17, "path");
-        const fileBuffer = fs15.readFileSync(path17);
+        const fileBuffer = fs16.readFileSync(path17);
         return _ByteVector.fromByteArray(fileBuffer);
       }
       /**
@@ -5252,7 +5252,7 @@ var require_stream = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Stream = exports.SeekOrigin = void 0;
-    var fs15 = __require("fs");
+    var fs16 = __require("fs");
     var utils_1 = require_utils();
     var byteVector_1 = require_byteVector();
     var SeekOrigin;
@@ -5267,14 +5267,14 @@ var require_stream = __commonJS({
         this._canWrite = canWrite;
         this._fd = fd;
         this._position = 0;
-        this._length = fs15.fstatSync(fd).size;
+        this._length = fs16.fstatSync(fd).size;
       }
       static createAsRead(path17) {
-        const fd = fs15.openSync(path17, "r");
+        const fd = fs16.openSync(path17, "r");
         return new _Stream(fd, false);
       }
       static createAsReadWrite(path17) {
-        const fd = fs15.openSync(path17, "r+");
+        const fd = fs16.openSync(path17, "r+");
         return new _Stream(fd, true);
       }
       // #endregion
@@ -5300,11 +5300,11 @@ var require_stream = __commonJS({
       // #region Public Methods
       /** @inheritDoc */
       close() {
-        fs15.closeSync(this._fd);
+        fs16.closeSync(this._fd);
       }
       /** @inheritDoc */
       read(buffer, bufferOffset, length) {
-        const bytes = fs15.readSync(this._fd, buffer, bufferOffset, length, this._position);
+        const bytes = fs16.readSync(this._fd, buffer, bufferOffset, length, this._position);
         this._position += bytes;
         return bytes;
       }
@@ -5332,7 +5332,7 @@ var require_stream = __commonJS({
         if (length === this._length) {
           return;
         }
-        fs15.ftruncateSync(this._fd, length);
+        fs16.ftruncateSync(this._fd, length);
         this._length = length;
         if (this._position > this._length) {
           this._position = this._length;
@@ -5347,7 +5347,7 @@ var require_stream = __commonJS({
           throw new Error("Invalid operation: this stream is a read-only stream");
         }
         const origLength = this._length;
-        const bytes = fs15.writeSync(this._fd, buffer, bufferOffset, length, this._position);
+        const bytes = fs16.writeSync(this._fd, buffer, bufferOffset, length, this._position);
         this._position += bytes;
         if (this._position > origLength) {
           this._length = this._position;
@@ -35910,6 +35910,7 @@ var ClassicalResolver = class _ClassicalResolver {
     checkArtistGenres = true,
     separator = " \u2014 ",
     listSeparator = " / ",
+    localNames = false,
     order: order2 = DEFAULT_ORDER,
     maxSoloists = 4,
     maxArtistSoloists = 4,
@@ -35928,6 +35929,7 @@ var ClassicalResolver = class _ClassicalResolver {
     this.checkArtistGenres = checkArtistGenres;
     this.separator = separator;
     this.listSeparator = listSeparator;
+    this.localNames = localNames;
     this.order = [...order2];
     this.maxSoloists = maxSoloists;
     this.maxArtistSoloists = maxArtistSoloists;
@@ -35999,6 +36001,11 @@ var ClassicalResolver = class _ClassicalResolver {
   static pickEnglishAlias(aliases) {
     return _ClassicalResolver.bestEnglishAlias(aliases)?.name ?? null;
   }
+  // The same resolver, giving names in English whatever the Names setting
+  // says: for the catalogue and searches, which go by them.
+  inEnglish() {
+    return this.localNames ? Object.create(this, { localNames: { value: false } }) : this;
+  }
   async englishName(artist) {
     return (await this.englishNames(artist))[0];
   }
@@ -36007,6 +36014,7 @@ var ClassicalResolver = class _ClassicalResolver {
     const id = artist.id;
     const name = artist.name || "";
     const sortName2 = artist["sort-name"] || artist.sort_name || "";
+    if (this.localNames && name && isLatin(name)) return [name, sortName2 || null];
     const override = [id, name, sortName2].filter((key) => key && Object.hasOwn(this.knownNames, key)).map((key) => this.knownNames[key])[0];
     if (!name && !override) return [null, null];
     let aliases = artist.aliases;
@@ -36364,6 +36372,7 @@ function separatorFrom(settings) {
   const custom = String(settings?.separator ?? "");
   return parseSeparator(custom.trim() ? custom : settings?.separatorChoice);
 }
+var localNamesFrom = (settings) => settings?.names === "local";
 function slskdSettings(settings) {
   const url = String(settings.slskdUrl || "").trim().replace(/\/+$/, "");
   const apiKey = String(settings.slskdApiKey || "").trim();
@@ -37733,6 +37742,38 @@ var Metadata = class {
   }
 };
 
+// src/model/picks.js
+var TRACKS = `SELECT t.state,json_extract(t.evidence,'$.path') AS path,lower(json_extract(t.evidence,'$.recordingMbid')) AS recording,
+  lower(trim(json_extract(t.evidence,'$.album'))) AS album,json_extract(t.evidence,'$.discNumber') AS disc,json_extract(t.evidence,'$.trackNumber') AS number,
+  json_extract(t.evidence,'$.durationMs') AS ms
+  FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE i.realization_id=?`;
+var same = (a, b) => Math.abs(a.ms - b.ms) <= 2e3 && (a.path && a.path === b.path || a.recording && a.recording === b.recording || a.album && a.album === b.album && a.number != null && a.number === b.number && (a.disc ?? 1) === (b.disc ?? 1));
+function followPicks(c) {
+  const db = c.db;
+  const lost = db.prepare(
+    `SELECT p.id,r.work_id AS work FROM (SELECT picked_realization_id AS id FROM user_work_state WHERE picked_realization_id IS NOT NULL UNION SELECT realization_id FROM admin_work_pick) p
+       JOIN realization r ON r.id=p.id WHERE NOT EXISTS (SELECT 1 FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE i.realization_id=p.id AND t.state='active')`
+  ).all();
+  if (!lost.length) return 0;
+  const others = db.prepare("SELECT id FROM realization WHERE work_id=? AND id!=?");
+  const tracksOf2 = db.prepare(TRACKS);
+  let followed = 0;
+  for (const { id, work } of lost) {
+    const old = tracksOf2.all(id);
+    const found = others.all(work, id).map((other) => {
+      const tracks = tracksOf2.all(other.id).filter((track) => track.state === "active");
+      return { id: other.id, held: old.filter((track) => tracks.some((one) => same(track, one))).length };
+    }).filter((other) => other.held * 2 > old.length).sort((a, b) => b.held - a.held);
+    if (!found.length || found[1]?.held === found[0].held) continue;
+    transaction(db, () => {
+      db.prepare("UPDATE user_work_state SET picked_realization_id=? WHERE picked_realization_id=?").run(found[0].id, id);
+      db.prepare("UPDATE admin_work_pick SET realization_id=? WHERE realization_id=?").run(found[0].id, id);
+    });
+    followed++;
+  }
+  return followed;
+}
+
 // src/works.js
 var SUFFIX = "(?:[a-z]{1,3}(?![a-z]))?";
 var CATALOGUES = [
@@ -38858,7 +38899,7 @@ function reissueState(c) {
   return { linked, unlinked };
 }
 function groupRecordings(recordings, state = null) {
-  const same5 = (a, b) => {
+  const same6 = (a, b) => {
     if (state && a.performanceId && b.performanceId && a.performanceId !== b.performanceId) {
       const key = performancePair(a.performanceId, b.performanceId);
       if (state.linked.has(key)) return true;
@@ -38870,7 +38911,7 @@ function groupRecordings(recordings, state = null) {
   const ofWork = /* @__PURE__ */ new Map();
   for (const recording of recordings) {
     if (!ofWork.has(recording.workId)) ofWork.set(recording.workId, []);
-    const group = ofWork.get(recording.workId).find((g) => g.realizations.some((other) => same5(recording, other)));
+    const group = ofWork.get(recording.workId).find((g) => g.realizations.some((other) => same6(recording, other)));
     if (group) group.realizations.push(recording);
     else {
       const alone = { key: recording.id, realizations: [recording] };
@@ -39612,9 +39653,9 @@ function saidAgain(tracks) {
   if (ordered.length < 3 || ordered.some((track, i) => i && !followsOn(ordered[i - 1], track))) return false;
   const named = [...Map.groupBy(ordered, pieceName).values()];
   if (named.length < ordered.length - 1) return false;
-  return named.every((same5) => {
-    const lengths = same5.map((track) => Number(track.evidence.durationMs) || 0);
-    return same5.length === 1 || Math.min(...lengths) < Math.max(...lengths) * 0.95;
+  return named.every((same6) => {
+    const lengths = same6.map((track) => Number(track.evidence.durationMs) || 0);
+    return same6.length === 1 || Math.min(...lengths) < Math.max(...lengths) * 0.95;
   });
 }
 var UNNAMED = /^\[?(?:unknown|anonymous|anon\.?)\]?$/i;
@@ -39795,13 +39836,15 @@ function candidates(catalogue, albumId = null, allowStructuredTitles = false, pr
     const composer = composerOf(tagged, row3.evidence.albumId);
     const hints = { ...tagged, composer, title: withoutComposer(tagged.title, composer) };
     const beside = strays.has(row3.id) && providerMatches.get(strays.get(row3.id).like);
-    const offered = strays.has(row3.id) ? beside && { ...beside, movement: null, leafWorkId: null } : providerMatches.get(row3.id);
+    const chosen = tagged.manualWork ? clean2(tagged.work) : "";
+    const offered = chosen ? null : strays.has(row3.id) ? beside && { ...beside, movement: null, leafWorkId: null } : providerMatches.get(row3.id);
     const own = offered ? trackSubject(tagged) : "";
     const heading = splitTitle(withoutComposer(tagged.title, tagged.composer)).head || "";
     const inCollection = offered && CATALOGUE_RANGE.test(clean2(offered.work)) && catalogueSubject(heading) && !CATALOGUE_RANGE.test(heading);
     const provider = offered && own && provablyDifferent(own, catalogueSubject(clean2(offered.work))) || inCollection || offered && transcribed(tagged, clean2(offered.work)) || offered && note && !ARRANGEMENT.test(offered.work) ? null : offered;
     const local = proposedWork(hints, true);
-    const proposal = provider ? {
+    const fromTag = chosen && proposedWork(hints, false);
+    const proposal = chosen ? fromTag?.evidence === "work-tag" ? fromTag : { title: chosen, evidence: "work-tag" } : provider ? {
       // The tags' own title wins when it names the same catalogue number.
       title: local && sameCatalogue(local.title, provider.work) ? local.title : (
         // No English name on MusicBrainz ("Präludium und Fughetta
@@ -41404,7 +41447,7 @@ function foldRepeatedMovements(catalogue, work, existing, setSubject, actor) {
       })[0] || ""
     ])
   );
-  const same5 = (a, b) => {
+  const same6 = (a, b) => {
     if (trackNumber.get(a.id) && trackNumber.get(b.id) && trackNumber.get(a.id) !== trackNumber.get(b.id)) return false;
     const [pa, pb] = [pieceNumber(a.title, setSubject), pieceNumber(b.title, setSubject)];
     if (pa != null && pb != null && pa !== pb) return false;
@@ -41427,7 +41470,7 @@ function foldRepeatedMovements(catalogue, work, existing, setSubject, actor) {
   }
   let split = null;
   if (runs.length === 1 && runs[0].by.length === 1) {
-    const restart = existing.findIndex((m, i) => i > 0 && same5(existing[0], m));
+    const restart = existing.findIndex((m, i) => i > 0 && same6(existing[0], m));
     if (restart < 1 || existing.length % restart) return false;
     split = runs[0].by[0];
     runs = [];
@@ -41449,7 +41492,7 @@ function foldRepeatedMovements(catalogue, work, existing, setSubject, actor) {
     if (split && run.movements.length !== first.movements.length) return false;
     let from = 0;
     for (const movement of run.movements) {
-      const match2 = first.movements.findIndex((m, i) => i >= from && same5(m, movement));
+      const match2 = first.movements.findIndex((m, i) => i >= from && same6(m, movement));
       if (match2 < 0) return false;
       pairs.push([movement.id, first.movements[match2].id]);
       from = match2 + 1;
@@ -41503,10 +41546,10 @@ var hasManualEdits = (catalogue, ids) => ids.some(
 );
 function transferIdentities(db, keep, drop) {
   for (const row3 of db.prepare("SELECT * FROM external_identity WHERE entity_id=?").all(drop)) {
-    const same5 = db.prepare("SELECT state FROM external_identity WHERE entity_id=? AND provider=? AND record_kind=? AND record_id=?").get(keep, row3.provider, row3.record_kind, row3.record_id);
-    if (same5) {
+    const same6 = db.prepare("SELECT state FROM external_identity WHERE entity_id=? AND provider=? AND record_kind=? AND record_id=?").get(keep, row3.provider, row3.record_kind, row3.record_id);
+    if (same6) {
       db.prepare("DELETE FROM external_identity WHERE entity_id=? AND provider=? AND record_kind=? AND record_id=?").run(drop, row3.provider, row3.record_kind, row3.record_id);
-      if (row3.state === "active" && same5.state !== "active")
+      if (row3.state === "active" && same6.state !== "active")
         db.prepare("UPDATE external_identity SET state='active' WHERE entity_id=? AND provider=? AND record_kind=? AND record_id=?").run(keep, row3.provider, row3.record_kind, row3.record_id);
     } else
       db.prepare("UPDATE external_identity SET entity_id=? WHERE entity_id=? AND provider=? AND record_kind=? AND record_id=?").run(keep, drop, row3.provider, row3.record_kind, row3.record_id);
@@ -41677,8 +41720,18 @@ function mergeIntoOriginal(catalogue, keep, drop, actor, { addMissing = false } 
   if (keep === drop || !auto(keep) || !auto(drop)) return false;
   return Boolean(mergeWork(catalogue, keep, drop, actor, { addMissing }));
 }
+var byHand = (evidence) => Boolean((typeof evidence === "string" ? JSON.parse(evidence) : evidence)?.hints?.manualWork);
+function apartByHand(catalogue, a, b) {
+  const held2 = catalogue.db.prepare(
+    `SELECT 1 FROM realization r CROSS JOIN realization_item i ON i.realization_id=r.id CROSS JOIN segment s ON s.id=i.segment_id CROSS JOIN track_link t ON t.id=s.track_link_id
+     WHERE r.work_id IN (?,?) AND json_extract(t.evidence,'$.hints.manualWork') LIMIT 1`
+  );
+  if (!held2.get(a, b)) return false;
+  const [one, two] = [a, b].map((id) => String(resolvedName(catalogue, id, "title") || ""));
+  return words3(one) !== words3(two) && !sameCatalogue(one, two);
+}
 function mergeWork(catalogue, keep, drop, actor, { addMissing = false, loose = false, mapping = mergeMapping(catalogue, keep, drop, addMissing, loose) } = {}) {
-  if (!mapping) return false;
+  if (!mapping || apartByHand(catalogue, keep, drop)) return false;
   const map = new Map(mapping.dropMovements.map((m, i) => [m.id, mapping.mapped[i]]));
   const added = [];
   const db = catalogue.db;
@@ -42166,7 +42219,7 @@ function strayWorkTags(rows) {
   for (let i = 1; i < tracks.length - 1; i++) {
     const [before, track, after] = tracks.slice(i - 1, i + 2);
     const { head, tail } = track.title;
-    if (head && track.work && before.work && followsOn(before, track) && followsOn(track, after) && words3(before.work) === words3(after.work) && [before, after].every((other) => words3(other.title.head) === words3(head)) && nameOf2(before.work) === nameOf2(head) && nameOf2(track.work) !== nameOf2(head) && provablyDifferent(catalogueSubject(track.work), catalogueSubject(before.work)))
+    if (head && track.work && before.work && followsOn(before, track) && followsOn(track, after) && words3(before.work) === words3(after.work) && [before, after].every((other) => words3(other.title.head) === words3(head)) && nameOf2(before.work) === nameOf2(head) && nameOf2(track.work) !== nameOf2(head) && provablyDifferent(catalogueSubject(track.work), catalogueSubject(before.work)) && !track.hints.manualWork)
       strays.set(track.id, { hints: { ...track.hints, work: `${before.work}: ${tail}`, workId: "" }, like: before.id });
   }
   return strays;
@@ -42399,6 +42452,8 @@ function repairMisreadNumbers(catalogue, albumId, actor) {
   }
 }
 function takeOut(catalogue, work, items, action, albumId, actor) {
+  items = items.filter((item) => !byHand(item.evidence));
+  if (!items.length) return;
   const db = catalogue.db;
   const played = db.prepare("SELECT 1 FROM realization_item WHERE movement_id=? LIMIT 1");
   transaction(db, () => {
@@ -42848,7 +42903,7 @@ function repairCompletionSplits(catalogue, albumId, actor) {
       continue;
     const order2 = works.map((work, i) => ({ work, realization: realizations[i][0] })).sort((a, b) => a.realization.first - b.realization.first);
     const [keep, ...drops] = order2;
-    if (drops.some(({ work }) => !compatibleAutoWorks(catalogue, keep.work, work))) continue;
+    if (drops.some(({ work }) => !compatibleAutoWorks(catalogue, keep.work, work) || apartByHand(catalogue, keep.work, work))) continue;
     transaction(db, () => {
       const now = Date.now();
       for (const drop of drops) {
@@ -43435,12 +43490,12 @@ function tidyMovements(catalogue, albumId, actor) {
       const spots = placesIn(movements);
       for (const [i, movement] of movements.entries()) {
         const spelled = spots && movements.slice(0, i).find((m, j) => m && spots[j] === spots[i]);
-        const same5 = spelled || movement.index && movements.slice(0, i).find((m) => m && m.index === movement.index && Boolean(m.piece) === Boolean(movement.piece) && m.text && (m.text === movement.text || sameNameAbbreviated(m.title, movement.title)));
-        if (!same5 || holdsBoth.get(same5.id, movement.id)) continue;
-        db.prepare("UPDATE realization_item SET movement_id=? WHERE movement_id=?").run(same5.id, movement.id);
-        db.prepare("UPDATE recording_content SET movement_id=? WHERE movement_id=?").run(same5.id, movement.id);
+        const same6 = spelled || movement.index && movements.slice(0, i).find((m) => m && m.index === movement.index && Boolean(m.piece) === Boolean(movement.piece) && m.text && (m.text === movement.text || sameNameAbbreviated(m.title, movement.title)));
+        if (!same6 || holdsBoth.get(same6.id, movement.id)) continue;
+        db.prepare("UPDATE realization_item SET movement_id=? WHERE movement_id=?").run(same6.id, movement.id);
+        db.prepare("UPDATE recording_content SET movement_id=? WHERE movement_id=?").run(same6.id, movement.id);
         db.prepare("DELETE FROM relation WHERE kind='movement' AND source_id=? AND target_id=?").run(work, movement.id);
-        transferIdentities(db, same5.id, movement.id);
+        transferIdentities(db, same6.id, movement.id);
         db.prepare("UPDATE entity SET deleted_at=?,updated_at=? WHERE id=?").run(Date.now(), Date.now(), movement.id);
         movements[i] = null;
         merged++;
@@ -43602,6 +43657,7 @@ function autoMatchTaggedWorks(catalogue, {
   settleContributorReviews(catalogue, albumId, actor);
   linkReissues(catalogue, { albumId });
   resolveSettledReviews(catalogue, albumId, actor);
+  if (created) followPicks(catalogue);
   return { created, candidates: groups.length };
 }
 
@@ -43745,12 +43801,12 @@ function sameCredits(last2, heading, names) {
   const these = new Set(names.map(words4));
   if (last2.names.length === these.size && last2.names.every((name) => these.has(name))) return true;
   const shared = last2.names.filter((name) => these.has(name));
-  const same5 = shared.length > 0 && Boolean(catalogueNumber(last2.title)) && catalogueNumber(last2.title) === catalogueNumber(heading);
-  if (same5) {
+  const same6 = shared.length > 0 && Boolean(catalogueNumber(last2.title)) && catalogueNumber(last2.title) === catalogueNumber(heading);
+  if (same6) {
     last2.composer = last2.credited.filter((name) => shared.includes(words4(name))).join(", ");
     last2.names = shared;
   }
-  return same5;
+  return same6;
 }
 function pieceGroups(c, album, following) {
   const rows = c.db.prepare(
@@ -44034,7 +44090,7 @@ function applyWorkMutation(c, change, user) {
 }
 
 // src/model/album-groups.js
-import fs8 from "node:fs/promises";
+import fs9 from "node:fs/promises";
 import path10 from "node:path";
 
 // src/model/scoring.js
@@ -44425,7 +44481,7 @@ var workIdOf = (page) => parsePageKey(page)?.workId ?? null;
 
 // src/model/album-scan.js
 import { createHash as createHash5, randomUUID as randomUUID11 } from "node:crypto";
-import fs7 from "node:fs/promises";
+import fs8 from "node:fs/promises";
 import path9 from "node:path";
 
 // src/fill-tags.js
@@ -45358,9 +45414,9 @@ function readTags(filePath) {
     file.dispose();
   }
 }
-var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var stored = (file, values) => appleOf(file) && !xiphOf(file) ? texts(values.join("; ").split(";")) : values;
-var sameOnFile = (file, read2, wanted) => same(stored(file, read2), stored(file, wanted));
+var sameOnFile = (file, read2, wanted) => same2(stored(file, read2), stored(file, wanted));
 function heldFields(filePath, values) {
   const file = openFile(filePath);
   try {
@@ -45483,7 +45539,7 @@ var fillsFile = (ctx) => path6.join(ctx.dataFolder, "fills.json");
 var excludedFile = (ctx) => path6.join(ctx.dataFolder, "excluded.json");
 var TAG_FIELDS = ["artist", "albumArtist", "albumArtistSpaced", "albumArtistIds", "composer", "work", "workId"];
 var TAGGING_VERSION = 5;
-var formatOf = (resolver) => JSON.stringify([resolver.order, resolver.separator]);
+var formatOf = (resolver) => JSON.stringify([resolver.order, resolver.separator, ...resolver.localNames ? ["local"] : []]);
 var DEFAULT_FORMAT = JSON.stringify([parseOrder(""), parseSeparator("")]);
 var outdated = (record, format = DEFAULT_FORMAT) => maybeUnanswered(record) || record && (record.status === "tagged" || record.status === "unchanged") && ((record.v ?? 1) < TAGGING_VERSION || (record.fmt ?? DEFAULT_FORMAT) !== format);
 var NO_COMPOSER = "no composer";
@@ -46298,7 +46354,7 @@ var KEEP_MS = 7 * 864e5;
 var LOCK_STALE_MS3 = 2 * 6e4;
 var SAVE_EVERY_MS2 = 2e3;
 var ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var same3 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var plural = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
 var countFields = (entries) => entries.reduce((n, entry) => n + Object.keys(entry.values || {}).length, 0);
 var Unreachable2 = class extends Error {
@@ -46629,10 +46685,10 @@ async function undoOne(session, real) {
   const originalPath = await session.originalPath(real, tags, before);
   const original = typeof originalPath === "string" ? session.originals[originalPath] : null;
   for (const [field, value] of Object.entries(written)) {
-    if (original && SHARED_FIELDS.includes(field) && same2(original[field], value)) {
+    if (original && SHARED_FIELDS.includes(field) && same3(original[field], value)) {
       original[field] = [];
       state.originalsLedger.dirty = true;
-    } else if (same2(current2[field], value)) values[field] = [];
+    } else if (same3(current2[field], value)) values[field] = [];
     else if (current2[field].length) edited++;
   }
   if (Object.keys(values).length) {
@@ -46757,7 +46813,7 @@ function ownFills(ctx) {
     if (!record) return tags;
     const { written } = record;
     const out = { ...tags };
-    for (const field of ["composer", "performers"]) if (written[field] && same2(tags[field], written[field])) out[field] = [];
+    for (const field of ["composer", "performers"]) if (written[field] && same3(tags[field], written[field])) out[field] = [];
     for (const field of ["work", "workId", "conductor"]) if (written[field] && tags[field] === written[field][0]) out[field] = "";
     return out;
   };
@@ -47321,6 +47377,7 @@ function queueAlbumIdentification(catalogue, albumId, { priority = 0 } = {}) {
 }
 
 // src/model/manual-work-store.js
+import fs7 from "node:fs/promises";
 import path8 from "node:path";
 var FILE = "manual-works.json";
 var fileOf = (ctx) => path8.join(ctx.dataFolder, "model", FILE);
@@ -47332,6 +47389,33 @@ async function updateManualWorks(ctx, change) {
     change(all);
     await writeJson(file, all, { durable: true });
   });
+}
+var sameTitle = (a, b) => Boolean(a) && String(a).trim().toLowerCase() === String(b || "").trim().toLowerCase();
+async function followMovedFiles(ctx, catalogue, files, all) {
+  const here = new Set(files.map((file) => file.path));
+  const without = files.filter((file) => !all[file.path]);
+  const links = catalogue.db.prepare("SELECT core_id,state,evidence FROM track_link WHERE json_extract(evidence,'$.path')=?");
+  const moves = [];
+  for (const old of without.length ? Object.keys(all) : []) {
+    if (here.has(old)) continue;
+    const known2 = links.all(old).map((row3) => ({ track: row3.core_id, active: row3.state === "active", ...JSON.parse(row3.evidence) }));
+    const same6 = without.filter((file) => known2.some((link3) => link3.track === String(file.coreId)));
+    const again2 = same6.length ? same6 : without.filter((file) => file.recordingMbid && known2.some((link3) => link3.recordingMbid === file.recordingMbid && sameTitle(link3.album, file.album)));
+    if (again2.length !== 1 || moves.some((move) => move.to === again2[0].path)) continue;
+    if (await Promise.any([old, ...known2.map((link3) => link3.readPath).filter(Boolean)].map((file) => fs7.access(file))).then(() => true, () => false)) continue;
+    moves.push({ old, to: again2[0].path, keep: !same6.length && known2.some((link3) => link3.active) });
+  }
+  if (!moves.length) return all;
+  let now = all;
+  await updateManualWorks(ctx, (saved) => {
+    for (const { old, to, keep } of moves) {
+      if (!saved[old] || saved[to]) continue;
+      saved[to] = saved[old];
+      if (!keep) delete saved[old];
+    }
+    now = { ...saved };
+  });
+  return now;
 }
 var keptManualWork = (hints) => hints?.manualWork ? { work: hints.work, workId: hints.workId, composer: hints.composer } : void 0;
 function withManualWork(evidence, entry) {
@@ -47400,9 +47484,9 @@ async function requestAlbumScan(ctx, album, options = {}) {
 }
 async function requestScanOf(ctx, albumId, files, { priority = PRIORITY.opened, force = false, match: match2 = null } = {}) {
   const folder3 = requestsFolder(ctx);
-  await fs7.mkdir(folder3, { recursive: true });
+  await fs8.mkdir(folder3, { recursive: true });
   const file = path9.join(folder3, requestName(albumId));
-  const waiting = await fs7.readFile(file, "utf8").then(JSON.parse, () => null);
+  const waiting = await fs8.readFile(file, "utf8").then(JSON.parse, () => null);
   const request = {
     albumId,
     files,
@@ -47412,25 +47496,25 @@ async function requestScanOf(ctx, albumId, files, { priority = PRIORITY.opened, 
     at: Date.now()
   };
   const staged = `${file}.${randomUUID11()}.tmp`;
-  await fs7.writeFile(staged, JSON.stringify(request));
-  await fs7.rename(staged, file);
+  await fs8.writeFile(staged, JSON.stringify(request));
+  await fs8.rename(staged, file);
 }
 var ALBUM_LIST = "album_list";
 async function requestAlbumListing(ctx, albumId, { priority = PRIORITY.action, match: match2 = null } = {}) {
   const folder3 = requestsFolder(ctx);
-  await fs7.mkdir(folder3, { recursive: true });
+  await fs8.mkdir(folder3, { recursive: true });
   const file = path9.join(folder3, `list-${requestName(String(albumId))}`);
   const staged = `${file}.${randomUUID11()}.tmp`;
-  await fs7.writeFile(staged, JSON.stringify({ albumId: String(albumId), list: true, priority, ...match2 && { match: match2 }, at: Date.now() }));
-  await fs7.rename(staged, file);
+  await fs8.writeFile(staged, JSON.stringify({ albumId: String(albumId), list: true, priority, ...match2 && { match: match2 }, at: Date.now() }));
+  await fs8.rename(staged, file);
 }
 var WORK_CHANGE = "work-";
-var pendingRequests = async (ctx) => (await fs7.readdir(requestsFolder(ctx)).catch(() => [])).some((name) => name.endsWith(".json"));
+var pendingRequests = async (ctx) => (await fs8.readdir(requestsFolder(ctx)).catch(() => [])).some((name) => name.endsWith(".json"));
 async function ingestRequests(ctx, catalogue) {
   const folder3 = requestsFolder(ctx);
   let names;
   try {
-    names = await fs7.readdir(folder3);
+    names = await fs8.readdir(folder3);
   } catch {
     return 0;
   }
@@ -47438,16 +47522,16 @@ async function ingestRequests(ctx, catalogue) {
   for (const name of names) {
     const file = path9.join(folder3, name);
     if (name.endsWith(".tmp")) {
-      const stat = await fs7.stat(file).catch(() => null);
-      if (stat && Date.now() - stat.mtimeMs > 10 * 6e4) await fs7.rm(file, { force: true });
+      const stat = await fs8.stat(file).catch(() => null);
+      if (stat && Date.now() - stat.mtimeMs > 10 * 6e4) await fs8.rm(file, { force: true });
       continue;
     }
     if (!name.endsWith(".json") && !name.endsWith(".claim")) continue;
     if (name.startsWith(WORK_CHANGE)) continue;
     const claim = name.endsWith(".claim") ? file : `${file}.${randomUUID11()}.claim`;
-    if (claim !== file && !await fs7.rename(file, claim).then(() => true, () => false)) continue;
+    if (claim !== file && !await fs8.rename(file, claim).then(() => true, () => false)) continue;
     try {
-      const request = JSON.parse(await fs7.readFile(claim, "utf8"));
+      const request = JSON.parse(await fs8.readFile(claim, "utf8"));
       if (request?.albumId && request.list === true) {
         const input = { albumId: String(request.albumId), priority: request.priority || 0, ...typeof request.match === "string" && request.match && { match: request.match } };
         if (new ModelJobs(catalogue).enqueue(ALBUM_LIST, `${ALBUM_LIST}:${input.albumId}`, input, { maxAttempts: 3 })) queued2++;
@@ -47459,7 +47543,7 @@ async function ingestRequests(ctx, catalogue) {
     } catch (error) {
       ctx.log?.(`Classical album request skipped: ${error.message}`);
     }
-    await fs7.rm(claim, { force: true });
+    await fs8.rm(claim, { force: true });
   }
   return queued2;
 }
@@ -47473,11 +47557,11 @@ function enqueueAlbumScan(catalogue, { albumId, files, priority = PRIORITY.crawl
       `SELECT id,key,state,input FROM model_job WHERE type=? AND state IN ('queued','running','retry')
          AND json_extract(input,'$.albumId')=?`
     ).all(ALBUM_SCAN, album);
-    const same5 = active.find((job) => job.key === key);
-    if (same5) {
-      const was = JSON.parse(same5.input).priority || 0;
-      if (priority > was) db.prepare("UPDATE model_job SET input=json_set(input,'$.priority',?) WHERE id=?").run(priority, same5.id);
-      return same5.id;
+    const same6 = active.find((job) => job.key === key);
+    if (same6) {
+      const was = JSON.parse(same6.input).priority || 0;
+      if (priority > was) db.prepare("UPDATE model_job SET input=json_set(input,'$.priority',?) WHERE id=?").run(priority, same6.id);
+      return same6.id;
     }
     for (const job of active.filter((job2) => job2.state !== "running")) {
       db.prepare("DELETE FROM model_job WHERE key=?").run(ModelJobs.chunkKey(job.id));
@@ -47496,7 +47580,7 @@ function enqueueAlbumScan(catalogue, { albumId, files, priority = PRIORITY.crawl
 }
 var BACK_ONLINE_MS = 60 * 6e4;
 async function queueBackOnline(catalogue, { now = Date.now() } = {}) {
-  const opens = (file) => fs7.access(file.readPath || file.path, fs7.constants.R_OK).then(() => true, () => false);
+  const opens = (file) => fs8.access(file.readPath || file.path, fs8.constants.R_OK).then(() => true, () => false);
   let queued2 = 0;
   for (const { album_id: albumId, files } of catalogue.db.prepare(`SELECT album_id,files FROM album_source WHERE signature IS NULL AND scanned_at<=? AND files LIKE '%"offline":true%'`).all(now - BACK_ONLINE_MS)) {
     const listing = JSON.parse(files);
@@ -47511,7 +47595,7 @@ async function scanRoots(ctx) {
   const roots = [];
   let missing = false;
   const add = async (folder3) => {
-    const real = await fs7.realpath(folder3).catch(() => null);
+    const real = await fs8.realpath(folder3).catch(() => null);
     if (!real) missing = true;
     else if (!roots.includes(real)) roots.push(real);
   };
@@ -47542,7 +47626,7 @@ var inside = (root, real) => {
 };
 async function isGone(file, error) {
   if (error?.code !== "ENOENT") return false;
-  const names = await fs7.readdir(path9.dirname(file.readPath || file.path)).catch(() => []);
+  const names = await fs8.readdir(path9.dirname(file.readPath || file.path)).catch(() => []);
   return names.length > 0;
 }
 var emptyTags = () => ({
@@ -47577,16 +47661,16 @@ var LISTED = ["title", "albumId", "trackNumber", "discNumber", "recordingMbid"];
 var REUSED = Symbol("reused");
 var OUTSIDE = "OUTSIDE_ROOTS";
 async function scanFile(file, roots, prior, withoutFills = async (_, tags) => tags) {
-  const real = await fs7.realpath(file.readPath || file.path);
+  const real = await fs8.realpath(file.readPath || file.path);
   if (!roots.some((root) => inside(root, real)))
     throw Object.assign(new Error("Indexed model file is outside the Library and read-only folders"), { code: OUTSIDE });
-  const before = await fs7.stat(real);
+  const before = await fs8.stat(real);
   const unchanged = prior?.observedRealPath === real && prior.size === before.size && prior.mtimeMs === before.mtimeMs && (prior.ctimeMs != null ? prior.ctimeMs === before.ctimeMs : prior.ino === before.ino);
   if (unchanged && prior.hints && !prior.hints.tagsUnreadable && prior.ctimeMs != null && LISTED.every((key) => prior[key] === file[key]))
     return { ...prior, ...file, ino: before.ino, durationMs: prior.durationMs, [REUSED]: true };
   const parsed3 = readModelTags(real);
   const tags = parsed3 ? await withoutFills(real, parsed3) : emptyTags();
-  const after = await fs7.stat(real);
+  const after = await fs8.stat(real);
   if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ino !== after.ino)
     throw new Error("Library file changed during model scan; retry required");
   const kept2 = !parsed3 && prior?.hints && prior.observedRealPath === real ? prior : null;
@@ -47643,7 +47727,7 @@ async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, { batchS
     const input = job.input;
     const album = String(input.albumId);
     const instance = catalogueInstance(catalogue);
-    const manual = await readManualWorks(ctx).catch((error) => {
+    const manual = await readManualWorks(ctx).then((all) => input.remove ? all : followMovedFiles(ctx, catalogue, input.files, all)).catch((error) => {
       ctx.log?.(`Works set by hand stay as last read: ${error.message}`);
       return null;
     });
@@ -47730,13 +47814,26 @@ var manualKey = (hints) => hints?.manualWork ? JSON.stringify([hints.work || "",
 function releaseManualChanges(catalogue, album, collected) {
   const db = catalogue.db;
   const stored2 = db.prepare("SELECT id,evidence FROM track_link WHERE core_id=? AND state!='missing' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?");
-  const items = db.prepare("SELECT i.id FROM realization_item i JOIN segment s ON s.id=i.segment_id WHERE s.track_link_id=?");
+  const items = db.prepare("SELECT i.id,r.work_id AS work FROM realization_item i JOIN segment s ON s.id=i.segment_id JOIN realization r ON r.id=i.realization_id WHERE s.track_link_id=?");
+  const left = /* @__PURE__ */ new Set();
   for (const evidence of collected) {
     for (const link3 of stored2.all(String(evidence.coreId), album)) {
       if (manualKey(JSON.parse(link3.evidence).hints) === manualKey(evidence.hints)) continue;
-      for (const item of items.all(link3.id)) catalogue.detachItem(item.id, { dropRecording: true });
+      for (const item of items.all(link3.id)) {
+        catalogue.detachItem(item.id, { dropRecording: true });
+        left.add(item.work);
+      }
     }
   }
+  if (!left.size) return;
+  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed') AND CAST(json_extract(input,'$.albumId') AS TEXT)=?").run(IDENTIFY, album);
+  const holds = db.prepare(
+    `SELECT 1 FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id
+     WHERE r.work_id=? AND t.state='active' AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=? LIMIT 1`
+  );
+  for (const work of left)
+    if (!holds.get(work, album))
+      db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND record_kind='album-work' AND state='active' AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?").run(work, album);
 }
 function commitAlbum(catalogue, job, instance, collected, offline) {
   const db = catalogue.db;
@@ -47765,6 +47862,7 @@ function commitAlbum(catalogue, job, instance, collected, offline) {
       queueAlbumIdentification(catalogue, album, { priority: input.priority || 0 });
     }
   }
+  followPicks(catalogue);
   if (input.remove) db.prepare("DELETE FROM album_source WHERE album_id=?").run(album);
   else
     db.prepare(
@@ -47792,7 +47890,7 @@ var MAX_TRACKS = 5e3;
 var busy = (error) => /SQLITE_BUSY|database is locked/i.test(`${error?.code || ""} ${error?.message || ""}`);
 async function openForPage(folder3, { busyTimeoutMs = 1500 } = {}) {
   const filename = path10.join(folder3, "classical.sqlite");
-  if (!await fs8.access(filename).then(() => true, () => false)) return null;
+  if (!await fs9.access(filename).then(() => true, () => false)) return null;
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(filename);
   try {
@@ -47894,7 +47992,7 @@ function namedPlaces(title) {
 }
 var order = (a, b) => a.n - b.n || (a.part < b.part ? -1 : a.part > b.part ? 1 : 0);
 var rising = (lists) => lists.flat().every((p, i, all) => !i || order(all[i - 1], p) <= 0);
-var same3 = (tagged, known2) => tagged.length === known2.length && tagged.every((places, i) => places.map((p) => p.part ? NaN : p.n).join() === (known2[i] || []).join());
+var same4 = (tagged, known2) => tagged.length === known2.length && tagged.every((places, i) => places.map((p) => p.part ? NaN : p.n).join() === (known2[i] || []).join());
 function taggedNumber(places) {
   const show = (p) => `${roman(p.n)}${p.part}`;
   const first = show(places[0]);
@@ -47934,16 +48032,16 @@ function toAlbumGroups(presentation, album, { pages = false } = {}) {
     const named = found.map((places) => pieces && places?.[0].variation ? null : places);
     const albumOrder2 = here.get(group.workId)?.size === group.movementCount && !(whole2 && items.length === group.movementCount) || named.some((places) => places?.some((p) => p.n > group.movementCount)) || // A piece or variation number ("No. 6", "Var. 1") says which it is; only
     // a movement numeral ("II. Larghetto") can be a typo the count corrects.
-    named.some((places, i) => places && !tagged[i] && !same3([places], [known2[i]]));
+    named.some((places, i) => places && !tagged[i] && !same4([places], [known2[i]]));
     const strictly = tagged.every(Boolean) && tagged.flat().every((p, i, all) => !i || order(all[i - 1], p) < 0);
     const fromTags = items.length > 1 && tagged.every(Boolean) && rising(tagged) && (strictly || !whole2);
     const someTags = tagged.filter(Boolean);
-    const disagree = modelled && tagged.some((places, i) => places && !same3([places], [known2[i]]));
+    const disagree = modelled && tagged.some((places, i) => places && !same4([places], [known2[i]]));
     const partly = !fromTags && items.length > 1 && someTags.length && disagree && rising(someTags) && !(whole2 && someTags.length === items.length);
     const title = line(group.title) || line(items[0].title) || "Untitled work";
     const label = line(group.composer);
     const missing = Array.isArray(group.missing) ? group.missing.length : 0;
-    const counted = modelled && !partly && (!fromTags || same3(tagged, known2));
+    const counted = modelled && !partly && (!fromTags || same4(tagged, known2));
     const detail = counted && missing && group.movementCount > missing ? line(`${group.movementCount - missing} of ${group.movementCount} movements`) : "";
     const page = pages && group.workId ? workPageKey(group.workId) : null;
     groups.push({
@@ -48175,7 +48273,7 @@ async function setManualWork(ctx, { tracks, input }, { scan = async () => {
 
 // src/source.js
 import { createHash as createHash6, randomUUID as randomUUID12 } from "node:crypto";
-import fs9 from "node:fs/promises";
+import fs10 from "node:fs/promises";
 import path11 from "node:path";
 
 // src/slskd-ranking.js
@@ -48574,9 +48672,9 @@ async function cachedSearch(ctx, query) {
 }
 async function cacheSearch(ctx, query, folders) {
   const dir = searchCacheDir(ctx);
-  for (const name of await fs9.readdir(dir).catch(() => [])) {
-    const stat = await fs9.stat(path11.join(dir, name)).catch(() => null);
-    if (stat && Date.now() - stat.mtimeMs > SEARCH_CACHE_MS) await fs9.rm(path11.join(dir, name), { force: true });
+  for (const name of await fs10.readdir(dir).catch(() => [])) {
+    const stat = await fs10.stat(path11.join(dir, name)).catch(() => null);
+    if (stat && Date.now() - stat.mtimeMs > SEARCH_CACHE_MS) await fs10.rm(path11.join(dir, name), { force: true });
   }
   await writeJson(searchCacheFile(ctx, query), { at: Date.now(), folders }).catch((error) => ctx.log(`Couldn't keep a search: ${error.message}`));
 }
@@ -48833,7 +48931,7 @@ var RECORD_LOCK_WAIT_MS = 45e3;
 async function withRecordLock(ctx, key, run, { waitMs = RECORD_LOCK_WAIT_MS, busy: busy4 } = {}) {
   const hash = createHash6("sha1").update(key).digest("hex");
   const dir = path11.join(downloadsDir(ctx), `${hash}.lock`);
-  await fs9.mkdir(downloadsDir(ctx), { recursive: true });
+  await fs10.mkdir(downloadsDir(ctx), { recursive: true });
   if (busy4 === void 0) return withLock(dir, RECORD_LOCK_STALE_MS, run, { waitMs });
   let ran = false;
   try {
@@ -48852,7 +48950,7 @@ async function startDownload(ctx, result, kind) {
   if (!downloadFolder) throw new Error("Set slskd's download folder on the plugin's page");
   const key = downloadKey(data.username, data.files);
   const alternates = (Array.isArray(data.alternates) ? data.alternates : []).filter((a) => a?.username && Array.isArray(a.files) && a.files.length === data.files.length);
-  await fs9.mkdir(downloadsDir(ctx), { recursive: true });
+  await fs10.mkdir(downloadsDir(ctx), { recursive: true });
   if (!await clearToStart(ctx, data))
     throw new Error("slskd hasn't confirmed an earlier cancel of these files yet; try again in a few minutes");
   const clear = [];
@@ -48879,7 +48977,7 @@ async function startDownload(ctx, result, kind) {
   } catch (error) {
     await withRecordLock(ctx, key, async () => {
       const record = await readJson(recordFile(ctx, id), null);
-      if (cancelling(record)) await fs9.rm(recordFile(ctx, id), { force: true });
+      if (cancelling(record)) await fs10.rm(recordFile(ctx, id), { force: true });
       else if (record) await writeJson(recordFile(ctx, id), { ...record, starting: false, failed: true });
     });
     throw error;
@@ -48959,11 +49057,11 @@ var KEEP_DOWNLOADS_MS = 2 * 24 * 60 * 6e4;
 var MISSING_GRACE_MS = 2 * 6e4;
 async function findDownload(ctx, key) {
   const dir = downloadsDir(ctx);
-  for (const name of await fs9.readdir(dir).catch(() => [])) {
+  for (const name of await fs10.readdir(dir).catch(() => [])) {
     if (!name.endsWith(".json")) continue;
     const record = await readJson(path11.join(dir, name), null);
     if (!record || Date.now() - (record.startedAt || 0) > KEEP_DOWNLOADS_MS) {
-      await fs9.rm(path11.join(dir, name), { force: true });
+      await fs10.rm(path11.join(dir, name), { force: true });
       continue;
     }
     if (record.key === key && !record.failed && !cancelling(record) && !(record.starting && Date.now() - (record.startedAt || 0) > STARTING_STALE_MS)) return name.replace(/\.json$/, "");
@@ -48984,10 +49082,10 @@ async function filesFor(downloadFolder, files) {
   }
   const found = [];
   for (const [dir, bases] of byDir) {
-    for (const entry of await fs9.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    for (const entry of await fs10.readdir(dir, { withFileTypes: true }).catch(() => [])) {
       if (!entry.isFile() || ![...bases].some((base) => sameName(entry.name, base))) continue;
       const full = path11.join(dir, entry.name);
-      const stat = await fs9.stat(full).catch(() => null);
+      const stat = await fs10.stat(full).catch(() => null);
       if (stat) found.push({ full, stat, name: entry.name, dir });
     }
   }
@@ -49160,7 +49258,7 @@ async function checkDownload(ctx, id, directory, deadline) {
 }
 async function claimedElsewhere(ctx, id, username) {
   const ids = /* @__PURE__ */ new Set();
-  for (const name of await fs9.readdir(downloadsDir(ctx)).catch(() => [])) {
+  for (const name of await fs10.readdir(downloadsDir(ctx)).catch(() => [])) {
     if (!name.endsWith(".json") || name === `${id}.json`) continue;
     const other = await readJson(path11.join(downloadsDir(ctx), name), null);
     if (!other || cancelling(other) || other.failed || other.username !== username) continue;
@@ -49302,14 +49400,14 @@ async function settleCancellation(ctx, id, { deadline = null } = {}) {
   if (!await cancelTransfers(ctx, slskd, id, record, transfers, new Set(Object.values(owned).flat()))) return false;
   if (!covered && Date.now() - (record.startedAt || 0) < (ctx.missingGraceMs ?? MISSING_GRACE_MS)) return false;
   await withRecordLock(ctx, record.key, async () => {
-    if (cancelling(await readJson(file, null))) await fs9.rm(file, { force: true });
+    if (cancelling(await readJson(file, null))) await fs10.rm(file, { force: true });
   });
   return true;
 }
 async function pendingCancels(ctx, folder3) {
   const names = new Set(folder3.files.map((f) => f.filename));
   const ids = [];
-  for (const name of await fs9.readdir(downloadsDir(ctx)).catch(() => [])) {
+  for (const name of await fs10.readdir(downloadsDir(ctx)).catch(() => [])) {
     if (!name.endsWith(".json")) continue;
     const record = await readJson(path11.join(downloadsDir(ctx), name), null);
     if (cancelling(record) && record.username === folder3.username && record.files?.some((f) => names.has(f.filename))) ids.push(name.slice(0, -5));
@@ -49325,7 +49423,7 @@ async function retryCancellations(ctx, { budgetMs = RETRY_CANCEL_MS } = {}) {
   if (!slskdSettings(ctx.settings).configured) return 0;
   const deadline = Date.now() + budgetMs;
   let waiting = 0;
-  for (const name of await fs9.readdir(downloadsDir(ctx)).catch(() => [])) {
+  for (const name of await fs10.readdir(downloadsDir(ctx)).catch(() => [])) {
     if (!name.endsWith(".json")) continue;
     const id = name.slice(0, -5);
     if (!cancelling(await readJson(recordFile(ctx, id), null))) continue;
@@ -49361,19 +49459,19 @@ var formatBytes = (bytes) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed
 async function freeBytes(ctx, dir) {
   if (ctx.freeBytes) return ctx.freeBytes(dir);
   for (let at = dir; ; at = path11.dirname(at)) {
-    const stats = await fs9.statfs(at).catch(() => null);
+    const stats = await fs10.statfs(at).catch(() => null);
     if (stats) return stats.bavail * stats.bsize;
     if (path11.dirname(at) === at) return Infinity;
   }
 }
-var link2 = (ctx, local, target) => (ctx.linkFile ?? fs9.link)(local, target);
+var link2 = (ctx, local, target) => (ctx.linkFile ?? fs10.link)(local, target);
 async function copyInto(local, target) {
   const temp = `${target}.${randomUUID12()}.part`;
   try {
-    await fs9.copyFile(local, temp);
-    await fs9.rename(temp, target);
+    await fs10.copyFile(local, temp);
+    await fs10.rename(temp, target);
   } catch (error) {
-    await fs9.rm(temp, { force: true }).catch(() => {
+    await fs10.rm(temp, { force: true }).catch(() => {
     });
     throw error;
   }
@@ -49393,14 +49491,14 @@ async function moveIntoPlace(ctx, id, record, directory, transfers = []) {
     taken.add(local);
     const name = `${String(file.disc || 1).padStart(2, "0")}-${String(i + 1).padStart(3, "0")} ${remoteBase(file.filename)}`.replace(/[\\/]/g, "_");
     const target = path11.join(directory, record.kind === "album" ? name : remoteBase(file.filename));
-    files.push({ local, target, file, size: (await fs9.stat(local)).size });
+    files.push({ local, target, file, size: (await fs10.stat(local)).size });
   }
-  await fs9.mkdir(directory, { recursive: true });
+  await fs10.mkdir(directory, { recursive: true });
   const todo = [];
   for (const entry of files) {
-    const there = await fs9.stat(entry.target).catch(() => null);
+    const there = await fs10.stat(entry.target).catch(() => null);
     if (!there || there.size !== entry.size) {
-      await fs9.rm(entry.target, { force: true });
+      await fs10.rm(entry.target, { force: true });
       todo.push(entry);
     }
   }
@@ -49439,7 +49537,7 @@ async function moveIntoPlace(ctx, id, record, directory, transfers = []) {
     let size = 0;
     try {
       const { durationMs } = readTags(target);
-      ({ size } = await fs9.stat(target));
+      ({ size } = await fs10.stat(target));
       identified = Boolean(file.recordingId) && (!file.size || size === file.size) && durationMs > 0 && lengthGap(durationMs, file) <= LENGTH_TOLERANCE_MS2;
     } catch {
       identified = false;
@@ -49463,7 +49561,7 @@ async function moveIntoPlace(ctx, id, record, directory, transfers = []) {
 
 // src/tag-requests.js
 import { randomUUID as randomUUID13 } from "node:crypto";
-import fs10 from "node:fs";
+import fs11 from "node:fs";
 import fsp2 from "node:fs/promises";
 import path12 from "node:path";
 var MODES = { tag: "Tag as classical", restore: "Remove classical tags", clear: "Clear classical tags" };
@@ -49471,7 +49569,7 @@ var KEEP_MS2 = 7 * 864e5;
 var ID2 = /^[0-9a-f-]{36}$/;
 var folder2 = (ctx) => path12.join(ctx.dataFolder, "tag-requests");
 var fileOf2 = (ctx, id) => path12.join(folder2(ctx), `${id}.json`);
-var same4 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var same5 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function untagMessage(counts, what, mode) {
   const parts = [`${counts.restored} restored`];
   if (counts.reconstructed) parts.push(`${counts.reconstructed} rebuilt from MusicBrainz`);
@@ -49483,21 +49581,21 @@ function untagMessage(counts, what, mode) {
   return `${what}: ${parts.join(", ")}. The plugin won't tag these recordings again unless you tag them as classical.`.slice(0, 500);
 }
 function save2(ctx, request) {
-  fs10.mkdirSync(folder2(ctx), { recursive: true });
+  fs11.mkdirSync(folder2(ctx), { recursive: true });
   const target = fileOf2(ctx, request.id);
-  fs10.writeFileSync(`${target}.tmp`, JSON.stringify(request));
-  fs10.renameSync(`${target}.tmp`, target);
+  fs11.writeFileSync(`${target}.tmp`, JSON.stringify(request));
+  fs11.renameSync(`${target}.tmp`, target);
 }
 function readRequest(ctx, id) {
   if (!ID2.test(String(id || ""))) return null;
   try {
-    return JSON.parse(fs10.readFileSync(fileOf2(ctx, id), "utf8"));
+    return JSON.parse(fs11.readFileSync(fileOf2(ctx, id), "utf8"));
   } catch {
     return null;
   }
 }
-var writable = (file) => fsp2.access(path12.dirname(file), fs10.constants.W_OK).then(
-  () => fsp2.access(file, fs10.constants.W_OK).then(() => true)
+var writable = (file) => fsp2.access(path12.dirname(file), fs11.constants.W_OK).then(
+  () => fsp2.access(file, fs11.constants.W_OK).then(() => true)
 ).catch(() => false);
 function commonValue(files, field) {
   const counts = /* @__PURE__ */ new Map();
@@ -49536,7 +49634,7 @@ async function requestTags(ctx, paths, { mode, what, actor, target = null }) {
     { priority: true }
   );
   if (!stats) return { message: "Tagging is busy. Try again in a few minutes." };
-  const files = plan.map((entry) => entry.status === "planned" ? { ...entry, status: same4(entry.current, entry.values) ? "unchanged" : "change" } : entry);
+  const files = plan.map((entry) => entry.status === "planned" ? { ...entry, status: same5(entry.current, entry.values) ? "unchanged" : "change" } : entry);
   for (const entry of files) {
     if (entry.status === "change" && (outside.has(entry.file) || !await writable(entry.file))) Object.assign(entry, { status: "skipped", reason: "read-only" });
   }
@@ -49592,7 +49690,7 @@ async function applyRequest(ctx, id, actor) {
           } catch {
             return { status: "skipped", reason: "unreadable" };
           }
-          if (!same4(now, entry.current)) return { status: "skipped", reason: "changed since the request", changed: true };
+          if (!same5(now, entry.current)) return { status: "skipped", reason: "changed since the request", changed: true };
           if (request.mode === "tag") {
             if (await session.processReal(real, { force: true, values: entry.values }) === "later") return { status: "skipped", reason: "changed since the request", changed: true };
             const record = session.processed[real];
@@ -49626,7 +49724,7 @@ async function applyRequest(ctx, id, actor) {
 }
 
 // src/model/work-pages.js
-import fs11 from "node:fs/promises";
+import fs12 from "node:fs/promises";
 import path13 from "node:path";
 import { randomUUID as randomUUID14 } from "node:crypto";
 
@@ -49997,8 +50095,8 @@ var composersOf2 = (catalogue, work) => catalogue.db.prepare(
 ).all(work).map(({ name, mbid }) => ({ name: String(name || ""), mbid: (mbid || "").toLowerCase() }));
 function sameWork(entry, title, composers) {
   const credited = (entry?.relations || []).filter((rel) => rel.type === "composer" && rel.artist?.id).map((rel) => rel.artist);
-  const same5 = composers.some(({ name, mbid }) => credited.some((artist) => mbid ? artist.id.toLowerCase() === mbid : fold(artist.name) === fold(name) || spellingsAgree(artist.name, name)));
-  if (!same5) return false;
+  const same6 = composers.some(({ name, mbid }) => credited.some((artist) => mbid ? artist.id.toLowerCase() === mbid : fold(artist.name) === fold(name) || spellingsAgree(artist.name, name)));
+  if (!same6) return false;
   const names = [entry.title, ...(entry.aliases || []).map((alias) => alias.name)].filter(Boolean);
   const subject = catalogueSubject(title);
   return subject ? names.some((name) => catalogueSubject(name) === subject) : names.some((name) => fold(name) === fold(title));
@@ -50757,8 +50855,8 @@ function buildRecordingPage(data, user, recordingId, { actions = /* @__PURE__ */
     (entry, index, all) => all.findIndex((other) => other.trackId === entry.trackId) === index
   );
   const unnamed = items.filter((entry) => !entry.movementIds?.length);
-  const sameTitle = (entry) => unnamed.filter((other) => fold(other.title || "") === fold(entry.title || "")).length > 1;
-  const partOf3 = (entry) => !entry.movementIds?.length && sameTitle(entry) ? `Part ${unnamed.filter((other) => fold(other.title || "") === fold(entry.title || "")).indexOf(entry) + 1}` : null;
+  const sameTitle2 = (entry) => unnamed.filter((other) => fold(other.title || "") === fold(entry.title || "")).length > 1;
+  const partOf3 = (entry) => !entry.movementIds?.length && sameTitle2(entry) ? `Part ${unnamed.filter((other) => fold(other.title || "") === fold(entry.title || "")).indexOf(entry) + 1}` : null;
   const tracks = items.slice(0, LIMITS.items).map(
     (entry, index) => compact2({
       id: String(entry.trackId),
@@ -50928,7 +51026,7 @@ var requestsFolder2 = (dataFolder) => path13.join(modelFolder({ dataFolder }), "
 var PREFIX2 = WORK_CHANGE;
 var applyChange = (c, change) => change?.kind === "admin" ? applyAdminMutation(c, change, change.user) : applyWorkMutation(c, change, change.user);
 async function pending(dataFolder) {
-  const names = await fs11.readdir(requestsFolder2(dataFolder)).catch(() => []);
+  const names = await fs12.readdir(requestsFolder2(dataFolder)).catch(() => []);
   return names.some(
     (name) => name.startsWith(PREFIX2) && (name.endsWith(".json") || name.endsWith(".claim"))
   );
@@ -50936,15 +51034,15 @@ async function pending(dataFolder) {
 var queued = 0;
 async function queueMutation(dataFolder, change) {
   const folder3 = requestsFolder2(dataFolder);
-  await fs11.mkdir(folder3, { recursive: true });
+  await fs12.mkdir(folder3, { recursive: true });
   const at = Math.floor((performance.timeOrigin + performance.now()) * 1e3);
   const file = path13.join(
     folder3,
     `${PREFIX2}${String(at).padStart(18, "0")}-${String(++queued).padStart(9, "0")}-${randomUUID14()}.json`
   );
   const staged = `${file}.${randomUUID14()}.tmp`;
-  await fs11.writeFile(staged, JSON.stringify(change));
-  await fs11.rename(staged, file);
+  await fs12.writeFile(staged, JSON.stringify(change));
+  await fs12.rename(staged, file);
 }
 async function writeWorkMutation(dataFolder, change, { waitMs = WRITE_WAIT_MS, tryMs = TRY_MS } = {}) {
   if (await pending(dataFolder)) {
@@ -50978,26 +51076,26 @@ async function writeWorkMutation(dataFolder, change, { waitMs = WRITE_WAIT_MS, t
 }
 async function applyQueuedMutations(ctx, catalogue) {
   const folder3 = requestsFolder2(ctx.dataFolder);
-  const names = (await fs11.readdir(folder3).catch(() => [])).filter(
+  const names = (await fs12.readdir(folder3).catch(() => [])).filter(
     (name) => name.startsWith(PREFIX2) && (name.endsWith(".json") || name.endsWith(".claim"))
   ).sort();
   let applied = 0;
   for (const name of names) {
     const file = path13.join(folder3, name);
     const claim = name.endsWith(".claim") ? file : `${file}.${randomUUID14()}.claim`;
-    if (claim !== file && !await fs11.rename(file, claim).then(
+    if (claim !== file && !await fs12.rename(file, claim).then(
       () => true,
       () => false
     ))
       continue;
     try {
-      const change = JSON.parse(await fs11.readFile(claim, "utf8"));
+      const change = JSON.parse(await fs12.readFile(claim, "utf8"));
       applyChange(catalogue, change);
       applied++;
     } catch (error) {
       ctx.log?.(`Classical work change skipped: ${error.message}`);
     }
-    await fs11.rm(claim, { force: true });
+    await fs12.rm(claim, { force: true });
   }
   return applied;
 }
@@ -51213,10 +51311,10 @@ async function fillLibrary(ctx, budgetMs) {
 
 // src/model/admin-page.js
 import { randomUUID as randomUUID16 } from "node:crypto";
-import fs13 from "node:fs/promises";
+import fs14 from "node:fs/promises";
 
 // src/model/crawl.js
-import fs12 from "node:fs/promises";
+import fs13 from "node:fs/promises";
 import path14 from "node:path";
 import { randomUUID as randomUUID15 } from "node:crypto";
 var CRAWL = "library_crawl";
@@ -51228,12 +51326,12 @@ var REQUEST_MS = 3e4;
 var syncFlag = (ctx) => path14.join(modelFolder(ctx), "sync-requested");
 var canCrawl = (ctx) => Boolean(ctx.api?.url && ctx.api?.key);
 async function requestModelSync(ctx) {
-  await fs12.mkdir(modelFolder(ctx), { recursive: true });
-  await fs12.writeFile(syncFlag(ctx), `${Date.now()}:${randomUUID15()}`);
+  await fs13.mkdir(modelFolder(ctx), { recursive: true });
+  await fs13.writeFile(syncFlag(ctx), `${Date.now()}:${randomUUID15()}`);
 }
-var readSyncFlag = (ctx) => fs12.readFile(syncFlag(ctx), "utf8").catch(() => null);
+var readSyncFlag = (ctx) => fs13.readFile(syncFlag(ctx), "utf8").catch(() => null);
 async function clearSyncFlag(ctx, seen) {
-  if (seen != null && await readSyncFlag(ctx) === seen) await fs12.rm(syncFlag(ctx), { force: true });
+  if (seen != null && await readSyncFlag(ctx) === seen) await fs13.rm(syncFlag(ctx), { force: true });
 }
 async function queueCrawlIfDue(ctx, catalogue, { now = Date.now(), force = false } = {}) {
   if (!canCrawl(ctx)) return null;
@@ -51283,12 +51381,12 @@ var textOr = (value, fallback = "") => typeof value === "string" ? value : fallb
 async function trackFile(ctx, track, known2, deadline, progress) {
   const size = Number(track.size) || 0;
   const remembered = known2.get(String(track.id));
-  if (remembered?.path && remembered.size === size && await fs12.stat(remembered.path).then((stat) => stat.isFile(), () => false)) return remembered.path;
+  if (remembered?.path && remembered.size === size && await fs13.stat(remembered.path).then((stat) => stat.isFile(), () => false)) return remembered.path;
   const { paths } = await get(ctx, `/library/tracks/${encodeURIComponent(track.id)}/files`, deadline, progress);
   const files = (Array.isArray(paths) ? paths : []).filter((file) => typeof file === "string" && file);
   let first = null;
   for (const file of files) {
-    const stat = await fs12.stat(file).catch(() => null);
+    const stat = await fs13.stat(file).catch(() => null);
     if (!stat?.isFile()) continue;
     if (stat.size === size) return file;
     first ??= file;
@@ -51827,7 +51925,7 @@ async function scanAlbums(input, albumIds, { lookUp: lookUp3 = false } = {}) {
   const listings = await readCatalogue(ctx, (c) => albumIds.map((albumId) => ({ albumId, files: albumListing(c, albumId) }))) || [];
   let scanned = 0;
   for (const { albumId, files } of listings) {
-    const there = await Promise.all(files.map((file) => fs13.stat(file.readPath || file.path).then((stat) => stat.isFile(), () => false)));
+    const there = await Promise.all(files.map((file) => fs14.stat(file.readPath || file.path).then((stat) => stat.isFile(), () => false)));
     if (!files.length || !there.every(Boolean)) continue;
     const id = match2(albumId);
     await requestScanOf(ctx, albumId, files, { priority: PRIORITY.action, force: true, ...id && { match: id } });
@@ -51922,8 +52020,8 @@ function identifyComposers(catalogue, work, entry, actor) {
   let given = 0;
   for (const { id } of composers) {
     const name = String(resolvedName(catalogue, id, "name") || "");
-    const same5 = artists2.filter((artist) => namesOf2(artist).some((other) => fold3(other) === fold3(name) || spellingsAgree(other, name)));
-    if (new Set(same5.map((artist) => artist.id)).size === 1 && giveArtistId(catalogue, id, same5[0].id, actor, { source: "work", work: entry.id })) given++;
+    const same6 = artists2.filter((artist) => namesOf2(artist).some((other) => fold3(other) === fold3(name) || spellingsAgree(other, name)));
+    if (new Set(same6.map((artist) => artist.id)).size === 1 && giveArtistId(catalogue, id, same6[0].id, actor, { source: "work", work: entry.id })) given++;
   }
   return given;
 }
@@ -52181,8 +52279,8 @@ var buildAboutPage2 = ({ composer }, { portrait: portrait2, bio }) => ({
   sections: [{ type: "text", id: "biography", title: "Biography", body: fit(withoutPronunciation(bio), SIZE.body) || "Aurral hasn't found a biography yet. Try again in a moment." }]
 });
 function artistsNamed(artists2, name) {
-  const same5 = artists2.get(fold(name));
-  return same5 ? [[fold(name), same5]] : [...artists2].filter(([other]) => !bareSurname(other) && spellingsAgree(other, name));
+  const same6 = artists2.get(fold(name));
+  return same6 ? [[fold(name), same6]] : [...artists2].filter(([other]) => !bareSurname(other) && spellingsAgree(other, name));
 }
 async function libraryArtist(input, composer, find = composerOfArtist) {
   if (!input.api?.url || !input.api?.key) return null;
@@ -52740,11 +52838,11 @@ var PEOPLE = 3;
 function namedBy(query, names) {
   const asked = words(query);
   const people = names.map(words).filter((name) => name.length);
-  const same5 = (a, b) => a === b || skeleton(a) && skeleton(a) === skeleton(b) || slipsIn(a) > 0 && a[0] === b[0] && editDistance(a, b, slipsIn(a)) <= slipsIn(a);
-  if (people.some((name) => asked.every((word) => name.some((other) => same5(word, other))))) return "whole";
+  const same6 = (a, b) => a === b || skeleton(a) && skeleton(a) === skeleton(b) || slipsIn(a) > 0 && a[0] === b[0] && editDistance(a, b, slipsIn(a)) <= slipsIn(a);
+  if (people.some((name) => asked.every((word) => name.some((other) => same6(word, other))))) return "whole";
   if (people.some((name) => asked.every((word) => name.some((other) => other.startsWith(word))))) return "start";
   const surname2 = people[0]?.at(-1) || "";
-  return surname2.length > 2 && asked.some((word) => same5(word, surname2)) ? "part" : "";
+  return surname2.length > 2 && asked.some((word) => same6(word, surname2)) ? "part" : "";
 }
 function searchLibrary(c, query) {
   const text6 = String(query ?? "").trim().slice(0, LONGEST);
@@ -52831,7 +52929,7 @@ var PAGE_ACTIONS = [...WORK_PAGE_ACTIONS, ...ADMIN_PAGE_ACTIONS, ...FILL_PAGE_AC
 
 // src/model/runtime.js
 import { randomUUID as randomUUID17 } from "node:crypto";
-import fs14 from "node:fs/promises";
+import fs15 from "node:fs/promises";
 import path15 from "node:path";
 function englishTitle(work, fallback = work.title) {
   return ClassicalResolver.bestEnglishAlias(work.aliases)?.name ?? fallback;
@@ -52972,17 +53070,17 @@ async function nameInEnglish(ctx, catalogue, work, metadata, progress) {
     title,
     piece || !version2 && (entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name || entry && headingFor(catalogue, work, null, title))
   );
-  const same5 = verified || catalogueSubject(title) && [entry?.title, english].some((name) => catalogueSubject(name || "") === catalogueSubject(title));
-  if (english && same5 && english !== title) {
+  const same6 = verified || catalogueSubject(title) && [entry?.title, english].some((name) => catalogueSubject(name || "") === catalogueSubject(title));
+  if (english && same6 && english !== title) {
     metadata.derived(work, "title", english);
     progress.renamed++;
   }
-  if (entry && same5) {
+  if (entry && same6) {
     const form = formOf("", entry.type);
     if (form && !formOf(english || title) && typeof resolvedName(catalogue, work, "form") !== "string") metadata.derived(work, "form", entry.type);
     progress.composers = (progress.composers || 0) + identifyComposers(catalogue, work, entry, "model-english");
   }
-  const above = entry && !version2 && (verified || same5) && (entry.relations || []).find((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id);
+  const above = entry && !version2 && (verified || same6) && (entry.relations || []).find((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id);
   const hasParts = (entry?.relations || []).some((rel) => rel.type === "parts" && rel.direction === "forward");
   if (above && hasParts && (isCollectionLike(above.work.title || "") || namesCatalogueRange(above.work.title || ""))) {
     const filed = catalogue.db.prepare("SELECT 1 FROM relation WHERE kind='collection_member' AND target_id=?").get(work);
@@ -53118,10 +53216,10 @@ var SLICE_MS = 15e3;
 var VERIFY_EVERY_MS = 24 * 60 * 6e4;
 async function verifyDaily(ctx, catalogue) {
   const marker = path15.join(modelFolder(ctx), "verified-at");
-  const stat = await fs14.stat(marker).catch(() => null);
+  const stat = await fs15.stat(marker).catch(() => null);
   if (stat && Date.now() - stat.mtimeMs < VERIFY_EVERY_MS) return;
   validateDatabase(catalogue.db);
-  await fs14.writeFile(marker, (/* @__PURE__ */ new Date()).toISOString());
+  await fs15.writeFile(marker, (/* @__PURE__ */ new Date()).toISOString());
 }
 var REFRESH_EVERY_MS = 10 * 6e4;
 function refreshDerived(ctx, catalogue) {
@@ -53149,6 +53247,7 @@ function refreshDerived(ctx, catalogue) {
 }
 async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = true, batchSize = 200, checkpointMs = 1e4, sliceMs = SLICE_MS } = {}) {
   useOwnCredit(ctx.settings);
+  if (ctx.resolver?.localNames) ctx = { ...ctx, resolver: ctx.resolver.inEnglish() };
   const catalogue = await openCatalogue(modelFolder(ctx));
   catalogue.db.exec("PRAGMA busy_timeout=60000");
   const jobs = new ModelJobs(catalogue), owner = randomUUID17(), deadline = Date.now() + budgetMs;
@@ -53302,7 +53401,7 @@ function makeContext(input, { fetchImpl = fetch } = {}) {
     order2 = parseOrder("");
     settingsProblem = error.message;
   }
-  const resolver = new ClassicalResolver(mb, { log, separator: separatorFrom(settings), order: order2 });
+  const resolver = new ClassicalResolver(mb, { log, separator: separatorFrom(settings), order: order2, localNames: localNamesFrom(settings) });
   return {
     settings,
     settingsProblem,
@@ -53406,6 +53505,10 @@ function searchOptions(input) {
   const typed = typeof input.input === "string" ? input.input.trim() : "";
   return { manual: input.manual === true || typed !== "", typed: typed || null, upgrade: input.upgrade ?? null };
 }
+var searchContext = (input) => {
+  const ctx = makeContext(input);
+  return { ...ctx, resolver: ctx.resolver.inEnglish() };
+};
 var workWriter = (input) => ({ startWorker: () => modelInBackground(makeContext(input)) });
 var plural5 = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
 function requireAdmin(input) {
@@ -53605,12 +53708,12 @@ var index_default = {
     });
   },
   downloadSource: {
-    search: (input) => searchTrack(makeContext(input), input.track, searchOptions(input)),
-    searchAlbum: (input) => searchAlbum(makeContext(input), input.album, searchOptions(input)),
-    download: (input) => startDownload(makeContext(input), input.result, "track"),
-    downloadAlbum: (input) => startDownload(makeContext(input), input.result, "album"),
-    status: (input) => downloadStatus(makeContext(input), input.id, input.directory),
-    discard: (input) => discardDownload(makeContext(input), input.id)
+    search: (input) => searchTrack(searchContext(input), input.track, searchOptions(input)),
+    searchAlbum: (input) => searchAlbum(searchContext(input), input.album, searchOptions(input)),
+    download: (input) => startDownload(searchContext(input), input.result, "track"),
+    downloadAlbum: (input) => startDownload(searchContext(input), input.result, "album"),
+    status: (input) => downloadStatus(searchContext(input), input.id, input.directory),
+    discard: (input) => discardDownload(searchContext(input), input.id)
   }
 };
 if (!isMainThread && workerData?.classicalModelJobs) {

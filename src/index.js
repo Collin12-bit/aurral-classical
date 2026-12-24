@@ -3,7 +3,7 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { MusicBrainz, mbBaseUrl, TTL } from "./mb.js";
 import { Wikimedia } from "./wikimedia.js";
 import { ClassicalResolver } from "./resolver.js";
-import { parseOrder, separatorFrom, slskdSettings } from "./settings.js";
+import { localNamesFrom, parseOrder, separatorFrom, slskdSettings } from "./settings.js";
 import { Slskd } from "./slskd.js";
 import { albumWorkLinks } from "./model/work-links.js";
 import { setManualWork, suggestWorks } from "./model/manual-works.js";
@@ -60,7 +60,7 @@ export function makeContext(input, { fetchImpl = fetch } = {}) {
     order = parseOrder("");
     settingsProblem = error.message;
   }
-  const resolver = new ClassicalResolver(mb, { log, separator: separatorFrom(settings), order });
+  const resolver = new ClassicalResolver(mb, { log, separator: separatorFrom(settings), order, localNames: localNamesFrom(settings) });
   return {
     settings,
     settingsProblem,
@@ -201,6 +201,12 @@ function searchOptions(input) {
 }
 
 // A change the catalogue was too busy to take is left for the model worker.
+// Searches go by names in English, whatever the Names setting says.
+const searchContext = (input) => {
+  const ctx = makeContext(input);
+  return { ...ctx, resolver: ctx.resolver.inEnglish() };
+};
+
 const workWriter = (input) => ({ startWorker: () => modelInBackground(makeContext(input)) });
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -446,12 +452,12 @@ export default {
   },
 
   downloadSource: {
-    search: (input) => searchTrack(makeContext(input), input.track, searchOptions(input)),
-    searchAlbum: (input) => searchAlbum(makeContext(input), input.album, searchOptions(input)),
-    download: (input) => startDownload(makeContext(input), input.result, "track"),
-    downloadAlbum: (input) => startDownload(makeContext(input), input.result, "album"),
-    status: (input) => downloadStatus(makeContext(input), input.id, input.directory),
-    discard: (input) => discardDownload(makeContext(input), input.id),
+    search: (input) => searchTrack(searchContext(input), input.track, searchOptions(input)),
+    searchAlbum: (input) => searchAlbum(searchContext(input), input.album, searchOptions(input)),
+    download: (input) => startDownload(searchContext(input), input.result, "track"),
+    downloadAlbum: (input) => startDownload(searchContext(input), input.result, "album"),
+    status: (input) => downloadStatus(searchContext(input), input.id, input.directory),
+    discard: (input) => discardDownload(searchContext(input), input.id),
   },
 };
 
