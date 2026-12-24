@@ -458,7 +458,11 @@ async function recordSkip(ctx, kind, title, reason, extra = {}) {
 }
 
 // Why the classical lookup turned a recording down, in words.
-const notClassical = (ctx) => (ctx.resolver?.skipReason ? `MusicBrainz shows it as ${ctx.resolver.skipReason === "no composer" ? "having no composer" : ctx.resolver.skipReason}` : "no performer is credited on MusicBrainz");
+const notClassical = (ctx) => {
+  const reason = ctx.resolver?.skipReason;
+  if (reason === "unreachable" || reason === "unanswered") return "MusicBrainz didn't answer in time";
+  return reason ? `MusicBrainz shows it as ${reason === "no composer" ? "having no composer" : reason}` : "no performer is credited on MusicBrainz";
+};
 
 // The edition to match folders against: the one Aurral named, else the
 // group's official edition with as many tracks as Aurral asked for.

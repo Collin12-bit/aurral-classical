@@ -581,7 +581,7 @@ test("the copy being tagged has no audio extension, so a Library scan never pick
       assert.deepEqual(await writeTags(file, { artist: ["Someone — Else"] }), ["artist"]);
       assert.equal(readTags(file).artist, "Someone — Else");
       assert.equal(copies.length, 1);
-      assert.match(path.basename(copies[0]), /^\.01\.[0-9a-f-]+\.tagging$/);
+      assert.match(path.basename(copies[0]), /^\.aurral-classical-[0-9a-f-]+\.tagging$/);
     }
   } finally {
     fsp.copyFile = realCopy;

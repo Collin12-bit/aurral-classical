@@ -432,13 +432,61 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const stored = (file, values) => (appleOf(file) && !xiphOf(file) ? texts(values.join("; ").split(";")) : values);
 const sameOnFile = (file, read, wanted) => same(stored(file, read), stored(file, wanted));
 
+// Of `values`, the fields that hold just that on the file.
+export function heldFields(filePath, values) {
+  const file = openFile(filePath);
+  try {
+    return Object.keys(values).filter((field) => sameOnFile(file, WRITERS[field].read(file), texts(values[field])));
+  } finally {
+    file.dispose();
+  }
+}
+
+// The copies writeTags works on: `.aurral-classical-<uuid>.tagging` beside
+// the file, and before 4.0.0 `.<the file's name>.<uuid>.tagging`, which was
+// too long a name for a file whose own is long.
+const COPY = /^\.(?:aurral-classical-|.+\.)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tagging$/;
+const COPY_DEAD_MS = 60 * 60_000;
+const cleared = new Set();
+
+// A crash or a restart while a file was being tagged leaves its copy, as big
+// as the file and hidden. No copy is worked on for an hour, so older ones go.
+export async function clearDeadCopies(folder, names = null) {
+  for (const name of names ?? (await fs.readdir(folder).catch(() => []))) {
+    if (!COPY.test(name)) continue;
+    const copy = path.join(folder, name);
+    const stat = await fs.lstat(copy).catch(() => null);
+    if (stat?.isFile() && Date.now() - Math.max(stat.mtimeMs, stat.ctimeMs) > COPY_DEAD_MS) await fs.rm(copy, { force: true }).catch(() => {});
+  }
+}
+
+// The file was replaced, moved or written by something else meanwhile.
+export class FileChanged extends Error {
+  constructor() {
+    super("the file changed while it was being tagged");
+  }
+}
+const statOf = (file) =>
+  fs.stat(file).catch((error) => {
+    if (error.code === "ENOENT") throw new FileChanged();
+    throw error;
+  });
+
 // Writes `values` ({ field: string[] }) and returns the fields that changed.
 // Every other tag, cover art included, stays as it was. Writes to a copy
 // beside the file and moves it into place, so a crash never leaves half a
 // file, and a hardlinked file gets its own copy while the other link keeps
-// its tags.
-export async function writeTags(filePath, values) {
+// its tags. The copy takes the file's place only while the file is still the
+// one that was read (`since`, its stat then): a better download that arrived
+// meanwhile stays, and a file that was moved doesn't come back.
+export async function writeTags(filePath, values, { since = null } = {}) {
   const source = path.resolve(filePath);
+  const before = since ?? (await statOf(source));
+  const unchanged = async () => {
+    const now = await statOf(source);
+    if (now.size !== before.size || now.mtimeMs !== before.mtimeMs) throw new FileChanged();
+  };
+  if (since) await unchanged();
   const preview = openFile(source);
   let changed;
   try {
@@ -450,8 +498,12 @@ export async function writeTags(filePath, values) {
   // The copy has no audio extension, so a Library scan running meanwhile
   // never indexes it: a scan that did kept the old artist on the track,
   // since the copy's path sorts first, until a full rescan.
-  const extension = path.extname(source);
-  const working = path.join(path.dirname(source), `.${path.basename(source, extension)}.${randomUUID()}.tagging`);
+  const folder = path.dirname(source);
+  if (!cleared.has(folder)) {
+    cleared.add(folder);
+    await clearDeadCopies(folder);
+  }
+  const working = path.join(folder, `.aurral-classical-${randomUUID()}.tagging`);
   await fs.copyFile(source, working, fs.constants.COPYFILE_FICLONE);
   try {
     const file = openFile(working, READ_STYLE, source);
@@ -474,6 +526,7 @@ export async function writeTags(filePath, values) {
     } finally {
       verified.dispose();
     }
+    await unchanged();
     await fs.rename(working, source);
   } catch (error) {
     await fs.rm(working, { force: true }).catch(() => {});

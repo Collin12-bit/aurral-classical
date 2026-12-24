@@ -5,10 +5,12 @@ import { randomUUID } from "node:crypto";
 import { AUDIO_PREFIX, fingerprint } from "./fingerprint.js";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { isAudioPath, readTags, readValues, UnsupportedFormat, writeTags } from "./tags.js";
+import { clearDeadCopies, FileChanged, heldFields, isAudioPath, readTags, readValues, UnsupportedFormat, writeTags } from "./tags.js";
 import { creditString, RELEASE_INC } from "./works.js";
 import { Aurral } from "./aurral.js";
-import { readJson, sleep, tryLock, writeJson } from "./store.js";
+import { answered } from "./mb.js";
+import { genreNames } from "./resolver.js";
+import { Ledger, readJson, readState, sleep, tryLock, writeJson } from "./store.js";
 import { parseOrder, parseSeparator } from "./settings.js";
 
 const LOCK_STALE_MS = 2 * 60_000;
@@ -18,7 +20,8 @@ export const queueDir = (ctx) => path.join(ctx.dataFolder, "queue");
 const processedFile = (ctx) => path.join(ctx.dataFolder, "processed.json");
 const indexFile = (ctx) => path.join(ctx.dataFolder, "library-index.json");
 // Each file's tags before the plugin first changed them.
-const originalsFile = (ctx) => path.join(ctx.dataFolder, "originals.json");
+export const originalsFile = (ctx) => path.join(ctx.dataFolder, "originals.json");
+export const fillsFile = (ctx) => path.join(ctx.dataFolder, "fills.json");
 // Recordings whose classical tags an admin removed: never tagged again
 // unless an admin tags them as classical.
 const excludedFile = (ctx) => path.join(ctx.dataFolder, "excluded.json");
@@ -34,7 +37,13 @@ const TAGGING_VERSION = 5;
 const formatOf = (resolver) => JSON.stringify([resolver.order, resolver.separator]);
 const DEFAULT_FORMAT = JSON.stringify([parseOrder(""), parseSeparator("")]);
 const outdated = (record, format = DEFAULT_FORMAT) =>
-  record && (record.status === "tagged" || record.status === "unchanged") && ((record.v ?? 1) < TAGGING_VERSION || (record.fmt ?? DEFAULT_FORMAT) !== format);
+  maybeUnanswered(record) || record && (record.status === "tagged" || record.status === "unchanged") && ((record.v ?? 1) < TAGGING_VERSION || (record.fmt ?? DEFAULT_FORMAT) !== format);
+// Versions before 4.0.0 kept "no composer" for a file when MusicBrainz didn't
+// answer for its work. Those are looked up once more, if their own genre says
+// they are classical; the records made since say `whole`.
+const NO_COMPOSER = "no composer";
+const maybeUnanswered = (record) => record?.status === "skipped" && record.reason === NO_COMPOSER && !record.whole;
+export const fileGenres = (tags) => genreNames({ genres: tags.genres.map((name) => ({ name })) });
 const sameValues = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // The ALBUM ARTIST a file had before the plugin, for originals an older
 // version kept without it. Those versions wrote ALBUM ARTIST along with
@@ -50,6 +59,8 @@ function olderAlbumArtistSpaced(real, original) {
 // recordings whose filled-in tags an admin undid, which it leaves alone.
 const fillCheckedFile = (ctx) => path.join(ctx.dataFolder, "fill-checked.json");
 const fillExcludedFile = (ctx) => path.join(ctx.dataFolder, "fill-excluded.json");
+// The files tagging and filling in leave alone.
+export const readLeftAlone = (ctx) => Promise.all([excludedFile(ctx), fillExcludedFile(ctx)].map((file) => readState(file, {})));
 const lockDir = (ctx) => path.join(ctx.dataFolder, "tagging.lock");
 // Left by an admin action waiting for the lock: background work stops at the
 // next file and picks up later.
@@ -92,9 +103,34 @@ export async function allowedPath(ctx, filePath) {
 }
 
 export const statKey = (stat) => ({ mtimeMs: Math.round(stat.mtimeMs), size: stat.size });
+export const UNANSWERED = "MusicBrainz didn't answer for all of it: try again later";
 const AMBIGUOUS_BACKUP = Symbol("multiple saved tag backups match this file");
 const UNVERIFIED_BACKUP = Symbol("could not verify the saved tag backup after the file moved");
 const backupProblem = (match) => typeof match === "symbol" ? match.description : null;
+function recordingAt(file) {
+  try {
+    return readTags(file).recordingMbid;
+  } catch {
+    return null;
+  }
+}
+// Of the tags the plugin wrote to a file, those that are still as it wrote
+// them (`written`), and those someone changed since (`edited`), which are
+// theirs. Originals from before 4.0.0 don't say what was written: only the
+// artist and the work are known, from the file's tagging record.
+function ownFields(real, backup, record) {
+  const wrote = [backup.wrote, backup.writing].filter(Boolean);
+  if (wrote.length) {
+    const held = new Set(wrote.flatMap((values) => heldFields(real, values)));
+    const fields = TAG_FIELDS.filter((field) => wrote.some((values) => field in values));
+    return { written: fields.filter((field) => held.has(field)), edited: fields.filter((field) => !held.has(field)) };
+  }
+  const known = record?.status === "tagged" || record?.status === "unchanged" ? { ...(record.artist && { artist: [record.artist] }), ...(record.workId && { workId: [record.workId] }) } : {};
+  const held = heldFields(real, known);
+  const edited = Object.keys(known).filter((field) => !held.includes(field));
+  if (edited.includes("workId")) edited.push("work");
+  return { written: TAG_FIELDS.filter((field) => !edited.includes(field)), edited };
+}
 export const sameStat = (record, stat) => record && record.mtimeMs === Math.round(stat.mtimeMs) && record.size === stat.size;
 
 function indexEntry(tags, stat) {
@@ -134,29 +170,56 @@ class State {
   async load() {
     this.processed = await readJson(processedFile(this.ctx), {});
     this.index = await readJson(indexFile(this.ctx), {});
-    const originals = await readJson(originalsFile(this.ctx), {});
-    this.originals = {};
+    this.originalsLedger = await Ledger.open(originalsFile(this.ctx));
+    this.originals = this.originalsLedger.entries;
     this.originalPaths = new Map();
-    for (const [file, backup] of Object.entries(originals)) this.keepOriginal(file, backup);
-    this.excluded = await readJson(excludedFile(this.ctx), {});
-    // What Fill in classical tags wrote (src/fill-tags.js, which saves it).
-    this.fills = await readJson(path.join(this.ctx.dataFolder, "fills.json"), {});
+    for (const [file, backup] of Object.entries(this.originals)) this.listOriginal(file, backup);
+    [this.excluded, this.fillExcluded] = await readLeftAlone(this.ctx);
+    // What Fill in classical tags wrote (src/fill-tags.js).
+    this.fillsLedger = await Ledger.open(fillsFile(this.ctx));
+    this.fills = this.fillsLedger.entries;
     this.fillChecked = await readJson(fillCheckedFile(this.ctx), {});
-    this.fillExcluded = await readJson(fillExcludedFile(this.ctx), {});
   }
 
-  keepOriginal(file, backup) {
-    this.originals[file] = backup;
-    if (!this.originalPaths.has(backup.recording)) this.originalPaths.set(backup.recording, new Set());
-    this.originalPaths.get(backup.recording).add(file);
+  listOriginal(file, { recording }) {
+    if (!this.originalPaths.has(recording)) this.originalPaths.set(recording, new Set());
+    this.originalPaths.get(recording).add(file);
+  }
+  unlistOriginal(file, { recording }) {
+    const paths = this.originalPaths.get(recording);
+    paths?.delete(file);
+    if (!paths?.size) this.originalPaths.delete(recording);
+  }
+
+  // Keeps a file's originals, on the disk too once this resolves. `from`: the
+  // path they were kept under, when the file has moved.
+  async keepOriginal(file, backup, from = file) {
+    const changes = [];
+    // Those of another file that had this path, and may be elsewhere now.
+    const displaced = this.originals[file];
+    if (displaced && displaced !== backup) {
+      this.unlistOriginal(file, displaced);
+      if (displaced.recording && displaced.fingerprint?.startsWith(AUDIO_PREFIX)) {
+        const aside = `${file}.${displaced.recording}.replaced`;
+        this.listOriginal(aside, displaced);
+        changes.push([aside, displaced]);
+      }
+    }
+    if (from !== file) {
+      this.unlistOriginal(from, backup);
+      changes.push([from]);
+    }
+    this.listOriginal(file, backup);
+    changes.push([file, backup]);
+    this.dirty++;
+    await this.originalsLedger.put(changes);
   }
 
   dropOriginal(file) {
-    const backup = this.originals[file];
+    this.unlistOriginal(file, this.originals[file]);
     delete this.originals[file];
-    const paths = this.originalPaths.get(backup.recording);
-    paths.delete(file);
-    if (!paths.size) this.originalPaths.delete(backup.recording);
+    this.originalsLedger.dirty = true;
+    this.dirty++;
   }
 
   // Saved every 30 seconds while working, and at the end: the index of a
@@ -165,12 +228,16 @@ class State {
     if (!this.dirty || (!force && Date.now() - this.savedAt < SAVE_EVERY_MS)) return;
     this.savedAt = Date.now();
     this.dirty = 0;
+    // Only at the end: until then their logs have them.
+    if (force) {
+      await this.originalsLedger.save();
+      await this.fillsLedger.save();
+    }
+    await writeJson(excludedFile(this.ctx), this.excluded, { durable: true });
+    await writeJson(fillExcludedFile(this.ctx), this.fillExcluded, { durable: true });
     await writeJson(processedFile(this.ctx), this.processed);
     await writeJson(indexFile(this.ctx), this.index);
-    await writeJson(originalsFile(this.ctx), this.originals);
-    await writeJson(excludedFile(this.ctx), this.excluded);
     await writeJson(fillCheckedFile(this.ctx), this.fillChecked);
-    await writeJson(fillExcludedFile(this.ctx), this.fillExcluded);
     await this.lock.touch();
   }
 
@@ -244,11 +311,17 @@ class Session {
     else this.stats[result.status]++;
   }
 
-  // Cleanup can move a file and fill missing tags in the same operation.
-  // Only reclaim a backup from a vanished path, and require a unique match.
+  // The path this file's originals are kept under: its own, unless another
+  // file has taken that path. Cleanup can move a file and fill missing tags in
+  // the same operation, so originals of a path the file has left are reclaimed
+  // too, and only with a unique match.
   async originalPath(real, tags, stat) {
-    if (this.originals[real]) return real;
     const recording = tags.recordingMbid;
+    const own = this.originals[real];
+    if (own) {
+      const another = own.recording && recording && own.recording !== recording && own.fingerprint?.startsWith(AUDIO_PREFIX);
+      if (!another || (await fingerprint(real, { extended: true })) === own.fingerprint) return real;
+    }
     if (!recording) return null;
     let match = null;
     let unverified = false;
@@ -259,8 +332,12 @@ class Session {
       if (position && ["releaseMbid", "releaseGroupMbid", "discNumber", "trackNumber"].some(
         (field) => position[field] && tags[field] && position[field] !== tags[field],
       )) continue;
-      const missing = await fs.lstat(previous).then(() => false, (error) => error.code === "ENOENT");
-      if (!missing || this.originals[previous] !== backup) continue;
+      // Files renumbered on an album take each other's paths.
+      const left = await fs.lstat(previous).then(
+        () => backup.fingerprint?.startsWith(AUDIO_PREFIX) && recordingAt(previous) !== recording,
+        (error) => error.code === "ENOENT",
+      );
+      if (!left || this.originals[previous] !== backup) continue;
       if (backup.fingerprint) {
         hash ??= await fingerprint(real, { extended: true });
         if (this.originals[previous] !== backup) continue;
@@ -278,7 +355,9 @@ class Session {
     return match ?? (unverified ? UNVERIFIED_BACKUP : null);
   }
 
-  // Returns false when MusicBrainz can't be reached, so the caller stops.
+  // Returns false when MusicBrainz can't be reached, so the caller stops, and
+  // "later" when it left out part of the answer: this file waits for another
+  // run, and the others go on.
   async processFile(filePath, options = {}) {
     const real = await allowedPath(this.ctx, filePath);
     if (!real) {
@@ -322,8 +401,13 @@ class Session {
     }
     // Scanned files whose own genre tags say "not classical" skip the
     // lookups. Aurral writes the album's MusicBrainz genres to its files.
-    if (prefilter && ctx.resolver.classifyGenres(new Set(tags.genres.map((g) => g.toLowerCase()))) === false) {
+    const genre = ctx.resolver.classifyGenres(fileGenres(tags));
+    if (prefilter && genre === false) {
       this.record(real, stat, { status: "skipped", reason: "non-classical", recording: tags.recordingMbid });
+      return true;
+    }
+    if (!force && upgrade && genre !== true && sameStat(this.processed[real], stat) && maybeUnanswered(this.processed[real])) {
+      this.record(real, stat, { ...this.processed[real], whole: true });
       return true;
     }
     const originalPath = await this.originalPath(real, tags, stat);
@@ -336,27 +420,26 @@ class Session {
     let values = planned;
     let fields = planned && { artist: planned.artist?.[0] || "", workId: planned.workId?.[0] || "" };
     if (!values) {
-      fields = await ctx.resolver.resolve(tags.recordingMbid, {
-        trackArtistIds: tags.artistMbids,
-        albumArtistIds: tags.albumArtistMbids,
-        releaseGroupId: tags.releaseGroupMbid || null,
-        confirmed: force,
-      });
-      if (!fields) {
-        const reason = ctx.resolver.skipReason;
-        if (reason === "unreachable") return false;
-        skip({ status: "skipped", reason, recording: tags.recordingMbid });
+      const { value: found, whole } = await answered(ctx.mb, () => this.lookUp(real, tags, original, force));
+      if (!found && ctx.resolver.skipReason === "unreachable") return false;
+      // Something in it wasn't answered: a composer that isn't there, or a
+      // name that isn't in English, for lack of an answer. Nothing is kept.
+      if (!whole) {
+        if (plan) plan.push({ file: real, status: "skipped", reason: UNANSWERED });
+        return ctx.mb.disabled && !plan ? false : "later";
+      }
+      if (!found) {
+        skip({ status: "skipped", reason: ctx.resolver.skipReason, whole: true, recording: tags.recordingMbid });
         return true;
       }
-      values = { artist: [fields.artist], composer: fields.composers };
-      if (fields.workId) Object.assign(values, { work: [fields.work], workId: [fields.workId] });
-      Object.assign(values, await this.albumArtist(real, tags, original));
+      ({ fields, values } = found);
     }
     if (plan) {
       plan.push({ file: real, status: "planned", recording: tags.recordingMbid, values, current: readValues(real, Object.keys(values)) });
       return true;
     }
     let changed;
+    let kept = null;
     try {
       const currentHash = await fingerprint(real, { extended: true });
       if (originalPath && originalPath !== real && this.originals[originalPath] !== original) {
@@ -377,16 +460,27 @@ class Session {
         trackNumber: tags.trackNumber,
       };
       if (currentHash.startsWith(AUDIO_PREFIX)) backup.fingerprint = currentHash;
-      this.state.keepOriginal(real, backup);
-      if (originalPath && originalPath !== real) this.state.dropOriginal(originalPath);
-      this.dirty++;
-      await writeJson(originalsFile(ctx), this.originals);
-      changed = await writeTags(real, values);
+      if (original) this.keepHandEdits(real, backup, this.processed[originalPath]);
+      // Said before the file changes: a crash between the two would make what
+      // the plugin wrote look like an edit by hand.
+      backup.writing = values;
+      kept = backup;
+      await this.state.keepOriginal(real, backup, originalPath || real);
+      changed = await writeTags(real, values, { since: stat });
+      kept = null;
+      backup.wrote = { ...backup.wrote, ...values };
+      delete backup.writing;
+      this.state.originalsLedger.dirty = true;
       if (!currentHash.startsWith(AUDIO_PREFIX)) {
         backup.fingerprint = changed.length ? await fingerprint(real, { extended: true }) : currentHash;
       }
     } catch (error) {
       ctx.log(`Couldn't tag ${real}: ${error.message}`);
+      // The file is as it was, so nothing of it needs keeping yet.
+      if (kept && original) delete kept.writing;
+      else if (kept) this.state.dropOriginal(real);
+      // It is another file now, or none: another run looks at it again.
+      if (error instanceof FileChanged) return "later";
       this.record(real, stat, { status: "skipped", reason: "couldn't write tags", recording: tags.recordingMbid });
       return true;
     }
@@ -413,6 +507,31 @@ class Session {
     return true;
   }
 
+  // What to write to a file, from MusicBrainz, or null (resolver.skipReason).
+  async lookUp(real, tags, original, confirmed) {
+    const fields = await this.ctx.resolver.resolve(tags.recordingMbid, {
+      trackArtistIds: tags.artistMbids,
+      albumArtistIds: tags.albumArtistMbids,
+      releaseGroupId: tags.releaseGroupMbid || null,
+      confirmed,
+    });
+    if (!fields) return null;
+    const values = { artist: [fields.artist], composer: fields.composers };
+    if (fields.workId) Object.assign(values, { work: [fields.work], workId: [fields.workId] });
+    Object.assign(values, await this.albumArtist(real, tags, original));
+    return { fields, values };
+  }
+
+  // Before a file is tagged again. A tag someone edited after the plugin
+  // wrote it is what Remove puts back from now on.
+  keepHandEdits(real, backup, record) {
+    const { written, edited } = ownFields(real, backup, record);
+    Object.assign(backup, readValues(real, edited));
+    // Originals from before 4.0.0 don't say what was written.
+    backup.wrote = { ...(backup.wrote ?? readValues(real, written)), ...backup.writing };
+    for (const field of edited) delete backup.wrote[field];
+  }
+
   // Puts back the tags a file had before the plugin changed them, from the
   // copy the plugin saved, or recovers the catalog credit for matching files.
   async untagFile(filePath, mode = "restore") {
@@ -425,44 +544,48 @@ class Session {
   async untagReal(real, mode = "restore", { plan = null, values: planned = null } = {}) {
     const { ctx } = this;
     const skip = (reason) => (plan ? (plan.push({ file: real, status: "skipped", reason }), "skipped") : "skipped");
+    const stat = await fs.stat(real);
     let tags;
     try {
       tags = readTags(real);
     } catch {
       return skip("unreadable");
     }
-    const originalPath = await this.originalPath(real, tags, await fs.stat(real));
+    const originalPath = await this.originalPath(real, tags, stat);
     const problem = backupProblem(originalPath);
     if (problem) return skip(problem);
     const original = this.originals[originalPath];
     let values = planned;
+    let edited = [];
     if (!values) {
       if (original && mode === "clear") {
         values = { composer: [], work: [], workId: [] };
       } else if (original) {
         const kept = "albumArtistSpaced" in original ? original : { ...original, albumArtistSpaced: olderAlbumArtistSpaced(real, original) };
-        values = Object.fromEntries(TAG_FIELDS.filter((field) => field in kept).map((field) => [field, kept[field]]));
+        const { written, edited: changedSince } = ownFields(real, original, this.processed[originalPath]);
+        edited = changedSince;
+        values = Object.fromEntries(written.filter((field) => field in kept).map((field) => [field, kept[field]]));
       } else if (mode === "restore") {
-        values = await this.catalogRestore(real, tags);
+        const { value, whole } = await answered(ctx.mb, () => this.catalogRestore(real, tags));
+        if (!whole) return skip(UNANSWERED);
+        values = value;
       }
       if (!values) return skip("no saved original tags");
     }
     if (plan) {
-      plan.push({ file: real, status: "planned", recording: tags.recordingMbid, restore: Boolean(original), values, current: readValues(real, Object.keys(values)) });
+      plan.push({ file: real, status: "planned", recording: tags.recordingMbid, restore: Boolean(original), values, current: readValues(real, Object.keys(values)), ...(edited.length && { edited: edited.length }) });
       return "planned";
     }
     if (original && originalPath !== real) {
       if (this.originals[originalPath] !== original) return skip("saved tag backup changed while restoring");
-      this.state.keepOriginal(real, original);
-      this.state.dropOriginal(originalPath);
-      this.dirty++;
-      await writeJson(originalsFile(ctx), this.originals);
+      await this.state.keepOriginal(real, original, originalPath);
     }
-    const changed = await writeTags(real, values);
+    const changed = await writeTags(real, values, { since: stat });
     if (tags.recordingMbid) this.excluded[tags.recordingMbid] = { at: Date.now() };
     if (original && mode !== "clear") this.state.dropOriginal(real);
     if (original && mode === "clear" && changed.length && !original.fingerprint?.startsWith(AUDIO_PREFIX)) {
       original.fingerprint = await fingerprint(real, { extended: true });
+      this.state.originalsLedger.dirty = true;
     }
     const after = await fs.stat(real);
     this.index[real] = { ...(this.index[real] ?? {}), ...indexEntry(readTags(real), after) };
@@ -606,6 +729,7 @@ class Session {
         return;
       }
       const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+      await clearDeadCopies(dir, entries.map((entry) => entry.name));
       for (const entry of entries) {
         if (Date.now() > until || (await this.shouldYield())) {
           complete = false;

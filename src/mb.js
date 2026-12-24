@@ -19,6 +19,16 @@ export function mbBaseUrl(settings) {
   return /^https?:\/\//i.test(mirror) ? mirror.replace(/\/ws\/2$/, "") : `http://${mirror}`;
 }
 
+// Runs `work` and says whether MusicBrainz answered every lookup it made
+// (`whole`). An answer made of several lookups looks complete when one of them
+// failed: a composer or a name in English is simply not there. What isn't
+// whole is asked again later, never kept.
+export async function answered(mb, work) {
+  const before = mb?.unanswered ?? 0;
+  const value = await work();
+  return { value, whole: (mb?.unanswered ?? 0) === before };
+}
+
 export class MusicBrainz {
   constructor({ settings, dataFolder, fetchImpl = fetch, log = () => {}, intervalMs, maxRetries = 4, retryWaitMs = 3000 }) {
     this.base = mbBaseUrl(settings);
@@ -107,6 +117,7 @@ export class MusicBrainz {
       }
       this.requests++;
       let response;
+      let data;
       try {
         response = await this.throttle.run(
           () => this.fetch(url, {
@@ -115,6 +126,9 @@ export class MusicBrainz {
           }),
           { waitMs: Math.min(THROTTLE_WAIT_MS, left) },
         );
+        // A web page, or an answer cut short, is no answer: a mirror or a
+        // proxy sends its error page as a 200.
+        if (response.ok) data = await response.json();
       } catch (error) {
         lastError = error;
         if (attempt < this.maxRetries - 1 && !(await pause(this.retryWaitMs * (attempt + 1)))) {
@@ -124,13 +138,14 @@ export class MusicBrainz {
         continue;
       }
       if (response.ok) {
-        const data = await response.json();
         this.failures = 0;
         this.lastResult = "ok";
         if (ttlMs > 0) await this.cache.set(key, data);
         return data;
       }
-      if (response.status === 404) {
+      // 400: not an ID at all, as a tag can hold. That is an answer too, and
+      // asking again wouldn't change it.
+      if (response.status === 404 || response.status === 400) {
         this.failures = 0;
         this.lastResult = "missing";
         if (ttlMs > 0) await this.cache.set(key, { missing: true });

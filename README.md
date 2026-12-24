@@ -82,6 +82,9 @@ Aurral's Library folder for files it hasn't checked yet. Read-only folders aren'
 scanned. Each file is looked up once, and again only if it changes. The first pass
 takes a while, because musicbrainz.org limits how fast the plugin can look files up.
 
+A file MusicBrainz didn't answer for in full is left as it was and looked up again on a
+later run. So is a file another app changed while the plugin was tagging it.
+
 ## Menu items
 
 - **Tag as classical** (album and artist menus, admins): tags those files now, even
@@ -89,7 +92,8 @@ takes a while, because musicbrainz.org limits how fast the plugin can look files
   signs that it isn't still do.
 - **Remove classical tags** (album menu, admins): puts back the tags the plugin
   saved before it first changed each file, and leaves those recordings alone until
-  they're tagged as classical again. It can also recover the MusicBrainz track
+  they're tagged as classical again. A tag you changed since the plugin wrote it is
+  yours and stays. It can also recover the MusicBrainz track
   credit for files whose tags match the plugin's output when the original is missing.
 - **Fill in classical tags** (album menu, admins): adds what's missing and changes
   nothing you've tagged. See [Filling in tags](#filling-in-tags).

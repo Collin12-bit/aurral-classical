@@ -27161,7 +27161,7 @@ var require_matroskaFile = __commonJS({
         }
         this._header = result;
       }
-      readSegmentInfo(infoElement, readState) {
+      readSegmentInfo(infoElement, readState2) {
         let duration = 0;
         let timeCodeScale;
         const segmentInfoParseActions = /* @__PURE__ */ new Map([
@@ -27172,7 +27172,7 @@ var require_matroskaFile = __commonJS({
         ]);
         ebmlParser_1.default.processElements(infoElement.getParser(), segmentInfoParseActions);
         if (timeCodeScale) {
-          readState.durationMilliseconds = duration * timeCodeScale / 1e6;
+          readState2.durationMilliseconds = duration * timeCodeScale / 1e6;
         }
       }
       readSegments(segmentsElement) {
@@ -27215,14 +27215,14 @@ var require_matroskaFile = __commonJS({
         }
         return simpleTags.map((t) => new matroskaTag_1.default(t, tagTarget.clone()));
       }
-      readTags(tagsElement, readState) {
+      readTags(tagsElement, readState2) {
         const tagCollections = [];
         const parserActions = /* @__PURE__ */ new Map([
           [matroskaIds_1.MatroskaIds.TAG, (e) => tagCollections.push(this.readTag(e))]
         ]);
         ebmlParser_1.default.processElements(tagsElement.getParser(), parserActions);
-        readState.tags = readState.tags.concat(...tagCollections);
-        readState.tagSizeOnDisk = tagsElement.length;
+        readState2.tags = readState2.tags.concat(...tagCollections);
+        readState2.tagSizeOnDisk = tagsElement.length;
       }
       readTracks(tracksElement) {
         const trackParseActions = /* @__PURE__ */ new Map([
@@ -35224,26 +35224,128 @@ async function readJson(file, fallback) {
     return fallback;
   }
 }
-async function writeJson(file, value) {
+async function writeJson(file, value, { durable = false } = {}) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  await fs.writeFile(temp, JSON.stringify(value));
+  await fs.writeFile(temp, JSON.stringify(value), { flush: durable });
   await fs.rename(temp, file);
 }
-async function tryLock(dir, staleMs) {
+var DamagedState = class extends Error {
+};
+async function readState(file, fallback) {
+  let text6;
   try {
-    await fs.mkdir(dir);
+    text6 = await fs.readFile(file, "utf8");
   } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-    const stat = await fs.stat(dir).catch(() => null);
-    if (stat && Date.now() - stat.mtimeMs < staleMs) return null;
-    await fs.rm(dir, { recursive: true, force: true });
-    try {
-      await fs.mkdir(dir);
-    } catch {
+    if (error.code === "ENOENT") return fallback;
+    throw new DamagedState(`${path.basename(file)} in the plugin's data folder can't be read (${error.code || error.message}).`);
+  }
+  try {
+    const value = JSON.parse(text6);
+    if (value && typeof value === "object") return value;
+  } catch {
+  }
+  await fs.copyFile(file, `${file}.damaged`, fs.constants.COPYFILE_EXCL).catch(() => {
+  });
+  throw new DamagedState(`${path.basename(file)} in the plugin's data folder is damaged. Put back a copy from a backup, or delete it to start it again.`);
+}
+var logOf = (file) => file.replace(/\.json$/, ".log");
+var Ledger = class _Ledger {
+  constructor(file, entries, dirty) {
+    this.file = file;
+    this.entries = entries;
+    this.dirty = dirty;
+    this.last = Promise.resolve();
+  }
+  // The log is read first: one that `save` puts away meanwhile is then in the
+  // file, and reading it twice changes nothing.
+  static async open(file) {
+    const log2 = await fs.readFile(logOf(file), "utf8").catch((error) => {
+      if (error.code === "ENOENT") return "";
+      throw new DamagedState(`${path.basename(logOf(file))} in the plugin's data folder can't be read (${error.code || error.message}).`);
+    });
+    const entries = await readState(file, {});
+    for (const line2 of log2.split("\n")) {
+      let change;
+      try {
+        change = JSON.parse(line2);
+      } catch {
+        continue;
+      }
+      if (change.value === void 0) delete entries[change.key];
+      else entries[change.key] = change.value;
+    }
+    return new _Ledger(file, entries, log2 !== "");
+  }
+  // Sets each [key, value], or deletes it where the value is undefined. On
+  // the disk once this resolves.
+  put(changes) {
+    for (const [key, value] of changes) {
+      if (value === void 0) delete this.entries[key];
+      else this.entries[key] = value;
+    }
+    this.dirty = true;
+    const lines = changes.map(([key, value]) => `
+${JSON.stringify({ key, value })}`).join("");
+    return this.inOrder(async () => {
+      await fs.mkdir(path.dirname(this.file), { recursive: true });
+      await fs.appendFile(logOf(this.file), lines, { flush: true });
+    });
+  }
+  save() {
+    return this.inOrder(async () => {
+      if (!this.dirty) return;
+      this.dirty = false;
+      try {
+        await writeJson(this.file, this.entries, { durable: true });
+        await fs.rm(logOf(this.file), { force: true });
+      } catch (error) {
+        this.dirty = true;
+        throw error;
+      }
+    });
+  }
+  inOrder(write) {
+    const run = this.last.then(write);
+    this.last = run.catch(() => {
+    });
+    return run;
+  }
+};
+async function ledgerStamp(file) {
+  const stats = await Promise.all([file, logOf(file)].map((name) => fs.stat(name).catch(() => null)));
+  return stats.map((stat) => stat ? `${stat.mtimeMs}:${stat.size}:${stat.ino}` : "").join("|");
+}
+var isStale = async (dir, staleMs) => {
+  const stat = await fs.stat(dir).catch(() => null);
+  return !stat || Date.now() - stat.mtimeMs >= staleMs;
+};
+var made = (dir) => fs.mkdir(dir).then(
+  () => true,
+  (error) => {
+    if (error.code === "EEXIST") return false;
+    throw error;
+  }
+);
+async function tryLock(dir, staleMs) {
+  if (!await made(dir)) {
+    if (!await isStale(dir, staleMs)) return null;
+    const clearing = `${dir}.clearing`;
+    if (!await made(clearing)) {
+      if (await isStale(clearing, staleMs)) await fs.rm(clearing, { recursive: true, force: true });
       return null;
     }
+    try {
+      if (!await isStale(dir, staleMs)) return null;
+      await fs.rm(dir, { recursive: true, force: true });
+      if (!await made(dir)) return null;
+    } finally {
+      await fs.rm(clearing, { recursive: true, force: true }).catch(() => {
+      });
+    }
   }
+  const owner = path.join(dir, randomUUID());
+  const marked = await fs.writeFile(owner, "").then(() => true, () => false);
   let released = false;
   return {
     async touch() {
@@ -35254,7 +35356,8 @@ async function tryLock(dir, staleMs) {
     },
     async release() {
       released = true;
-      await fs.rm(dir, { recursive: true, force: true }).catch(() => {
+      const lost = marked && await fs.stat(owner).then(() => false, (error) => error.code === "ENOENT");
+      if (!lost) await fs.rm(dir, { recursive: true, force: true }).catch(() => {
       });
     }
   };
@@ -35351,6 +35454,11 @@ function mbBaseUrl(settings) {
   if (!mirror) return PUBLIC_MB;
   return /^https?:\/\//i.test(mirror) ? mirror.replace(/\/ws\/2$/, "") : `http://${mirror}`;
 }
+async function answered(mb, work) {
+  const before = mb?.unanswered ?? 0;
+  const value = await work();
+  return { value, whole: (mb?.unanswered ?? 0) === before };
+}
 var MusicBrainz = class {
   constructor({ settings, dataFolder, fetchImpl = fetch, log: log2 = () => {
   }, intervalMs, maxRetries = 4, retryWaitMs = 3e3 }) {
@@ -35428,6 +35536,7 @@ var MusicBrainz = class {
       }
       this.requests++;
       let response;
+      let data;
       try {
         response = await this.throttle.run(
           () => this.fetch(url, {
@@ -35436,6 +35545,7 @@ var MusicBrainz = class {
           }),
           { waitMs: Math.min(THROTTLE_WAIT_MS, left) }
         );
+        if (response.ok) data = await response.json();
       } catch (error) {
         lastError = error;
         if (attempt < this.maxRetries - 1 && !await pause(this.retryWaitMs * (attempt + 1))) {
@@ -35445,13 +35555,12 @@ var MusicBrainz = class {
         continue;
       }
       if (response.ok) {
-        const data = await response.json();
         this.failures = 0;
         this.lastResult = "ok";
         if (ttlMs > 0) await this.cache.set(key, data);
         return data;
       }
-      if (response.status === 404) {
+      if (response.status === 404 || response.status === 400) {
         this.failures = 0;
         this.lastResult = "missing";
         if (ttlMs > 0) await this.cache.set(key, { missing: true });
@@ -35660,7 +35769,11 @@ var DEFAULT_NON_CLASSICAL_GENRES = [
   "dubstep",
   "drum and bass",
   "breakbeat",
+  "trip hop",
   "hyperpop",
+  "synthpop",
+  "electropop",
+  "britpop",
   "synthwave",
   "darkwave",
   "shoegaze",
@@ -36080,11 +36193,18 @@ var ClassicalResolver = class _ClassicalResolver {
   }
   // -- entry point --------------------------------------------------------
   // Returns the classical fields for a recording, or null to leave it alone.
-  // `skipReason` says why: "no composer", "non-classical", or null when
-  // MusicBrainz couldn't be reached.
+  // `skipReason` says why: "no composer", "non-classical", "unreachable" when
+  // MusicBrainz didn't answer for the recording, or "unanswered" when it left
+  // out something else. Fields with something left out look whole, so whoever
+  // keeps or writes them asks through `answered` (src/mb.js).
   // `confirmed`: an admin said it's classical, so missing evidence doesn't
   // keep it from being tagged (signs that it isn't classical still do).
-  async resolve(recordingId, { trackArtistIds = [], albumArtistIds = [], releaseGroupId = null, confirmed = false } = {}) {
+  async resolve(recordingId, options) {
+    const { value, whole: whole2 } = await answered(this.mb, () => this.resolveFields(recordingId, options));
+    if (!value && !whole2 && this.skipReason !== "unreachable") this.skipReason = "unanswered";
+    return value;
+  }
+  async resolveFields(recordingId, { trackArtistIds = [], albumArtistIds = [], releaseGroupId = null, confirmed = false } = {}) {
     this.skipReason = null;
     if (!recordingId) return null;
     const recording = await this.getRecording(recordingId);
@@ -40476,9 +40596,9 @@ function unassignedByAdmin(catalogue, work, albumId) {
 }
 function madeBeforeSuffixes(catalogue, group) {
   if (!group.legacyKey) return false;
-  const made = existingIdentity(catalogue, "album-work", identity("album-work", group.legacyKey));
-  if (!made) return false;
-  const title = resolvedName(catalogue, made, "title");
+  const made2 = existingIdentity(catalogue, "album-work", identity("album-work", group.legacyKey));
+  if (!made2) return false;
+  const title = resolvedName(catalogue, made2, "title");
   const wanted = group.catalogue ? `${group.work}, ${group.catalogue}` : group.work;
   return typeof title === "string" && catalogueSubject(title) === catalogueSubject(wanted);
 }
@@ -40561,8 +40681,8 @@ function createGroup(catalogue, group, actor, index) {
   );
   if (madeHere && !falseJoin(madeHere) && !replacedHere(madeHere)) return false;
   if ((group.spellingKeys || []).some((key) => {
-    const made = existingIdentity(catalogue, "album-work", identity("album-work", key));
-    return made && !falseJoin(made);
+    const made2 = existingIdentity(catalogue, "album-work", identity("album-work", key));
+    return made2 && !falseJoin(made2);
   })) return false;
   if (madeBeforeSuffixes(catalogue, group)) return false;
   return transaction(catalogue.db, () => {
@@ -40701,7 +40821,7 @@ function createGroup(catalogue, group, actor, index) {
       let position = 0;
       movements = ordered.map((track) => {
         const sections = sectionTitles(track.movementTitle || `Movement ${position + 1}`);
-        const made = sections.map((title) => {
+        const made2 = sections.map((title) => {
           const movement = catalogue.createEntity("movement");
           position++;
           metadata.derived(movement, "title", title);
@@ -40710,7 +40830,7 @@ function createGroup(catalogue, group, actor, index) {
           if (sections.length === 1) recordLeaf(catalogue, movement, track.providerLeaf);
           return movement;
         });
-        return made.length === 1 ? made[0] : made;
+        return made2.length === 1 ? made2[0] : made2;
       });
     }
     catalogue.externalIdentity(work, "embedded-tags", "album-work", recordId, {
@@ -45145,8 +45265,43 @@ function readTags(filePath) {
 var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var stored = (file, values) => appleOf(file) && !xiphOf(file) ? texts(values.join("; ").split(";")) : values;
 var sameOnFile = (file, read, wanted) => same(stored(file, read), stored(file, wanted));
-async function writeTags(filePath, values) {
+function heldFields(filePath, values) {
+  const file = openFile(filePath);
+  try {
+    return Object.keys(values).filter((field) => sameOnFile(file, WRITERS[field].read(file), texts(values[field])));
+  } finally {
+    file.dispose();
+  }
+}
+var COPY = /^\.(?:aurral-classical-|.+\.)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tagging$/;
+var COPY_DEAD_MS = 60 * 6e4;
+var cleared = /* @__PURE__ */ new Set();
+async function clearDeadCopies(folder3, names = null) {
+  for (const name of names ?? await fs4.readdir(folder3).catch(() => [])) {
+    if (!COPY.test(name)) continue;
+    const copy = path5.join(folder3, name);
+    const stat = await fs4.lstat(copy).catch(() => null);
+    if (stat?.isFile() && Date.now() - Math.max(stat.mtimeMs, stat.ctimeMs) > COPY_DEAD_MS) await fs4.rm(copy, { force: true }).catch(() => {
+    });
+  }
+}
+var FileChanged = class extends Error {
+  constructor() {
+    super("the file changed while it was being tagged");
+  }
+};
+var statOf = (file) => fs4.stat(file).catch((error) => {
+  if (error.code === "ENOENT") throw new FileChanged();
+  throw error;
+});
+async function writeTags(filePath, values, { since = null } = {}) {
   const source = path5.resolve(filePath);
+  const before = since ?? await statOf(source);
+  const unchanged = async () => {
+    const now = await statOf(source);
+    if (now.size !== before.size || now.mtimeMs !== before.mtimeMs) throw new FileChanged();
+  };
+  if (since) await unchanged();
   const preview = openFile(source);
   let changed;
   try {
@@ -45155,8 +45310,12 @@ async function writeTags(filePath, values) {
     preview.dispose();
   }
   if (!changed.length) return [];
-  const extension = path5.extname(source);
-  const working = path5.join(path5.dirname(source), `.${path5.basename(source, extension)}.${randomUUID7()}.tagging`);
+  const folder3 = path5.dirname(source);
+  if (!cleared.has(folder3)) {
+    cleared.add(folder3);
+    await clearDeadCopies(folder3);
+  }
+  const working = path5.join(folder3, `.aurral-classical-${randomUUID7()}.tagging`);
   await fs4.copyFile(source, working, fs4.constants.COPYFILE_FICLONE);
   try {
     const file = openFile(working, READ_STYLE, source);
@@ -45179,6 +45338,7 @@ async function writeTags(filePath, values) {
     } finally {
       verified.dispose();
     }
+    await unchanged();
     await fs4.rename(working, source);
   } catch (error) {
     await fs4.rm(working, { force: true }).catch(() => {
@@ -45223,12 +45383,16 @@ var queueDir = (ctx) => path6.join(ctx.dataFolder, "queue");
 var processedFile = (ctx) => path6.join(ctx.dataFolder, "processed.json");
 var indexFile = (ctx) => path6.join(ctx.dataFolder, "library-index.json");
 var originalsFile = (ctx) => path6.join(ctx.dataFolder, "originals.json");
+var fillsFile = (ctx) => path6.join(ctx.dataFolder, "fills.json");
 var excludedFile = (ctx) => path6.join(ctx.dataFolder, "excluded.json");
 var TAG_FIELDS = ["artist", "albumArtist", "albumArtistSpaced", "albumArtistIds", "composer", "work", "workId"];
 var TAGGING_VERSION = 5;
 var formatOf = (resolver) => JSON.stringify([resolver.order, resolver.separator]);
 var DEFAULT_FORMAT = JSON.stringify([parseOrder(""), parseSeparator("")]);
-var outdated = (record, format = DEFAULT_FORMAT) => record && (record.status === "tagged" || record.status === "unchanged") && ((record.v ?? 1) < TAGGING_VERSION || (record.fmt ?? DEFAULT_FORMAT) !== format);
+var outdated = (record, format = DEFAULT_FORMAT) => maybeUnanswered(record) || record && (record.status === "tagged" || record.status === "unchanged") && ((record.v ?? 1) < TAGGING_VERSION || (record.fmt ?? DEFAULT_FORMAT) !== format);
+var NO_COMPOSER = "no composer";
+var maybeUnanswered = (record) => record?.status === "skipped" && record.reason === NO_COMPOSER && !record.whole;
+var fileGenres = (tags) => genreNames({ genres: tags.genres.map((name) => ({ name })) });
 var sameValues = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function olderAlbumArtistSpaced(real, original) {
   const now = readValues(real, ["albumArtist", "albumArtistSpaced"]);
@@ -45237,6 +45401,7 @@ function olderAlbumArtistSpaced(real, original) {
 }
 var fillCheckedFile = (ctx) => path6.join(ctx.dataFolder, "fill-checked.json");
 var fillExcludedFile = (ctx) => path6.join(ctx.dataFolder, "fill-excluded.json");
+var readLeftAlone = (ctx) => Promise.all([excludedFile(ctx), fillExcludedFile(ctx)].map((file) => readState(file, {})));
 var lockDir = (ctx) => path6.join(ctx.dataFolder, "tagging.lock");
 var yieldFile = (ctx) => path6.join(ctx.dataFolder, "tagging.yield");
 var YIELD_FRESH_MS = 10 * 6e4;
@@ -45271,9 +45436,30 @@ async function allowedPath(ctx, filePath) {
   return null;
 }
 var statKey = (stat) => ({ mtimeMs: Math.round(stat.mtimeMs), size: stat.size });
+var UNANSWERED = "MusicBrainz didn't answer for all of it: try again later";
 var AMBIGUOUS_BACKUP = Symbol("multiple saved tag backups match this file");
 var UNVERIFIED_BACKUP = Symbol("could not verify the saved tag backup after the file moved");
 var backupProblem = (match2) => typeof match2 === "symbol" ? match2.description : null;
+function recordingAt(file) {
+  try {
+    return readTags(file).recordingMbid;
+  } catch {
+    return null;
+  }
+}
+function ownFields(real, backup, record) {
+  const wrote = [backup.wrote, backup.writing].filter(Boolean);
+  if (wrote.length) {
+    const held3 = new Set(wrote.flatMap((values) => heldFields(real, values)));
+    const fields = TAG_FIELDS.filter((field) => wrote.some((values) => field in values));
+    return { written: fields.filter((field) => held3.has(field)), edited: fields.filter((field) => !held3.has(field)) };
+  }
+  const known2 = record?.status === "tagged" || record?.status === "unchanged" ? { ...record.artist && { artist: [record.artist] }, ...record.workId && { workId: [record.workId] } } : {};
+  const held2 = heldFields(real, known2);
+  const edited = Object.keys(known2).filter((field) => !held2.includes(field));
+  if (edited.includes("workId")) edited.push("work");
+  return { written: TAG_FIELDS.filter((field) => !edited.includes(field)), edited };
+}
 var sameStat = (record, stat) => record && record.mtimeMs === Math.round(stat.mtimeMs) && record.size === stat.size;
 function indexEntry(tags, stat) {
   return {
@@ -45307,26 +45493,51 @@ var State = class {
   async load() {
     this.processed = await readJson(processedFile(this.ctx), {});
     this.index = await readJson(indexFile(this.ctx), {});
-    const originals = await readJson(originalsFile(this.ctx), {});
-    this.originals = {};
+    this.originalsLedger = await Ledger.open(originalsFile(this.ctx));
+    this.originals = this.originalsLedger.entries;
     this.originalPaths = /* @__PURE__ */ new Map();
-    for (const [file, backup] of Object.entries(originals)) this.keepOriginal(file, backup);
-    this.excluded = await readJson(excludedFile(this.ctx), {});
-    this.fills = await readJson(path6.join(this.ctx.dataFolder, "fills.json"), {});
+    for (const [file, backup] of Object.entries(this.originals)) this.listOriginal(file, backup);
+    [this.excluded, this.fillExcluded] = await readLeftAlone(this.ctx);
+    this.fillsLedger = await Ledger.open(fillsFile(this.ctx));
+    this.fills = this.fillsLedger.entries;
     this.fillChecked = await readJson(fillCheckedFile(this.ctx), {});
-    this.fillExcluded = await readJson(fillExcludedFile(this.ctx), {});
   }
-  keepOriginal(file, backup) {
-    this.originals[file] = backup;
-    if (!this.originalPaths.has(backup.recording)) this.originalPaths.set(backup.recording, /* @__PURE__ */ new Set());
-    this.originalPaths.get(backup.recording).add(file);
+  listOriginal(file, { recording }) {
+    if (!this.originalPaths.has(recording)) this.originalPaths.set(recording, /* @__PURE__ */ new Set());
+    this.originalPaths.get(recording).add(file);
+  }
+  unlistOriginal(file, { recording }) {
+    const paths = this.originalPaths.get(recording);
+    paths?.delete(file);
+    if (!paths?.size) this.originalPaths.delete(recording);
+  }
+  // Keeps a file's originals, on the disk too once this resolves. `from`: the
+  // path they were kept under, when the file has moved.
+  async keepOriginal(file, backup, from = file) {
+    const changes = [];
+    const displaced = this.originals[file];
+    if (displaced && displaced !== backup) {
+      this.unlistOriginal(file, displaced);
+      if (displaced.recording && displaced.fingerprint?.startsWith(AUDIO_PREFIX)) {
+        const aside = `${file}.${displaced.recording}.replaced`;
+        this.listOriginal(aside, displaced);
+        changes.push([aside, displaced]);
+      }
+    }
+    if (from !== file) {
+      this.unlistOriginal(from, backup);
+      changes.push([from]);
+    }
+    this.listOriginal(file, backup);
+    changes.push([file, backup]);
+    this.dirty++;
+    await this.originalsLedger.put(changes);
   }
   dropOriginal(file) {
-    const backup = this.originals[file];
+    this.unlistOriginal(file, this.originals[file]);
     delete this.originals[file];
-    const paths = this.originalPaths.get(backup.recording);
-    paths.delete(file);
-    if (!paths.size) this.originalPaths.delete(backup.recording);
+    this.originalsLedger.dirty = true;
+    this.dirty++;
   }
   // Saved every 30 seconds while working, and at the end: the index of a
   // large Library is several megabytes.
@@ -45334,12 +45545,15 @@ var State = class {
     if (!this.dirty || !force && Date.now() - this.savedAt < SAVE_EVERY_MS) return;
     this.savedAt = Date.now();
     this.dirty = 0;
+    if (force) {
+      await this.originalsLedger.save();
+      await this.fillsLedger.save();
+    }
+    await writeJson(excludedFile(this.ctx), this.excluded, { durable: true });
+    await writeJson(fillExcludedFile(this.ctx), this.fillExcluded, { durable: true });
     await writeJson(processedFile(this.ctx), this.processed);
     await writeJson(indexFile(this.ctx), this.index);
-    await writeJson(originalsFile(this.ctx), this.originals);
-    await writeJson(excludedFile(this.ctx), this.excluded);
     await writeJson(fillCheckedFile(this.ctx), this.fillChecked);
-    await writeJson(fillExcludedFile(this.ctx), this.fillExcluded);
     await this.lock.touch();
   }
   // One call at a time works on a file.
@@ -45407,11 +45621,17 @@ var Session = class {
     if (result.status === "skipped") this.stats.skipped[result.reason] = (this.stats.skipped[result.reason] || 0) + 1;
     else this.stats[result.status]++;
   }
-  // Cleanup can move a file and fill missing tags in the same operation.
-  // Only reclaim a backup from a vanished path, and require a unique match.
+  // The path this file's originals are kept under: its own, unless another
+  // file has taken that path. Cleanup can move a file and fill missing tags in
+  // the same operation, so originals of a path the file has left are reclaimed
+  // too, and only with a unique match.
   async originalPath(real, tags, stat) {
-    if (this.originals[real]) return real;
     const recording = tags.recordingMbid;
+    const own = this.originals[real];
+    if (own) {
+      const another = own.recording && recording && own.recording !== recording && own.fingerprint?.startsWith(AUDIO_PREFIX);
+      if (!another || await fingerprint(real, { extended: true }) === own.fingerprint) return real;
+    }
     if (!recording) return null;
     let match2 = null;
     let unverified = false;
@@ -45422,8 +45642,11 @@ var Session = class {
       if (position && ["releaseMbid", "releaseGroupMbid", "discNumber", "trackNumber"].some(
         (field) => position[field] && tags[field] && position[field] !== tags[field]
       )) continue;
-      const missing = await fs5.lstat(previous).then(() => false, (error) => error.code === "ENOENT");
-      if (!missing || this.originals[previous] !== backup) continue;
+      const left = await fs5.lstat(previous).then(
+        () => backup.fingerprint?.startsWith(AUDIO_PREFIX) && recordingAt(previous) !== recording,
+        (error) => error.code === "ENOENT"
+      );
+      if (!left || this.originals[previous] !== backup) continue;
       if (backup.fingerprint) {
         hash ??= await fingerprint(real, { extended: true });
         if (this.originals[previous] !== backup) continue;
@@ -45440,7 +45663,9 @@ var Session = class {
     }
     return match2 ?? (unverified ? UNVERIFIED_BACKUP : null);
   }
-  // Returns false when MusicBrainz can't be reached, so the caller stops.
+  // Returns false when MusicBrainz can't be reached, so the caller stops, and
+  // "later" when it left out part of the answer: this file waits for another
+  // run, and the others go on.
   async processFile(filePath, options = {}) {
     const real = await allowedPath(this.ctx, filePath);
     if (!real) {
@@ -45481,8 +45706,13 @@ var Session = class {
       }
       if (!plan) delete this.excluded[tags.recordingMbid];
     }
-    if (prefilter && ctx.resolver.classifyGenres(new Set(tags.genres.map((g) => g.toLowerCase()))) === false) {
+    const genre = ctx.resolver.classifyGenres(fileGenres(tags));
+    if (prefilter && genre === false) {
       this.record(real, stat, { status: "skipped", reason: "non-classical", recording: tags.recordingMbid });
+      return true;
+    }
+    if (!force && upgrade && genre !== true && sameStat(this.processed[real], stat) && maybeUnanswered(this.processed[real])) {
+      this.record(real, stat, { ...this.processed[real], whole: true });
       return true;
     }
     const originalPath = await this.originalPath(real, tags, stat);
@@ -45495,27 +45725,24 @@ var Session = class {
     let values = planned;
     let fields = planned && { artist: planned.artist?.[0] || "", workId: planned.workId?.[0] || "" };
     if (!values) {
-      fields = await ctx.resolver.resolve(tags.recordingMbid, {
-        trackArtistIds: tags.artistMbids,
-        albumArtistIds: tags.albumArtistMbids,
-        releaseGroupId: tags.releaseGroupMbid || null,
-        confirmed: force
-      });
-      if (!fields) {
-        const reason = ctx.resolver.skipReason;
-        if (reason === "unreachable") return false;
-        skip({ status: "skipped", reason, recording: tags.recordingMbid });
+      const { value: found, whole: whole2 } = await answered(ctx.mb, () => this.lookUp(real, tags, original, force));
+      if (!found && ctx.resolver.skipReason === "unreachable") return false;
+      if (!whole2) {
+        if (plan) plan.push({ file: real, status: "skipped", reason: UNANSWERED });
+        return ctx.mb.disabled && !plan ? false : "later";
+      }
+      if (!found) {
+        skip({ status: "skipped", reason: ctx.resolver.skipReason, whole: true, recording: tags.recordingMbid });
         return true;
       }
-      values = { artist: [fields.artist], composer: fields.composers };
-      if (fields.workId) Object.assign(values, { work: [fields.work], workId: [fields.workId] });
-      Object.assign(values, await this.albumArtist(real, tags, original));
+      ({ fields, values } = found);
     }
     if (plan) {
       plan.push({ file: real, status: "planned", recording: tags.recordingMbid, values, current: readValues(real, Object.keys(values)) });
       return true;
     }
     let changed;
+    let kept = null;
     try {
       const currentHash = await fingerprint(real, { extended: true });
       if (originalPath && originalPath !== real && this.originals[originalPath] !== original) {
@@ -45535,16 +45762,23 @@ var Session = class {
         trackNumber: tags.trackNumber
       };
       if (currentHash.startsWith(AUDIO_PREFIX)) backup.fingerprint = currentHash;
-      this.state.keepOriginal(real, backup);
-      if (originalPath && originalPath !== real) this.state.dropOriginal(originalPath);
-      this.dirty++;
-      await writeJson(originalsFile(ctx), this.originals);
-      changed = await writeTags(real, values);
+      if (original) this.keepHandEdits(real, backup, this.processed[originalPath]);
+      backup.writing = values;
+      kept = backup;
+      await this.state.keepOriginal(real, backup, originalPath || real);
+      changed = await writeTags(real, values, { since: stat });
+      kept = null;
+      backup.wrote = { ...backup.wrote, ...values };
+      delete backup.writing;
+      this.state.originalsLedger.dirty = true;
       if (!currentHash.startsWith(AUDIO_PREFIX)) {
         backup.fingerprint = changed.length ? await fingerprint(real, { extended: true }) : currentHash;
       }
     } catch (error) {
       ctx.log(`Couldn't tag ${real}: ${error.message}`);
+      if (kept && original) delete kept.writing;
+      else if (kept) this.state.dropOriginal(real);
+      if (error instanceof FileChanged) return "later";
       this.record(real, stat, { status: "skipped", reason: "couldn't write tags", recording: tags.recordingMbid });
       return true;
     }
@@ -45570,6 +45804,28 @@ var Session = class {
     }
     return true;
   }
+  // What to write to a file, from MusicBrainz, or null (resolver.skipReason).
+  async lookUp(real, tags, original, confirmed) {
+    const fields = await this.ctx.resolver.resolve(tags.recordingMbid, {
+      trackArtistIds: tags.artistMbids,
+      albumArtistIds: tags.albumArtistMbids,
+      releaseGroupId: tags.releaseGroupMbid || null,
+      confirmed
+    });
+    if (!fields) return null;
+    const values = { artist: [fields.artist], composer: fields.composers };
+    if (fields.workId) Object.assign(values, { work: [fields.work], workId: [fields.workId] });
+    Object.assign(values, await this.albumArtist(real, tags, original));
+    return { fields, values };
+  }
+  // Before a file is tagged again. A tag someone edited after the plugin
+  // wrote it is what Remove puts back from now on.
+  keepHandEdits(real, backup, record) {
+    const { written, edited } = ownFields(real, backup, record);
+    Object.assign(backup, readValues(real, edited));
+    backup.wrote = { ...backup.wrote ?? readValues(real, written), ...backup.writing };
+    for (const field of edited) delete backup.wrote[field];
+  }
   // Puts back the tags a file had before the plugin changed them, from the
   // copy the plugin saved, or recovers the catalog credit for matching files.
   async untagFile(filePath, mode = "restore") {
@@ -45581,44 +45837,48 @@ var Session = class {
   async untagReal(real, mode = "restore", { plan = null, values: planned = null } = {}) {
     const { ctx } = this;
     const skip = (reason) => plan ? (plan.push({ file: real, status: "skipped", reason }), "skipped") : "skipped";
+    const stat = await fs5.stat(real);
     let tags;
     try {
       tags = readTags(real);
     } catch {
       return skip("unreadable");
     }
-    const originalPath = await this.originalPath(real, tags, await fs5.stat(real));
+    const originalPath = await this.originalPath(real, tags, stat);
     const problem = backupProblem(originalPath);
     if (problem) return skip(problem);
     const original = this.originals[originalPath];
     let values = planned;
+    let edited = [];
     if (!values) {
       if (original && mode === "clear") {
         values = { composer: [], work: [], workId: [] };
       } else if (original) {
         const kept = "albumArtistSpaced" in original ? original : { ...original, albumArtistSpaced: olderAlbumArtistSpaced(real, original) };
-        values = Object.fromEntries(TAG_FIELDS.filter((field) => field in kept).map((field) => [field, kept[field]]));
+        const { written, edited: changedSince } = ownFields(real, original, this.processed[originalPath]);
+        edited = changedSince;
+        values = Object.fromEntries(written.filter((field) => field in kept).map((field) => [field, kept[field]]));
       } else if (mode === "restore") {
-        values = await this.catalogRestore(real, tags);
+        const { value, whole: whole2 } = await answered(ctx.mb, () => this.catalogRestore(real, tags));
+        if (!whole2) return skip(UNANSWERED);
+        values = value;
       }
       if (!values) return skip("no saved original tags");
     }
     if (plan) {
-      plan.push({ file: real, status: "planned", recording: tags.recordingMbid, restore: Boolean(original), values, current: readValues(real, Object.keys(values)) });
+      plan.push({ file: real, status: "planned", recording: tags.recordingMbid, restore: Boolean(original), values, current: readValues(real, Object.keys(values)), ...edited.length && { edited: edited.length } });
       return "planned";
     }
     if (original && originalPath !== real) {
       if (this.originals[originalPath] !== original) return skip("saved tag backup changed while restoring");
-      this.state.keepOriginal(real, original);
-      this.state.dropOriginal(originalPath);
-      this.dirty++;
-      await writeJson(originalsFile(ctx), this.originals);
+      await this.state.keepOriginal(real, original, originalPath);
     }
-    const changed = await writeTags(real, values);
+    const changed = await writeTags(real, values, { since: stat });
     if (tags.recordingMbid) this.excluded[tags.recordingMbid] = { at: Date.now() };
     if (original && mode !== "clear") this.state.dropOriginal(real);
     if (original && mode === "clear" && changed.length && !original.fingerprint?.startsWith(AUDIO_PREFIX)) {
       original.fingerprint = await fingerprint(real, { extended: true });
+      this.state.originalsLedger.dirty = true;
     }
     const after = await fs5.stat(real);
     this.index[real] = { ...this.index[real] ?? {}, ...indexEntry(readTags(real), after) };
@@ -45753,6 +46013,7 @@ var Session = class {
         return;
       }
       const entries = await fs5.readdir(dir, { withFileTypes: true }).catch(() => []);
+      await clearDeadCopies(dir, entries.map((entry) => entry.name));
       for (const entry of entries) {
         if (Date.now() > until || await this.shouldYield()) {
           complete = false;
@@ -45944,7 +46205,6 @@ var ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var plural = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
 var countFields = (entries) => entries.reduce((n, entry) => n + Object.keys(entry.values || {}).length, 0);
-var fillsFile = (ctx) => path7.join(ctx.dataFolder, "fills.json");
 var Unreachable2 = class extends Error {
 };
 async function lookUp(mb, entity, id, inc) {
@@ -46017,14 +46277,13 @@ function numbersDiffer(a, b) {
   return !(x === y || x.startsWith(`${y} `) || y.startsWith(`${x} `));
 }
 async function lookUpFile(ctx, tags, options) {
-  const unanswered = ctx.mb.unanswered;
-  const found = await lookUpValues(ctx, tags, options);
-  if (ctx.mb.unanswered !== unanswered) throw new Unreachable2();
-  return found;
+  const { value, whole: whole2 } = await answered(ctx.mb, () => lookUpValues(ctx, tags, options));
+  if (!whole2) throw new Unreachable2();
+  return value;
 }
 async function lookUpValues(ctx, tags, { automatic = false } = {}) {
   const { mb, resolver } = ctx;
-  if (automatic && resolver.classifyGenres(new Set(tags.genres.map((genre) => genre.toLowerCase()))) === false) return { reason: "non-classical" };
+  if (automatic && resolver.classifyGenres(fileGenres(tags)) === false) return { reason: "non-classical" };
   const fields = await resolver.resolve(tags.recordingMbid, {
     // Only the recording's own credits: no composer guessed from the tags.
     trackArtistIds: [],
@@ -46180,25 +46439,23 @@ async function recordOf(state, real, recording) {
 async function writeOne(session, real, entry) {
   const { state, ctx } = session;
   const fields = Object.keys(entry.values);
+  const before = await fsp.stat(real);
   const tags = readTags(real);
   if (tags.recordingMbid !== entry.recording) return "changed since the preview";
   if (Object.values(readValues(real, fields)).some((value) => value.length)) return "changed since the preview";
-  const before = await fsp.stat(real);
   const audio = await fingerprint(real, { extended: true });
   const key = await recordOf(state, real, entry.recording);
   const previous = key ? state.fills[key] : null;
-  const keep = async (written, hash) => {
-    if (key && key !== real) delete state.fills[key];
-    state.fills[real] = { recording: entry.recording, at: Date.now(), fingerprint: hash, written: { ...previous?.written, ...written } };
-    await writeJson(fillsFile(ctx), state.fills);
-  };
+  const keep = (written, hash) => state.fillsLedger.put([
+    ...key && key !== real ? [[key]] : [],
+    [real, { recording: entry.recording, at: Date.now(), fingerprint: hash, written: { ...previous?.written, ...written } }]
+  ]);
   await keep(entry.values, audio);
   try {
-    await writeTags(real, entry.values);
+    await writeTags(real, entry.values, { since: before });
   } catch (error) {
-    if (previous) state.fills[key] = previous;
-    if (!previous || key !== real) delete state.fills[real];
-    await writeJson(fillsFile(ctx), state.fills);
+    await state.fillsLedger.put([...key === real ? [] : [[real]], ...previous ? [[key, previous]] : []]);
+    if (error instanceof FileChanged) return "changed since the preview";
     throw error;
   }
   session.changedFiles++;
@@ -46261,39 +46518,43 @@ async function writeFill(ctx, id) {
 }
 async function undoOne(session, real) {
   const { state } = session;
+  const before = await fsp.stat(real);
   const tags = readTags(real);
   const key = await recordOf(state, real, tags.recordingMbid);
   if (!key) {
     delete state.fills[real];
+    state.fillsLedger.dirty = true;
     return null;
   }
   const { written } = state.fills[key];
   const current2 = readValues(real, Object.keys(written));
   const values = {};
   let edited = 0;
-  const originalPath = await session.originalPath(real, tags, await fsp.stat(real));
+  const originalPath = await session.originalPath(real, tags, before);
   const original = typeof originalPath === "string" ? session.originals[originalPath] : null;
   for (const [field, value] of Object.entries(written)) {
     if (original && SHARED_FIELDS.includes(field) && same2(original[field], value)) {
       original[field] = [];
-      session.dirty++;
+      state.originalsLedger.dirty = true;
     } else if (same2(current2[field], value)) values[field] = [];
     else if (current2[field].length) edited++;
   }
-  const before = await fsp.stat(real);
   if (Object.keys(values).length) {
-    await writeTags(real, values);
+    await writeTags(real, values, { since: before });
     session.changedFiles++;
     await settle(session, real, before);
   }
-  if (original && !original.fingerprint?.startsWith(AUDIO_PREFIX)) original.fingerprint = await fingerprint(real, { extended: true });
+  if (original && !original.fingerprint?.startsWith(AUDIO_PREFIX)) {
+    original.fingerprint = await fingerprint(real, { extended: true });
+    state.originalsLedger.dirty = true;
+  }
   delete state.fills[key];
+  state.fillsLedger.dirty = true;
   return { cleared: Object.keys(values).length, edited };
 }
 async function saveUndone(session) {
   session.dirty++;
   await session.save(true);
-  await writeJson(fillsFile(session.ctx), session.state.fills);
 }
 async function undoEach(session, list3, until) {
   const counts = { cleared: 0, edited: 0, files: 0, failed: 0, left: 0 };
@@ -46322,8 +46583,8 @@ async function undoEach(session, list3, until) {
   }
   return counts;
 }
-var undoneText = (what, { cleared, edited, files, failed, left }, more2) => `${[
-  `${what}: cleared ${plural(cleared, "filled-in tag")} on ${plural(files, "track")}`,
+var undoneText = (what, { cleared: cleared2, edited, files, failed, left }, more2) => `${[
+  `${what}: cleared ${plural(cleared2, "filled-in tag")} on ${plural(files, "track")}`,
   edited && `kept ${plural(edited, "tag")} changed since`,
   failed && `${plural(failed, "track")} failed`,
   left && `${plural(left, "track")} left, so choose it again`
@@ -46379,7 +46640,7 @@ async function undoAllFills(ctx, until) {
   return undoneText("Every album", counts, missing && `${plural(missing, "filled-in file")} ${missing === 1 ? "is" : "are"} no longer where the plugin left ${missing === 1 ? "it" : "them"}.`);
 }
 async function fillTotals(ctx) {
-  const records = Object.values(await readJson(fillsFile(ctx), {}));
+  const records = Object.values((await Ledger.open(fillsFile(ctx))).entries);
   return { tracks: records.length, tags: records.reduce((n, record) => n + Object.keys(record.written).length, 0) };
 }
 function ownFills(ctx) {
@@ -46387,11 +46648,10 @@ function ownFills(ctx) {
   let fills = {};
   let byRecording = /* @__PURE__ */ new Map();
   const load = async () => {
-    const stat = await fsp.stat(fillsFile(ctx)).catch(() => null);
-    const now = stat ? `${stat.mtimeMs}:${stat.size}:${stat.ino}` : "";
+    const now = await ledgerStamp(fillsFile(ctx));
     if (now === stamp2) return;
     stamp2 = now;
-    fills = stat ? await readJson(fillsFile(ctx), {}) : {};
+    fills = await Ledger.open(fillsFile(ctx)).then(({ entries }) => entries, () => ({}));
     byRecording = /* @__PURE__ */ new Map();
     for (const [file, record] of Object.entries(fills)) byRecording.set(record.recording, [...byRecording.get(record.recording) || [], { file, record }]);
   };
@@ -48198,7 +48458,11 @@ async function recordSkip(ctx, kind, title, reason, extra = {}) {
   await recordSearch(ctx, { kind, release: { id: extra.releaseId ?? null, title: title || "" }, ...extra.track && { track: extra.track }, skipped: reason, steps: [], candidates: [], rejected: [] });
   return [];
 }
-var notClassical = (ctx) => ctx.resolver?.skipReason ? `MusicBrainz shows it as ${ctx.resolver.skipReason === "no composer" ? "having no composer" : ctx.resolver.skipReason}` : "no performer is credited on MusicBrainz";
+var notClassical = (ctx) => {
+  const reason = ctx.resolver?.skipReason;
+  if (reason === "unreachable" || reason === "unanswered") return "MusicBrainz didn't answer in time";
+  return reason ? `MusicBrainz shows it as ${reason === "no composer" ? "having no composer" : reason}` : "no performer is credited on MusicBrainz";
+};
 async function pickEdition(mb, album) {
   if (album?.releaseMbid) return album.releaseMbid;
   if (!album?.releaseGroupMbid) return null;
@@ -49142,8 +49406,10 @@ async function requestTags(ctx, paths, { mode, what, actor, target = null }) {
   const changing = count2("change");
   const reasons = {};
   for (const entry of files) if (entry.status === "skipped") reasons[entry.reason] = (reasons[entry.reason] || 0) + 1;
+  const edited = plan.reduce((n, entry) => n + (entry.edited || 0), 0);
   const notes = [
     count2("unchanged") && `${count2("unchanged")} already right`,
+    edited && `${edited} tag${edited === 1 ? "" : "s"} changed since left as ${edited === 1 ? "it is" : "they are"}`,
     ...Object.entries(reasons).map(([reason, n]) => `${n} skipped (${reason})`),
     unreachable && "MusicBrainz couldn't be reached, so the rest wait"
   ].filter(Boolean);
@@ -49190,7 +49456,7 @@ async function applyRequest(ctx, id, actor) {
           }
           if (!same4(now, entry.current)) return { status: "skipped", reason: "changed since the request", changed: true };
           if (request.mode === "tag") {
-            await session.processReal(real, { force: true, values: entry.values });
+            if (await session.processReal(real, { force: true, values: entry.values }) === "later") return { status: "skipped", reason: "changed since the request", changed: true };
             const record = session.processed[real];
             return { status: record?.status || "failed", reason: record?.reason };
           }
@@ -50749,8 +51015,8 @@ async function fillFile(session, file, counts) {
   if (entry.reason === "read-only") return true;
   if (entry.status === "skipped") return skip(entry.reason);
   const key = await recordOf(state, real, entry.recording);
-  const cleared = key ? state.fills[key].written : {};
-  entry.values = Object.fromEntries(Object.entries(entry.values).filter(([field]) => !(field in cleared)));
+  const cleared2 = key ? state.fills[key].written : {};
+  entry.values = Object.fromEntries(Object.entries(entry.values).filter(([field]) => !(field in cleared2)));
   const fields = Object.keys(entry.values);
   if (!fields.length) return done(stat, { status: "complete" });
   try {
@@ -52464,13 +52730,13 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
         return;
       }
       const work = works[progress.cursor];
-      let answered = true;
+      let answered2 = true;
       try {
         const current2 = catalogue.db.prepare("SELECT a.value,a.source FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id JOIN metadata_target m ON m.id=f.target_id WHERE m.entity_id=? AND f.field='title'").get(work);
         const title = current2?.source === "derived" ? JSON.parse(current2.value) : null;
         if (typeof title === "string") {
           const { entry, verified } = await englishEntryFor(ctx, catalogue, work);
-          if (!entry && ctx.mb.lastResult === "failed") answered = false;
+          if (!entry && ctx.mb.lastResult === "failed") answered2 = false;
           const version2 = verified && originalVersion(entry);
           if (version2) {
             retireVersion(catalogue, work, entry.id, version2.id, version2.kind);
@@ -52507,10 +52773,10 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
           }
         }
       } catch (error) {
-        answered = false;
+        answered2 = false;
         ctx.log(`English work name skipped: ${error.message}`);
       }
-      if (answered) checked.run(ENGLISH_VERSION, work);
+      if (answered2) checked.run(ENGLISH_VERSION, work);
       progress.cursor++;
       jobs.checkpoint(job, progress, { leaseMs: 6e4 });
     }

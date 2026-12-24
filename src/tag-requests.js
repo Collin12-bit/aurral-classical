@@ -128,8 +128,10 @@ export async function requestTags(ctx, paths, { mode, what, actor, target = null
   // Skips by reason, as the tagger reports them: "1 skipped (non-classical)".
   const reasons = {};
   for (const entry of files) if (entry.status === "skipped") reasons[entry.reason] = (reasons[entry.reason] || 0) + 1;
+  const edited = plan.reduce((n, entry) => n + (entry.edited || 0), 0);
   const notes = [
     count("unchanged") && `${count("unchanged")} already right`,
+    edited && `${edited} tag${edited === 1 ? "" : "s"} changed since left as ${edited === 1 ? "it is" : "they are"}`,
     ...Object.entries(reasons).map(([reason, n]) => `${n} skipped (${reason})`),
     unreachable && "MusicBrainz couldn't be reached, so the rest wait",
   ].filter(Boolean);
@@ -180,7 +182,7 @@ export async function applyRequest(ctx, id, actor) {
           // What the admin confirmed is what the request showed.
           if (!same(now, entry.current)) return { status: "skipped", reason: "changed since the request", changed: true };
           if (request.mode === "tag") {
-            await session.processReal(real, { force: true, values: entry.values });
+            if ((await session.processReal(real, { force: true, values: entry.values })) === "later") return { status: "skipped", reason: "changed since the request", changed: true };
             const record = session.processed[real];
             return { status: record?.status || "failed", reason: record?.reason };
           }

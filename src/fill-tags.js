@@ -14,9 +14,10 @@ import path from "node:path";
 import { AUDIO_PREFIX, fingerprint } from "./fingerprint.js";
 import { isCollectionLike, namesCatalogueRange, spellingsAgree } from "./model/auto-match.js";
 import { recordingPerformers } from "./model/performer-lookup.js";
-import { readJson, tryLock, writeJson } from "./store.js";
-import { allowedPath, withTagging } from "./tagger.js";
-import { isAudioPath, readTags, readValues, supportedFields, UnsupportedFormat, writeTags } from "./tags.js";
+import { answered } from "./mb.js";
+import { Ledger, ledgerStamp, readJson, tryLock, writeJson } from "./store.js";
+import { allowedPath, fileGenres, fillsFile, withTagging } from "./tagger.js";
+import { FileChanged, isAudioPath, readTags, readValues, supportedFields, UnsupportedFormat, writeTags } from "./tags.js";
 import { isPlaceholder } from "./resolver.js";
 import { foldedCatalogue } from "./works.js";
 
@@ -50,7 +51,6 @@ const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const countFields = (entries) => entries.reduce((n, entry) => n + Object.keys(entry.values || {}).length, 0);
-export const fillsFile = (ctx) => path.join(ctx.dataFolder, "fills.json");
 
 // -- what MusicBrainz says ------------------------------------------------
 
@@ -153,16 +153,13 @@ function numbersDiffer(a, b) {
 // they are written, so the music must show it is classical, and the file must
 // be as long as the recording it names.
 async function lookUpFile(ctx, tags, options) {
-  const unanswered = ctx.mb.unanswered;
-  const found = await lookUpValues(ctx, tags, options);
-  // A lookup that failed on the way may have left a name out, or a composer
-  // looking like another one.
-  if (ctx.mb.unanswered !== unanswered) throw new Unreachable();
-  return found;
+  const { value, whole } = await answered(ctx.mb, () => lookUpValues(ctx, tags, options));
+  if (!whole) throw new Unreachable();
+  return value;
 }
 async function lookUpValues(ctx, tags, { automatic = false } = {}) {
   const { mb, resolver } = ctx;
-  if (automatic && resolver.classifyGenres(new Set(tags.genres.map((genre) => genre.toLowerCase()))) === false) return { reason: "non-classical" };
+  if (automatic && resolver.classifyGenres(fileGenres(tags)) === false) return { reason: "non-classical" };
   const fields = await resolver.resolve(tags.recordingMbid, {
     // Only the recording's own credits: no composer guessed from the tags.
     trackArtistIds: [],
@@ -348,27 +345,26 @@ export async function recordOf(state, real, recording) {
 export async function writeOne(session, real, entry) {
   const { state, ctx } = session;
   const fields = Object.keys(entry.values);
+  const before = await fsp.stat(real);
   const tags = readTags(real);
   if (tags.recordingMbid !== entry.recording) return "changed since the preview";
   // Someone may have filled a tag since: theirs stays, and the file is left.
   if (Object.values(readValues(real, fields)).some((value) => value.length)) return "changed since the preview";
-  const before = await fsp.stat(real);
   const audio = await fingerprint(real, { extended: true });
   const key = await recordOf(state, real, entry.recording);
   const previous = key ? state.fills[key] : null;
-  const keep = async (written, hash) => {
-    if (key && key !== real) delete state.fills[key];
-    state.fills[real] = { recording: entry.recording, at: Date.now(), fingerprint: hash, written: { ...previous?.written, ...written } };
-    await writeJson(fillsFile(ctx), state.fills);
-  };
+  const keep = (written, hash) =>
+    state.fillsLedger.put([
+      ...(key && key !== real ? [[key]] : []),
+      [real, { recording: entry.recording, at: Date.now(), fingerprint: hash, written: { ...previous?.written, ...written } }],
+    ]);
   // Kept before the file changes, so a crash between the two loses nothing.
   await keep(entry.values, audio);
   try {
-    await writeTags(real, entry.values);
+    await writeTags(real, entry.values, { since: before });
   } catch (error) {
-    if (previous) state.fills[key] = previous;
-    if (!previous || key !== real) delete state.fills[real];
-    await writeJson(fillsFile(ctx), state.fills);
+    await state.fillsLedger.put([...(key === real ? [] : [[real]]), ...(previous ? [[key, previous]] : [])]);
+    if (error instanceof FileChanged) return "changed since the preview";
     throw error;
   }
   session.changedFiles++;
@@ -437,15 +433,17 @@ export async function writeFill(ctx, id) {
   return message ?? "This album is being worked on already.";
 }
 
-// The caller saves the state, then fills.json: undone again after a crash
-// between, a file has nothing left to clear.
+// The caller saves the state, fills.json last: undone again after a crash
+// before it, a file has nothing left to clear.
 async function undoOne(session, real) {
   const { state } = session;
+  const before = await fsp.stat(real);
   const tags = readTags(real);
   const key = await recordOf(state, real, tags.recordingMbid);
   if (!key) {
     // Of a file since replaced.
     delete state.fills[real];
+    state.fillsLedger.dirty = true;
     return null;
   }
   const { written } = state.fills[key];
@@ -455,30 +453,32 @@ async function undoOne(session, real) {
   // Tag as classical, run after the fill, kept the filled values as the
   // file's originals and owns the tags now: they leave its originals, so
   // that Remove classical tags doesn't bring them back.
-  const originalPath = await session.originalPath(real, tags, await fsp.stat(real));
+  const originalPath = await session.originalPath(real, tags, before);
   const original = typeof originalPath === "string" ? session.originals[originalPath] : null;
   for (const [field, value] of Object.entries(written)) {
     if (original && SHARED_FIELDS.includes(field) && same(original[field], value)) {
       original[field] = [];
-      session.dirty++;
+      state.originalsLedger.dirty = true;
     } else if (same(current[field], value)) values[field] = [];
     else if (current[field].length) edited++;
   }
-  const before = await fsp.stat(real);
   if (Object.keys(values).length) {
-    await writeTags(real, values);
+    await writeTags(real, values, { since: before });
     session.changedFiles++;
     await settle(session, real, before);
   }
-  if (original && !original.fingerprint?.startsWith(AUDIO_PREFIX)) original.fingerprint = await fingerprint(real, { extended: true });
+  if (original && !original.fingerprint?.startsWith(AUDIO_PREFIX)) {
+    original.fingerprint = await fingerprint(real, { extended: true });
+    state.originalsLedger.dirty = true;
+  }
   delete state.fills[key];
+  state.fillsLedger.dirty = true;
   return { cleared: Object.keys(values).length, edited };
 }
 
 async function saveUndone(session) {
   session.dirty++;
   await session.save(true);
-  await writeJson(fillsFile(session.ctx), session.state.fills);
 }
 
 // Undoes the files `list` gives, adding up what happened.
@@ -578,7 +578,7 @@ export async function undoAllFills(ctx, until) {
 
 // How much is filled in, for the admin page.
 export async function fillTotals(ctx) {
-  const records = Object.values(await readJson(fillsFile(ctx), {}));
+  const records = Object.values((await Ledger.open(fillsFile(ctx))).entries);
   return { tracks: records.length, tags: records.reduce((n, record) => n + Object.keys(record.written).length, 0) };
 }
 
@@ -591,11 +591,11 @@ export function ownFills(ctx) {
   let fills = {};
   let byRecording = new Map();
   const load = async () => {
-    const stat = await fsp.stat(fillsFile(ctx)).catch(() => null);
-    const now = stat ? `${stat.mtimeMs}:${stat.size}:${stat.ino}` : "";
+    const now = await ledgerStamp(fillsFile(ctx));
     if (now === stamp) return;
     stamp = now;
-    fills = stat ? await readJson(fillsFile(ctx), {}) : {};
+    // Damaged, it stops the tagging that would write over it, not a scan.
+    fills = await Ledger.open(fillsFile(ctx)).then(({ entries }) => entries, () => ({}));
     byRecording = new Map();
     for (const [file, record] of Object.entries(fills)) byRecording.set(record.recording, [...(byRecording.get(record.recording) || []), { file, record }]);
   };

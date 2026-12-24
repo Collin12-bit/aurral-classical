@@ -47,8 +47,8 @@ export const DEFAULT_NON_CLASSICAL_GENRES = [
   "swing", "country", "folk", "bluegrass", "americana",
   "singer songwriter", "reggae", "dancehall", "reggaeton", "ska",
   "afrobeats", "electronic", "electro", "edm", "dance", "house",
-  "techno", "trance", "dubstep", "drum and bass", "breakbeat",
-  "hyperpop", "synthwave", "darkwave", "shoegaze", "lo fi",
+  "techno", "trance", "dubstep", "drum and bass", "breakbeat", "trip hop",
+  "hyperpop", "synthpop", "electropop", "britpop", "synthwave", "darkwave", "shoegaze", "lo fi",
 ];
 
 // Genres of records that sound classical but aren't concert music. They
@@ -78,6 +78,7 @@ export const NON_CLASSICAL_WORK_TYPES = ["soundtrack", "musical", "play", "audio
 const EARLY_COMPOSER_YEAR = 1900;
 
 export const DEFAULT_COMPOSER_RELATIONS = ["composer", "writer"];
+import { answered } from "./mb.js";
 import { DEFAULT_ORDER } from "./roles.js";
 export { DEFAULT_ORDER, ROLES } from "./roles.js";
 
@@ -501,11 +502,19 @@ export class ClassicalResolver {
   // -- entry point --------------------------------------------------------
 
   // Returns the classical fields for a recording, or null to leave it alone.
-  // `skipReason` says why: "no composer", "non-classical", or null when
-  // MusicBrainz couldn't be reached.
+  // `skipReason` says why: "no composer", "non-classical", "unreachable" when
+  // MusicBrainz didn't answer for the recording, or "unanswered" when it left
+  // out something else. Fields with something left out look whole, so whoever
+  // keeps or writes them asks through `answered` (src/mb.js).
   // `confirmed`: an admin said it's classical, so missing evidence doesn't
   // keep it from being tagged (signs that it isn't classical still do).
-  async resolve(recordingId, { trackArtistIds = [], albumArtistIds = [], releaseGroupId = null, confirmed = false } = {}) {
+  async resolve(recordingId, options) {
+    const { value, whole } = await answered(this.mb, () => this.resolveFields(recordingId, options));
+    if (!value && !whole && this.skipReason !== "unreachable") this.skipReason = "unanswered";
+    return value;
+  }
+
+  async resolveFields(recordingId, { trackArtistIds = [], albumArtistIds = [], releaseGroupId = null, confirmed = false } = {}) {
     this.skipReason = null;
     if (!recordingId) return null;
     const recording = await this.getRecording(recordingId);
