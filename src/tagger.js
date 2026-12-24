@@ -103,6 +103,12 @@ export async function allowedPath(ctx, filePath) {
 }
 
 export const statKey = (stat) => ({ mtimeMs: Math.round(stat.mtimeMs), size: stat.size });
+// Tagging a hard-linked file makes it a file of its own, which takes its own
+// space. So such a file is left as it is unless the setting says otherwise.
+// It is never kept as done: neither a link that goes away nor the setting
+// changes the file's date.
+export const HARD_LINKED = "hard-linked: the setting Tag hard-linked files is off";
+export const leavesLinked = (ctx, stat) => stat.nlink > 1 && ctx.settings?.tagHardLinked !== true;
 export const UNANSWERED = "MusicBrainz didn't answer for all of it: try again later";
 const AMBIGUOUS_BACKUP = Symbol("multiple saved tag backups match this file");
 const UNVERIFIED_BACKUP = Symbol("could not verify the saved tag backup after the file moved");
@@ -307,8 +313,12 @@ class Session {
   record(filePath, stat, result) {
     this.processed[filePath] = { ...statKey(stat), ...result, at: Date.now() };
     this.dirty++;
-    if (result.status === "skipped") this.stats.skipped[result.reason] = (this.stats.skipped[result.reason] || 0) + 1;
+    if (result.status === "skipped") this.countSkip(result.reason);
     else this.stats[result.status]++;
+  }
+
+  countSkip(reason) {
+    this.stats.skipped[reason] = (this.stats.skipped[reason] || 0) + 1;
   }
 
   // The path this file's originals are kept under: its own, unless another
@@ -362,7 +372,7 @@ class Session {
     const real = await allowedPath(this.ctx, filePath);
     if (!real) {
       this.ctx.log(`Not tagging ${filePath}: it isn't in the Library folder`);
-      this.stats.skipped["outside the Library"] = (this.stats.skipped["outside the Library"] || 0) + 1;
+      this.countSkip("outside the Library");
       return true;
     }
     if (!isAudioPath(real)) return true;
@@ -380,6 +390,11 @@ class Session {
     const stat = await fs.stat(real);
     const skip = (result) => (plan ? plan.push({ file: real, status: "skipped", reason: result.reason }) : this.record(real, stat, result));
     if (!force && sameStat(this.processed[real], stat) && !(upgrade && outdated(this.processed[real], this.format))) return true;
+    if (leavesLinked(ctx, stat)) {
+      if (plan) plan.push({ file: real, status: "skipped", reason: HARD_LINKED });
+      else this.countSkip(HARD_LINKED);
+      return true;
+    }
     let tags;
     try {
       tags = readTags(real);
@@ -718,11 +733,13 @@ class Session {
   // recording ID and were never processed (or changed since). Stops at
   // `until`; unchanged files cost only a stat, so the next run gets further.
   // `done` says whether a file needs no work.
+  // Hard-linked files the setting leaves alone are only counted (`linked`).
   async scan(until, done = (file, stat) => sameStat(this.processed[file], stat) && !outdated(this.processed[file], this.format)) {
     const root = this.ctx.libraryFolder;
     const pending = [];
     const seen = new Set();
     let complete = true;
+    this.linked = 0;
     const walk = async (dir) => {
       if (Date.now() > until || (await this.shouldYield())) {
         complete = false;
@@ -752,7 +769,9 @@ class Session {
             this.dirty++;
             await this.save();
           }
-          if (this.index[full].recordingMbid && !done(full, stat)) pending.push(full);
+          if (!this.index[full].recordingMbid || done(full, stat)) continue;
+          if (leavesLinked(this.ctx, stat)) this.linked++;
+          else pending.push(full);
         }
       }
     };
@@ -887,6 +906,7 @@ export async function runScheduled(ctx, budgetMs) {
     if (!(await session.drainQueue(until))) return;
     const pending = await session.scan(until);
     session.stats.found = pending.length;
+    if (session.linked) session.stats.skipped[HARD_LINKED] = session.linked;
     for (const file of pending) {
       if (Date.now() > until || (await session.shouldYield())) break;
       if (!(await session.processFile(file, { prefilter: true, upgrade: true }))) break;

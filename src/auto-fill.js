@@ -4,10 +4,8 @@
 // values first, so a file is left alone for more reasons than from the menu.
 import fsp from "node:fs/promises";
 import { planFile, recordOf, Unreachable, writeOne } from "./fill-tags.js";
-import { allowedPath, sameStat, statKey, withTagging } from "./tagger.js";
+import { allowedPath, HARD_LINKED, sameStat, statKey, withTagging } from "./tagger.js";
 import { isAudioPath } from "./tags.js";
-
-const CHANGED = "changed since the preview";
 
 export const fillsAutomatically = (settings) => settings?.fillMissingTags === true;
 
@@ -24,8 +22,9 @@ async function fillFile(session, file, counts) {
     session.dirty++;
     return true;
   };
+  const count = (reason) => (counts.skipped[reason] = (counts.skipped[reason] || 0) + 1);
   const skip = (reason) => {
-    counts.skipped[reason] = (counts.skipped[reason] || 0) + 1;
+    count(reason);
     return done(stat, { status: "skipped", reason });
   };
   let entry;
@@ -40,6 +39,10 @@ async function fillFile(session, file, counts) {
   }
   // Looked at again next time: making it writable doesn't change the file.
   if (entry.reason === "read-only") return true;
+  if (entry.reason === HARD_LINKED) {
+    count(HARD_LINKED);
+    return true;
+  }
   if (entry.status === "skipped") return skip(entry.reason);
   // A tag filled in before and blank now was cleared by someone.
   const key = await recordOf(state, real, entry.recording);
@@ -48,8 +51,8 @@ async function fillFile(session, file, counts) {
   const fields = Object.keys(entry.values);
   if (!fields.length) return done(stat, { status: "complete" });
   try {
-    const reason = await state.exclusive(real, () => writeOne(session, real, entry));
-    if (reason === CHANGED) return "later";
+    // A reason not to write: the file changed since it was planned.
+    if (await state.exclusive(real, () => writeOne(session, real, entry))) return "later";
   } catch (error) {
     ctx.log(`Couldn't fill in tags of ${real}: ${error.message}`);
     return skip("couldn't write tags");
@@ -83,7 +86,9 @@ export async function fillLibrary(ctx, budgetMs) {
   const counts = newCounts();
   const stats = await withTagging(ctx, async (session) => {
     if (!(await drain(session, until, counts))) return;
-    for (const file of await session.scan(until, (path, stat) => sameStat(session.state.fillChecked[path], stat))) {
+    const pending = await session.scan(until, (path, stat) => sameStat(session.state.fillChecked[path], stat));
+    if (session.linked) counts.skipped[HARD_LINKED] = session.linked;
+    for (const file of pending) {
       if (Date.now() > until || (await session.shouldYield())) break;
       if (!(await fillFile(session, file, counts))) break;
       await session.save();

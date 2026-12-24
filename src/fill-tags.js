@@ -17,7 +17,7 @@ import { spellingsAgree } from "./model/matching/names.js";
 import { recordingPerformers } from "./model/performer-lookup.js";
 import { answered } from "./mb.js";
 import { Ledger, ledgerStamp, readJson, tryLock, writeJson } from "./store.js";
-import { allowedPath, fileGenres, fillsFile, withTagging } from "./tagger.js";
+import { allowedPath, fileGenres, fillsFile, HARD_LINKED, leavesLinked, withTagging } from "./tagger.js";
 import { FileChanged, isAudioPath, readTags, readValues, supportedFields, UnsupportedFormat, writeTags } from "./tags.js";
 import { isPlaceholder } from "./resolver.js";
 import { foldedCatalogue } from "./works.js";
@@ -261,6 +261,7 @@ export async function planFile(ctx, track, { automatic = false, leave = () => nu
   if (!isAudioPath(real)) return skip("unsupported format");
   const writable = await fsp.access(real, fs.constants.W_OK).then(() => fsp.access(path.dirname(real), fs.constants.W_OK)).then(() => true, () => false);
   if (!writable) return skip("read-only");
+  if (leavesLinked(ctx, await fsp.stat(real))) return skip(HARD_LINKED);
   try {
     const tags = readTags(real);
     if (!tags.recordingMbid) return skip("no recording ID");
@@ -343,6 +344,7 @@ export async function writeOne(session, real, entry) {
   const { state, ctx } = session;
   const fields = Object.keys(entry.values);
   const before = await fsp.stat(real);
+  if (leavesLinked(ctx, before)) return HARD_LINKED;
   const tags = readTags(real);
   if (tags.recordingMbid !== entry.recording) return "changed since the preview";
   // Someone may have filled a tag since: theirs stays, and the file is left.

@@ -483,7 +483,7 @@ const statOf = (file) =>
 // Writes `values` ({ field: string[] }) and returns the fields that changed.
 // Every other tag, cover art included, stays as it was. Writes to a copy
 // beside the file and moves it into place, so a crash never leaves half a
-// file, and a hardlinked file gets its own copy while the other link keeps
+// file, and a hard-linked file gets its own copy while the other link keeps
 // its tags. The copy takes the file's place only while the file is still the
 // one that was read (`since`, its stat then): a better download that arrived
 // meanwhile stays, and a file that was moved doesn't come back.

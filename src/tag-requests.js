@@ -10,7 +10,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { isAudioPath, isOtherAudio, readValues } from "./tags.js";
-import { allowedPath, describeStats, withTagging } from "./tagger.js";
+import { allowedPath, describeStats, HARD_LINKED, leavesLinked, withTagging } from "./tagger.js";
 
 export const MODES = { tag: "Tag as classical", restore: "Remove classical tags", clear: "Clear classical tags" };
 const KEEP_MS = 7 * 86_400_000;
@@ -172,7 +172,7 @@ export async function applyRequest(ctx, id, actor) {
         if (!real) {
           entry.result = { status: "skipped", reason: "read-only folder" };
           counts.skipped++;
-          session.stats.skipped["read-only folder"] = (session.stats.skipped["read-only folder"] || 0) + 1;
+          session.countSkip("read-only folder");
           continue;
         }
         entry.result = await session.state
@@ -186,6 +186,10 @@ export async function applyRequest(ctx, id, actor) {
           // What the admin confirmed is what the request showed.
           if (!same(now, entry.current)) return { status: "skipped", reason: "changed since the request", changed: true };
           if (request.mode === "tag") {
+            if (leavesLinked(ctx, await fsp.stat(real))) {
+              session.countSkip(HARD_LINKED);
+              return { status: "skipped", reason: HARD_LINKED };
+            }
             if ((await session.processReal(real, { force: true, values: entry.values })) === "later") return { status: "skipped", reason: "changed since the request", changed: true };
             const record = session.processed[real];
             return { status: record?.status || "failed", reason: record?.reason };
@@ -201,7 +205,7 @@ export async function applyRequest(ctx, id, actor) {
           });
         if (entry.result.changed) {
           counts.changed++;
-          session.stats.skipped["changed since the request"] = (session.stats.skipped["changed since the request"] || 0) + 1;
+          session.countSkip("changed since the request");
         } else if (request.mode !== "tag") counts[entry.result.status] = (counts[entry.result.status] || 0) + 1;
       }
     },

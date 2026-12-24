@@ -25,6 +25,12 @@
       "help": "Off by default. When on, those runs fill in blank classical tags and change none that have a value. Used instead of the setting above when both are on."
     },
     {
+      "key": "tagHardLinked",
+      "label": "Tag hard-linked files",
+      "type": "boolean",
+      "help": "Off by default: a file hard-linked elsewhere, as for seeding, is left as it is. When on, tagging one makes it a file of its own, which takes its own space."
+    },
+    {
       "key": "mbMirror",
       "label": "MusicBrainz mirror",
       "type": "text",

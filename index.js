@@ -43802,6 +43802,8 @@ async function allowedPath(ctx, filePath) {
   return null;
 }
 var statKey = (stat) => ({ mtimeMs: Math.round(stat.mtimeMs), size: stat.size });
+var HARD_LINKED = "hard-linked: the setting Tag hard-linked files is off";
+var leavesLinked = (ctx, stat) => stat.nlink > 1 && ctx.settings?.tagHardLinked !== true;
 var UNANSWERED = "MusicBrainz didn't answer for all of it: try again later";
 var AMBIGUOUS_BACKUP = Symbol("multiple saved tag backups match this file");
 var UNVERIFIED_BACKUP = Symbol("could not verify the saved tag backup after the file moved");
@@ -43984,8 +43986,11 @@ var Session = class {
   record(filePath, stat, result) {
     this.processed[filePath] = { ...statKey(stat), ...result, at: Date.now() };
     this.dirty++;
-    if (result.status === "skipped") this.stats.skipped[result.reason] = (this.stats.skipped[result.reason] || 0) + 1;
+    if (result.status === "skipped") this.countSkip(result.reason);
     else this.stats[result.status]++;
+  }
+  countSkip(reason) {
+    this.stats.skipped[reason] = (this.stats.skipped[reason] || 0) + 1;
   }
   // The path this file's originals are kept under: its own, unless another
   // file has taken that path. Cleanup can move a file and fill missing tags in
@@ -44036,7 +44041,7 @@ var Session = class {
     const real = await allowedPath(this.ctx, filePath);
     if (!real) {
       this.ctx.log(`Not tagging ${filePath}: it isn't in the Library folder`);
-      this.stats.skipped["outside the Library"] = (this.stats.skipped["outside the Library"] || 0) + 1;
+      this.countSkip("outside the Library");
       return true;
     }
     if (!isAudioPath(real)) return true;
@@ -44053,6 +44058,11 @@ var Session = class {
     const stat = await fs5.stat(real);
     const skip = (result) => plan ? plan.push({ file: real, status: "skipped", reason: result.reason }) : this.record(real, stat, result);
     if (!force && sameStat(this.processed[real], stat) && !(upgrade && outdated(this.processed[real], this.format))) return true;
+    if (leavesLinked(ctx, stat)) {
+      if (plan) plan.push({ file: real, status: "skipped", reason: HARD_LINKED });
+      else this.countSkip(HARD_LINKED);
+      return true;
+    }
     let tags;
     try {
       tags = readTags(real);
@@ -44368,11 +44378,13 @@ var Session = class {
   // recording ID and were never processed (or changed since). Stops at
   // `until`; unchanged files cost only a stat, so the next run gets further.
   // `done` says whether a file needs no work.
+  // Hard-linked files the setting leaves alone are only counted (`linked`).
   async scan(until, done = (file, stat) => sameStat(this.processed[file], stat) && !outdated(this.processed[file], this.format)) {
     const root = this.ctx.libraryFolder;
     const pending2 = [];
     const seen = /* @__PURE__ */ new Set();
     let complete = true;
+    this.linked = 0;
     const walk = async (dir) => {
       if (Date.now() > until || await this.shouldYield()) {
         complete = false;
@@ -44402,7 +44414,9 @@ var Session = class {
             this.dirty++;
             await this.save();
           }
-          if (this.index[full].recordingMbid && !done(full, stat)) pending2.push(full);
+          if (!this.index[full].recordingMbid || done(full, stat)) continue;
+          if (leavesLinked(this.ctx, stat)) this.linked++;
+          else pending2.push(full);
         }
       }
     };
@@ -44517,6 +44531,7 @@ async function runScheduled(ctx, budgetMs) {
     if (!await session.drainQueue(until)) return;
     const pending2 = await session.scan(until);
     session.stats.found = pending2.length;
+    if (session.linked) session.stats.skipped[HARD_LINKED] = session.linked;
     for (const file of pending2) {
       if (Date.now() > until || await session.shouldYield()) break;
       if (!await session.processFile(file, { prefilter: true, upgrade: true })) break;
@@ -44733,6 +44748,7 @@ async function planFile(ctx, track, { automatic = false, leave = () => null } = 
   if (!isAudioPath(real)) return skip("unsupported format");
   const writable2 = await fsp.access(real, fs6.constants.W_OK).then(() => fsp.access(path7.dirname(real), fs6.constants.W_OK)).then(() => true, () => false);
   if (!writable2) return skip("read-only");
+  if (leavesLinked(ctx, await fsp.stat(real))) return skip(HARD_LINKED);
   try {
     const tags = readTags(real);
     if (!tags.recordingMbid) return skip("no recording ID");
@@ -44801,6 +44817,7 @@ async function writeOne(session, real, entry) {
   const { state, ctx } = session;
   const fields = Object.keys(entry.values);
   const before = await fsp.stat(real);
+  if (leavesLinked(ctx, before)) return HARD_LINKED;
   const tags = readTags(real);
   if (tags.recordingMbid !== entry.recording) return "changed since the preview";
   if (Object.values(readValues(real, fields)).some((value) => value.length)) return "changed since the preview";
@@ -49511,7 +49528,7 @@ async function applyRequest(ctx, id, actor) {
         if (!real) {
           entry.result = { status: "skipped", reason: "read-only folder" };
           counts.skipped++;
-          session.stats.skipped["read-only folder"] = (session.stats.skipped["read-only folder"] || 0) + 1;
+          session.countSkip("read-only folder");
           continue;
         }
         entry.result = await session.state.exclusive(real, async () => {
@@ -49523,6 +49540,10 @@ async function applyRequest(ctx, id, actor) {
           }
           if (!same5(now, entry.current)) return { status: "skipped", reason: "changed since the request", changed: true };
           if (request.mode === "tag") {
+            if (leavesLinked(ctx, await fsp2.stat(real))) {
+              session.countSkip(HARD_LINKED);
+              return { status: "skipped", reason: HARD_LINKED };
+            }
             if (await session.processReal(real, { force: true, values: entry.values }) === "later") return { status: "skipped", reason: "changed since the request", changed: true };
             const record = session.processed[real];
             return { status: record?.status || "failed", reason: record?.reason };
@@ -49535,7 +49556,7 @@ async function applyRequest(ctx, id, actor) {
         });
         if (entry.result.changed) {
           counts.changed++;
-          session.stats.skipped["changed since the request"] = (session.stats.skipped["changed since the request"] || 0) + 1;
+          session.countSkip("changed since the request");
         } else if (request.mode !== "tag") counts[entry.result.status] = (counts[entry.result.status] || 0) + 1;
       }
     },
@@ -51030,7 +51051,6 @@ async function fillPage(input, { declared = [] } = {}) {
 
 // src/auto-fill.js
 import fsp3 from "node:fs/promises";
-var CHANGED = "changed since the preview";
 var fillsAutomatically = (settings) => settings?.fillMissingTags === true;
 async function fillFile(session, file, counts) {
   const { ctx, state } = session;
@@ -51043,8 +51063,9 @@ async function fillFile(session, file, counts) {
     session.dirty++;
     return true;
   };
+  const count2 = (reason) => counts.skipped[reason] = (counts.skipped[reason] || 0) + 1;
   const skip = (reason) => {
-    counts.skipped[reason] = (counts.skipped[reason] || 0) + 1;
+    count2(reason);
     return done(stat, { status: "skipped", reason });
   };
   let entry;
@@ -51058,6 +51079,10 @@ async function fillFile(session, file, counts) {
     return ctx.mb.disabled ? false : "later";
   }
   if (entry.reason === "read-only") return true;
+  if (entry.reason === HARD_LINKED) {
+    count2(HARD_LINKED);
+    return true;
+  }
   if (entry.status === "skipped") return skip(entry.reason);
   const key = await recordOf(state, real, entry.recording);
   const cleared2 = key ? state.fills[key].written : {};
@@ -51065,8 +51090,7 @@ async function fillFile(session, file, counts) {
   const fields = Object.keys(entry.values);
   if (!fields.length) return done(stat, { status: "complete" });
   try {
-    const reason = await state.exclusive(real, () => writeOne(session, real, entry));
-    if (reason === CHANGED) return "later";
+    if (await state.exclusive(real, () => writeOne(session, real, entry))) return "later";
   } catch (error) {
     ctx.log(`Couldn't fill in tags of ${real}: ${error.message}`);
     return skip("couldn't write tags");
@@ -51093,7 +51117,9 @@ async function fillLibrary(ctx, budgetMs) {
   const counts = newCounts();
   const stats = await withTagging(ctx, async (session) => {
     if (!await drain(session, until, counts)) return;
-    for (const file of await session.scan(until, (path19, stat) => sameStat(session.state.fillChecked[path19], stat))) {
+    const pending2 = await session.scan(until, (path19, stat) => sameStat(session.state.fillChecked[path19], stat));
+    if (session.linked) counts.skipped[HARD_LINKED] = session.linked;
+    for (const file of pending2) {
       if (Date.now() > until || await session.shouldYield()) break;
       if (!await fillFile(session, file, counts)) break;
       await session.save();

@@ -34,6 +34,7 @@ refuses to load a plugin that declares any. On 3.4.x, stay on Aurral Classical 3
 | --- | --- |
 | Tag new downloads automatically | Off by default. Tags new downloads and works through the Library in the background, writing over what's there. |
 | Fill in missing tags automatically | Off by default. Does the same runs, but fills in blank classical tags only and changes none that have a value. Used instead of the setting above when both are on. See [Filling in tags](#filling-in-tags). |
+| Tag hard-linked files | Off by default: files hard-linked elsewhere, as for seeding, keep their tags and take no extra space. When on, tagging one makes it a file of its own. |
 | MusicBrainz mirror | Optional, e.g. `http://musicbrainz.lan:5000`. musicbrainz.org allows 1 request a second; a mirror has no limit. |
 | slskd URL, API key | Your slskd, e.g. `http://slskd:5030`. Needed only for downloads. |
 | slskd download folder | slskd's completed-downloads folder, as Aurral's container sees it. |
@@ -72,9 +73,15 @@ doubt, nothing changes.
 **Nothing else is touched.** Only those tags change; every other tag, cover art and
 the audio stay as they are. The plugin edits a copy and swaps it in, so a crash never
 leaves half a file. FLAC, MP3, M4A, Ogg and Opus are supported; other files (WAV, AIFF,
-APE, WavPack, DSF, WMA) are never tagged, but still show in **By work**. A file that is
-hard-linked elsewhere, as for seeding, keeps its old tags there: the tagged one becomes a
-file of its own and takes its own space.
+APE, WavPack, DSF, WMA) are never tagged, but still show in **By work**.
+
+**Hard-linked files are left alone** unless you turn on **Tag hard-linked files**. A
+file can't hold two sets of tags, so tagging one that is also linked elsewhere, as for
+seeding, makes it a file of its own that takes its own space; the other keeps its old
+tags. Left alone, it still shows in **By work** and on work pages. That goes for
+automatic runs, **Tag as classical** and **Fill in classical tags**, which count such
+files as skipped. A file whose other links are gone is tagged on the next run. Removing
+classical tags and undoing filled-in ones work on any file, with the same effect.
 
 **Only Aurral's Library folder is tagged.** Files in Aurral's read-only folders are
 never written, by automatic tagging or by the menu items; they're skipped as
