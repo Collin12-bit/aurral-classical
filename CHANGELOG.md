@@ -1,8 +1,32 @@
 # Changelog
 
-## Unreleased
+## 4.0.0 (not released yet)
 
-- **Needs the Aurral release after 3.4.x.** Its plugin pages take buttons, which 3.4.x refuses: a plugin that declares any doesn't load there at all. Stay on 3.0.1 with Aurral 3.4.x.
+Classical music gets pages of its own in Aurral, for finding a work, comparing your
+recordings of it and playing one.
+
+**Needs Aurral 3.5.0 or later.** Aurral 3.4.x can't load this version and keeps the one
+you have.
+
+- **Home page**: **Classical** in your Library, with your favourites, what was added last, and works by composer, performer, form, period and instrument.
+- **Work pages**: every recording you have of a work, who plays on each, and an introduction from Wikipedia. Add works to your favourites and pick your recording.
+- **Composer and performer pages**, also linked from their artist pages in Aurral.
+- **Search**: works, composers and performers in Aurral's own search, and **Go to work** in a track's menu.
+- **Fill in classical tags**: adds the classical tags your files lack and changes none they have, with a preview and an undo. It can run automatically, which is off by default.
+- **Tag settings**: Name order as chips, a Separator dropdown, and names in English or as MusicBrainz lists them.
+- **Better matching**: far fewer tracks outside a work, and far fewer recordings split up or works listed twice.
+- **Safer tagging**: hard-linked files are left alone unless you say otherwise, and a MusicBrainz outage, an offline disk or a damaged file no longer costs you tags or catalogue entries.
+- **Admin page**: what the catalogue holds, what is left to do, and what the rules couldn't decide.
+
+**After updating**, the plugin copies its catalogue, changes it to the new format and reads
+your classical albums again in the background. Until that starts, which can take 15
+minutes, the home page is empty and **By work** is missing; both fill in as albums are read.
+Your music files aren't changed by it. Version 3.0.1 can't open the new catalogue: to go
+back, follow [Data folder](https://github.com/Collin12-bit/aurral-classical#data-folder)
+in the README.
+
+### Details
+
 - **Name order** is a row of chips in the plugin's settings, with the five roles suggested as you type, instead of plain text. An order already typed is kept, and files aren't tagged again for it.
 - **Separator** is a dropdown: dash, semicolon, comma or slash. One already typed is now the **Custom separator**, which is used instead of the dropdown while it's filled in, so files aren't tagged again for it.
 - **Fill in classical tags** (album menu, admins) adds the classical tags an album's files lack and changes none they have: composer, conductor, performers with their instruments, work, movement name and number, and the work the movement belongs to (`PARENTWORK`). It opens a page of what it would write, and writes only when you choose to. **Undo filled-in tags** clears those values and nothing else. Files whose own tags disagree with MusicBrainz are left alone, and filled-in values aren't evidence for **By work**. **Tag as classical** works as before.
@@ -13,7 +37,7 @@
 - A movement whose files were replaced is listed once, so a complete recording is no longer "5 of 11 movements". Albums with one of these three faults in their works are read again once after the update.
 - **Hard-linked files keep their tags** and take no extra space: automatic runs, **Tag as classical** and **Fill in classical tags** leave them alone and say how many. They still show in **By work** and on work pages. Turn on **Tag hard-linked files** to tag them too, as before; each then becomes a file of its own.
 - Writing tags to an MP3 keeps its musician credits (`TMCL`), which were dropped, and an ID3v2.3 file's genres as they were written.
-- **Work pages**: on an Aurral with plugin pages (newer than 3.4.x, lklynet/aurral#3011), each work in the classical catalogue has a page, and the **By work** headings link to it. A work's page has its composer, catalogue number and movement count. Under that come the start of its description (**More** opens the rest, with what the catalogue knows of it), your pick or the household pick with its cover, a few of your other recordings with their covers, year, tracks and length, and **See all**, and related works: the composer's others you own, then the same form by others, each title once, with its composer's portrait. Covers come from the Cover Art Archive by the release group Aurral has for each album, as 500px thumbnails so pages load them quickly. **Play** plays your recording, else the household pick, else the first complete one. Each recording has a page of its own, headed by the composer, the work and its performers, with its movements (each playable alone), its release year, length and label, its albums with their covers, and the composer and performers with their portraits. Each plays in movement order and is marked "3 of 4 movements" when the Library has only part of it, unless some of its tracks aren't matched to a movement: then nothing is called missing. Complete recordings are listed first, then tracks that name no movement, then partial ones by how much of the work they hold. **See all** lists up to 50 recordings in the same rows as the work page, with their covers, and says how many it left out.
+- **Work pages**: each work in the classical catalogue has a page, and the **By work** headings link to it. A work's page has its composer, catalogue number and movement count. Under that come the start of its description (**More** opens the rest, with what the catalogue knows of it), your pick or the household pick with its cover, a few of your other recordings with their covers, year, tracks and length, and **See all**, and related works: the composer's others you own, then the same form by others, each title once, with its composer's portrait. Covers come from the Cover Art Archive by the release group Aurral has for each album, as 500px thumbnails so pages load them quickly. **Play** plays your recording, else the household pick, else the first complete one. Each recording has a page of its own, headed by the composer, the work and its performers, with its movements (each playable alone), its release year, length and label, its albums with their covers, and the composer and performers with their portraits. Each plays in movement order and is marked "3 of 4 movements" when the Library has only part of it, unless some of its tracks aren't matched to a movement: then nothing is called missing. Complete recordings are listed first, then tracks that name no movement, then partial ones by how much of the work they hold. **See all** lists up to 50 recordings in the same rows as the work page, with their covers, and says how many it left out.
 - **Introductions on work pages**: a work Wikipedia has an article on shows how the article opens, credited (CC BY-SA 4.0), with **More** for the rest and a link to the article. Wikidata says which article is about a MusicBrainz work, and nothing is searched for by name: an article about another composer's work, a film, or something larger than the work is left out, and an arrangement gets none. The background worker asks once nothing else waits, and again after half a year; a page never waits for it, and a work without an introduction has none of this.
 - A recording's performers come from MusicBrainz: once nothing else waits, the background worker asks once per recording for its conductor, orchestra, soloists and instruments and keeps the answer, so the recording page can name each part. A composer who plays or conducts is credited for it (Rachmaninoff at the piano with Stokowski). An admin's edits to the performers are kept. When MusicBrainz doesn't answer, the tags' performers stay and it tries again an hour later.
 - One composer under two spellings is one composer with one work per piece: Rachmaninov and Rachmaninoff, Peter Ilich and Pyotr Tchaikovsky, Chopin and Frédéric Chopin. Works already split across the two are joined. Namesakes stay apart (Johann Christian and Johann Christoph Friedrich Bach, Clara and Robert Schumann), and an initial is never taken for a name. A work known only from whole-work tracks joins the same work with movements, where before the two were asked about. A title naming an arrangement ("version for 2 pianos") stays a work of its own.

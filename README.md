@@ -25,8 +25,16 @@ fill in the settings, press **Test**, and turn it on. Allow **Aurral API access*
 Aurral re-reads files after they're tagged, and so **By work** covers the whole
 Library and its read-only folders.
 
-Needs the Aurral release after 3.4.x, whose plugin pages take buttons: 3.4.x
-refuses to load a plugin that declares any. On 3.4.x, stay on Aurral Classical 3.0.1.
+Needs **Aurral 3.5.0 or later**. Aurral 3.4.x can't load this version and keeps the one
+you have; to install the last version for it, paste
+`https://github.com/Collin12-bit/aurral-classical/releases/download/v3.0.1/aurral-classical.zip`
+instead.
+
+After an update from 3.x, the plugin copies its catalogue, changes it to the new format
+and reads your classical albums again in the background. Until that starts, which can
+take 15 minutes, the home page is empty and **By work** is missing; both fill in as albums
+are read. Your music files aren't changed by it. To go back to an older version, see
+[Data folder](#data-folder).
 
 ## Settings
 
@@ -167,8 +175,7 @@ new and changed files, filled in or not.
 
 ## By work
 
-On an Aurral that offers plugin album groups (newer than 3.4.0), a classical album
-in the Library shows a **By work** tab beside **By track**. Each work is a heading
+A classical album in the Library shows a **By work** tab beside **By track**. Each work is a heading
 with its composer above it. Its movements sit beneath, named by movement, numbered
 in Roman numerals and credited to who plays them. A work the album has only part of
 says so, like "3 of 4 movements". Albums in Aurral's read-only folders show it too;
