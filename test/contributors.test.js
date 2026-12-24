@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import test from "node:test";
 import { tempFolders } from "./helpers.js";
+import { matchAllAlbums } from "./match-all.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, classify } from "../src/model/reconcile.js";
@@ -36,7 +37,7 @@ async function catalogueWith(t, albums) {
   for (const row of reconcile(c, { version: 1, complete: true, instanceId: "i", epoch: "e", generation: 1, tracks })) classify(c, row.id, row.hints);
   return c;
 }
-const match = (c, albumId = null) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+const match = (c, albumId = null) => (albumId ? autoMatchTaggedWorks(c, { albumId, actor: "admin" }) : matchAllAlbums(c, { actor: "admin" }));
 const credits = (c, albumId) =>
   c.db
     .prepare(

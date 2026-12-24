@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { openCatalogue } from "../../src/model/catalogue.js";
 import { reconcile, classify } from "../../src/model/reconcile.js";
-import { autoMatchTaggedWorks } from "../../src/model/auto-match.js";
+import { matchAllAlbums } from "../match-all.js";
 import { matchAlbum } from "./match-album.js";
 import { renderAlbumPresentation } from "../../src/model/presentation.js";
 
@@ -106,7 +106,7 @@ export async function runCorpus(albums, { heldBack = [] } = {}) {
       const links = reconcile(c, snapshot(albums));
       for (const link of links)
         classify(c, link.id, link.hints, heldBack.includes(link.coreId) ? { manual: "unsure", actor: "corpus" } : {});
-      autoMatchTaggedWorks(c, { actor: "model-scan", allowStructuredTitles: true });
+      matchAllAlbums(c, { actor: "model-scan" });
     } finally {
       c.close();
     }

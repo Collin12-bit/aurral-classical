@@ -79,7 +79,7 @@ test("an album's tracks of one Searle number are one Liszt work, even those cred
   generation = 0;
   const c = await setup(t);
   scan(c, hexameron("A"));
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   const made = recordings(c);
   assert.deepEqual(made.map((r) => r.n), [6], JSON.stringify(made));
   assert.deepEqual(composerOf(c, made[0].work), ["Franz Liszt"]);
@@ -113,11 +113,11 @@ test("one work an older version split into recordings is joined into one, in alb
   generation = 0;
   const c = await setup(t);
   scan(c, hexameron("A"));
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   splitOff(c, 4);
   splitOff(c, 3);
   assert.deepEqual(recordings(c).map((r) => r.n), [2, 2, 2]);
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   assert.deepEqual(recordings(c).map((r) => r.n), [6]);
   const order = c.db
     .prepare(
@@ -135,11 +135,11 @@ test("a recording someone picked takes the rest of its album's tracks and stays 
   generation = 0;
   const c = await setup(t);
   scan(c, hexameron("A"));
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   splitOff(c, 4);
   const { id, work_id } = c.db.prepare("SELECT id,work_id FROM realization LIMIT 1").get();
   c.db.prepare("INSERT INTO admin_work_pick VALUES (?,?,1,0)").run(work_id, id);
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   assert.deepEqual(recordings(c).map((r) => r.n), [6]);
   assert.equal(c.db.prepare("SELECT realization_id AS id FROM admin_work_pick").get().id, id);
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization WHERE id=?").get(id).n, 1);
@@ -199,7 +199,7 @@ test("a track of an opera or ballet MusicBrainz links to a sibling version stays
   generation = 0;
   const c = await setup(t);
   scan(c, petrushka("A"));
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true, providerMatches: linkedTo(c, [5]) });
+  autoMatchTaggedWorks(c, { albumId: "A", providerMatches: linkedTo(c, [5]) });
   const rows = placed(c);
   assert.equal(new Set(rows.map((row) => row.work)).size, 1, JSON.stringify(rows));
   assert.deepEqual(rows.map((row) => row.n), [1, 2, 3, 4, 5, 6]);
@@ -230,7 +230,7 @@ test("two works that only share a title start are not joined: a catalogue number
         { work: title.split(": ")[0], workId: n < 4 ? "mb-545" : "mb-330", movement: title.split(": ")[1], leafWorkId: `leaf-${n}`, composers: ["Wolfgang Amadeus Mozart"], composerIds: {}, aliases: [] },
       ]),
   );
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true, providerMatches: matches });
+  autoMatchTaggedWorks(c, { albumId: "A", providerMatches: matches });
   assert.equal(new Set(placed(c).map((row) => row.work)).size, 2);
 });
 
@@ -244,6 +244,6 @@ test("volumes of a set are not one performance, however alike their titles", asy
       { ...match, work: match.workId === "mb-petrushka" ? "Etudes for Piano, Volume 1" : "Etudes for Piano, Volume 2", workId: match.workId === "mb-petrushka" ? "mb-v1" : "mb-v2" },
     ]),
   );
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true, providerMatches: matches });
+  autoMatchTaggedWorks(c, { albumId: "A", providerMatches: matches });
   assert.equal(new Set(placed(c).map((row) => row.work)).size, 2);
 });

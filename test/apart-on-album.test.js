@@ -39,7 +39,7 @@ let generation = 0;
 function scan(c, tracks, passes = 2) {
   for (const row of reconcile(c, { version: 1, complete: true, instanceId: "i", epoch: "e", generation: ++generation, tracks })) classify(c, row.id, row.hints);
   for (let pass = 0; pass < passes; pass++)
-    for (const albumId of new Set(tracks.map((track) => track.albumId))) autoMatchTaggedWorks(c, { albumId, allowStructuredTitles: true, settled: true });
+    for (const albumId of new Set(tracks.map((track) => track.albumId))) autoMatchTaggedWorks(c, { albumId, settled: true });
 }
 // An album's recordings, as the track numbers each holds, by work.
 const recordings = (c, albumId) => {

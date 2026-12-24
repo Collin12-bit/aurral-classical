@@ -104,13 +104,13 @@ export default {
           const result = input.albums
             ? input.albums.map((albumId) => {
                 try {
-                  return autoMatchTaggedWorks(c, { albumId, actor: null, allowStructuredTitles: true });
+                  return autoMatchTaggedWorks(c, { albumId, actor: null });
                 } catch (error) {
                   return { albumId, error: String(error.stack).split("\n").slice(0, 12).join(" | ") };
                 }
               })
             : input.full
-              ? autoMatchTaggedWorks(c, { actor: null })
+              ? classicalAlbums(c).map((albumId) => autoMatchTaggedWorks(c, { albumId }))
               : mergeDuplicateAutoWorks(c, { actor: null });
           const events = c.db.prepare("SELECT action,target_id,data FROM audit_event WHERE rowid>? AND action IN ('person.merge','work.merge')").all(since);
           const untitled = c.db.prepare("SELECT target_id,data FROM audit_event WHERE rowid>? AND action='work.repair_untitled_movements'").all(since);
@@ -616,6 +616,15 @@ export default {
   },
 };
 
+const classicalAlbums = (c) =>
+  c.db
+    .prepare(
+      `SELECT DISTINCT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS id FROM track_link t
+       JOIN classification k ON k.target_id=t.id AND k.state='classical' WHERE t.state='active'`,
+    )
+    .all()
+    .map((row) => row.id);
+
 async function profileMatch({ folder, albumId }) {
   const c = await openCatalogue(folder);
   const session = new Session();
@@ -623,7 +632,7 @@ async function profileMatch({ folder, albumId }) {
   await session.post("Profiler.enable");
   await session.post("Profiler.start");
   const [started, cpu] = [Date.now(), process.cpuUsage()];
-  autoMatchTaggedWorks(c, { albumId, actor: "dev", allowStructuredTitles: true, settled: true });
+  autoMatchTaggedWorks(c, { albumId, actor: "dev", settled: true });
   const ms = Date.now() - started;
   const used = process.cpuUsage(cpu);
   const { profile } = await session.post("Profiler.stop");

@@ -43,7 +43,7 @@ test("a box set's names take several runs, each going on where the last stopped;
       })),
     );
     for (const row of reconcile(c, { version: 1, complete: true, instanceId: "i", epoch: "e", generation: 1, tracks })) classify(c, row.id, row.hints);
-    autoMatchTaggedWorks(c, { albumId: "box", actor: "admin", allowStructuredTitles: true });
+    autoMatchTaggedWorks(c, { albumId: "box", actor: "admin" });
     const works = c.db
       .prepare("SELECT DISTINCT r.work_id AS id FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE json_extract(t.evidence,'$.albumId')='box'")
       .all();

@@ -8,9 +8,10 @@ import test from "node:test";
 import fs from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tempFolders } from "./helpers.js";
+import { matchAllAlbums } from "./match-all.js";
 import { artistCredits, composersOf } from "../src/model/credits.js";
 import { classificationEvidence } from "../src/model/classify-evidence.js";
-import { fileCollectionsFromTags, releaseRangeWorks, recordTaggedLeaves, splitTitle, stripWorkPrefix, autoMatchTaggedWorks, withoutComposer, mapToMovements, movementParts, sectionTitles, catalogueSubject, workKey, mergeWork, mergeDuplicateAutoWorks, provablyDifferent, numberedPart, resolvedName, movementTitle, besideTheirOriginals } from "../src/model/auto-match.js";
+import { recordTaggedLeaves, splitTitle, stripWorkPrefix, autoMatchTaggedWorks, withoutComposer, mapToMovements, movementParts, sectionTitles, catalogueSubject, workKey, mergeWork, mergeDuplicateAutoWorks, provablyDifferent, numberedPart, resolvedName, movementTitle, besideTheirOriginals } from "../src/model/auto-match.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, reconcileAlbum, classify } from "../src/model/reconcile.js";
@@ -128,7 +129,7 @@ test("matching: a composer-prefixed title matches, and its rows name only the mo
   const rows = (albumId) => renderAlbumPresentation(c, albumId).groups.map((group) => [group.title, group.items.map((item) => item.title)]);
   // Before matching, the page already reads the movement.
   assert.deepEqual(rows("tagged"), [[concerto, movements]]);
-  autoMatchTaggedWorks(c, { albumId: "untagged", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "untagged", actor: "admin" });
   assert.deepEqual(rows("untagged"), [[concerto, movements]]);
   const [{ workId, items }] = renderAlbumPresentation(c, "untagged").groups;
   assert.ok(workId);
@@ -138,7 +139,7 @@ test("matching: a composer-prefixed title matches, and its rows name only the mo
   new Metadata(c).derived(movement, "title", `Rachmaninoff: ${concerto}: ${movements[0]}`);
   // The page reads the movement from it already; matching again stores it.
   assert.equal(rows("untagged")[0][1][0], movements[0]);
-  autoMatchTaggedWorks(c, { albumId: "untagged", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "untagged", actor: "admin" });
   assert.deepEqual(rows("untagged"), [[concerto, movements]]);
   assert.equal(items.length, 3);
 });
@@ -188,7 +189,7 @@ test("matching: a corroborated artist-field composer makes a work; an uncorrobor
       titles: ["Suite for Strings, Op. 5 - I. Prelude", "Suite for Strings, Op. 5 - II. Air"],
     },
   ]);
-  for (const albumId of ["dvorak", "guest"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  for (const albumId of ["dvorak", "guest"]) autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const works = c.db.prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").all();
   assert.equal(works.length, 1);
   const composer = c.db.prepare("SELECT contributor_id FROM credit WHERE target_id=? AND role='composer'").get(works[0].id).contributor_id;
@@ -259,7 +260,7 @@ test("matching: a work whose movements credit different completers is one work",
     renderAlbumPresentation(c, "unmatched").groups.map((group) => [group.composer, group.items.length, group.detail]),
     [[mozart, 8, undefined]],
   );
-  autoMatchTaggedWorks(c, { albumId: "history", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "history", actor: "admin" });
   const works = c.db.prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").all();
   assert.equal(works.length, 1);
   const page = renderAlbumPresentation(c, "history");
@@ -276,7 +277,7 @@ test("matching: a work whose movements credit different completers is one work",
   assert.equal(credited("Franz Xaver Süßmayr"), 4);
   assert.equal(credited("Joseph Eybler"), 6);
   // Matching again changes nothing.
-  assert.equal(autoMatchTaggedWorks(c, { albumId: "history", actor: "admin", allowStructuredTitles: true }).created, 0);
+  assert.equal(autoMatchTaggedWorks(c, { albumId: "history", actor: "admin" }).created, 0);
 });
 
 test("matching: a completer split made by earlier matching is repaired, keeping favourites and picks", async (t) => {
@@ -310,7 +311,7 @@ test("matching: a completer split made by earlier matching is repaired, keeping 
     live().forEach((work) => c.db.prepare("UPDATE assertion SET source=? WHERE target_id=? AND field='title'").run(source, work));
   for (const part of [[0, 1], [2, 3], [4, 5]]) {
     only(part);
-    autoMatchTaggedWorks(c, { albumId: "split", actor: "admin", allowStructuredTitles: true });
+    autoMatchTaggedWorks(c, { albumId: "split", actor: "admin" });
     edited("manual");
   }
   only([0, 1, 2, 3, 4, 5]);
@@ -320,11 +321,11 @@ test("matching: a completer split made by earlier matching is repaired, keeping 
   c.db.prepare("INSERT INTO user_work_state VALUES (7,?,1,?,?)").run(third, realizationOf(third), Date.now());
   c.db.prepare("INSERT INTO admin_work_pick VALUES (?,?,1,?)").run(second, realizationOf(second), Date.now());
   // Edited works are left alone.
-  autoMatchTaggedWorks(c, { albumId: "split", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "split", actor: "admin" });
   assert.equal(live().length, 3);
   edited("derived");
 
-  autoMatchTaggedWorks(c, { albumId: "split", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "split", actor: "admin" });
   assert.deepEqual(live(), [first]);
   const page = renderAlbumPresentation(c, "split");
   assert.deepEqual(
@@ -348,7 +349,7 @@ test("matching: a set WORK names is one work per catalogue number in its titles"
     // A label over a symphony's movements doesn't name it.
     { id: "label", album: "label", albumArtist: "Orchestra", artist: "Orchestra", titles: ["Symphony No. 5 in C minor, Op. 67: I. Allegro con brio", "Symphony No. 5 in C minor, Op. 67: II. Andante con moto"].map((title) => ({ title, work: "Favourites", composer: ["Ludwig van Beethoven"] })) },
   ]);
-  for (const albumId of ["kobayashi", "other", "suisse", "label"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  for (const albumId of ["kobayashi", "other", "suisse", "label"]) autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const workOf = (albumId) => renderAlbumPresentation(c, albumId).groups.map((group) => [group.workId, group.title]);
   const [[annees, title]] = workOf("kobayashi");
   assert.equal(title, "Années de pèlerinage, Deuxième année");
@@ -394,7 +395,7 @@ test("album page: numbered pieces of a set head as the set; single numbered piec
   // A set with its own opus, a piece with its own and, once MusicBrainz has
   // no more to say, a piece within one are works; a set without a number and
   // Field's nocturnes are not.
-  autoMatchTaggedWorks(c, { actor: "admin", allowStructuredTitles: true });
+  matchAllAlbums(c, { actor: "admin" });
   const works = (albumId) => renderAlbumPresentation(c, albumId)?.groups.map((group) => [group.title, Boolean(group.workId)]) ?? null;
   assert.deepEqual(works("argerich"), [
     ["24 Préludes, op. 28", true],
@@ -417,15 +418,15 @@ test("matching: a movement an earlier pass left out fills the work's missing mov
       ...["II. Largo", "III. Allegro vivace"].map((title) => ({ title, work, composer: [rach], genres: ["Classical"] })),
     ]),
   ]);
-  autoMatchTaggedWorks(c, { albumId: "other", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "other", actor: "admin" });
   // An earlier version matched the album without its first movement.
   const first = c.db.prepare("SELECT id FROM track_link WHERE core_id='departure-0'").get().id;
   c.db.prepare("UPDATE classification SET state='not_classical' WHERE target_id=?").run(first);
-  autoMatchTaggedWorks(c, { albumId: "departure", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "departure", actor: "admin" });
   c.db.prepare("UPDATE classification SET state='classical' WHERE target_id=?").run(first);
   assert.deepEqual(renderAlbumPresentation(c, "departure").groups.map((group) => group.missing.map((m) => m.title)), [[], ["I. Allegro vivace"]]);
 
-  autoMatchTaggedWorks(c, { albumId: "departure", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "departure", actor: "admin" });
   const [group, ...rest] = renderAlbumPresentation(c, "departure").groups;
   assert.equal(rest.length, 0);
   assert.deepEqual([group.title, group.missing, group.items.map((item) => item.title)], [work, [], ["I. Allegro vivace", "II. Largo", "III. Allegro vivace"]]);
@@ -463,7 +464,7 @@ test("matching: excerpts on two albums never land on each other's movements by p
     { id: "odd", album: "Encores", albumArtist: "Cellist", artist: "Cellist", titles: suite(["I. Prélude", "IV. Sarabande", "VI. Gigue"]) },
     { id: "even", album: "More Encores", albumArtist: "Cellist", artist: "Cellist", titles: suite(["II. Allemande", "III. Courante", "V. Menuet I & II"]) },
   ]);
-  for (const albumId of ["odd", "even"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  for (const albumId of ["odd", "even"]) autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const [[work, odd]] = renderAlbumPresentation(c, "odd").groups.map((group) => [group.workId, group.items.map((item) => item.title)]);
   assert.ok(work);
   assert.deepEqual(odd, ["I. Prélude", "IV. Sarabande", "VI. Gigue"]);
@@ -494,7 +495,7 @@ test("matching: a title naming a whole piece is a work; a set with its own opus 
       titles: ["Waltz in E-flat, op. 18", "Waltzes, op. 34 no. 1 in A-flat", "Waltzes, op. 34 no. 2 in A minor", "Waltz in A-flat, op. 42"].map(chopin),
     },
   ]);
-  for (const albumId of ["zimerman", "fliter"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  for (const albumId of ["zimerman", "fliter"]) autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const blocks = (albumId) => renderAlbumPresentation(c, albumId).groups.map((group) => [group.title, Boolean(group.workId), group.items.map((item) => item.title)]);
   assert.deepEqual(blocks("zimerman"), [
     ["Ballade No. 1 in G Minor, Op. 23", true, ["Ballade No. 1 in G Minor, Op. 23"]],
@@ -526,7 +527,7 @@ test("matching: cases from a real library's audit", async (t) => {
     { id: "sibelius", album: "Sibelius", albumArtist: "Orchestra", artist: "Orchestra", titles: ["Tapiola, op. 112", "Finlandia, op. 26"].map(tag("Jean Sibelius")) },
     { id: "dante", album: "Dante Symphony", albumArtist: "Orchestra", artist: "Orchestra", titles: ["Dante Symphony: I. Inferno: 1. Lento", "Dante Symphony: I. Inferno: 2. Allegro frenetico", "Dante Symphony: II. Purgatorio: 1. Andante con moto"].map(liszt) },
   ]);
-  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   for (const albumId of ["kobayashi", "howard", "grimaud", "decca", "mass", "sibelius", "dante"]) match(albumId);
   const blocks = (albumId) => renderAlbumPresentation(c, albumId).groups.map((group) => [group.title, group.workId, group.items.map((item) => item.title)]);
   const [kobayashi] = blocks("kobayashi");
@@ -575,7 +576,7 @@ test("matching: repeated work names, sets' own numbering and a movement over two
     // The set spelled with its accent, its numbering its own.
     { id: "history", album: "History", albumArtist: "Various", artist: "Pianist", titles: ["24 Préludes, op. 28 no. 1 in C major", "24 Préludes, op. 28 no. 3 in G major"].map(tag("Frédéric Chopin")) },
   ]);
-  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   for (const albumId of ["first", "set", "choral", "doubled", "history"]) match(albumId);
   const blocks = (albumId) => renderAlbumPresentation(c, albumId).groups.map((group) => [group.workId, group.items.map((item) => item.title), group.missing.length]);
   const [[ninth], [variations]] = blocks("first");
@@ -638,7 +639,7 @@ test("matching: a catalogue number's suffix and piece number are part of the wor
       titles: ["Consolations, S172: I. E major", "Consolations, S172: II. E major", "Stabat mater, S172b", "Ungarns Gott, S. 543"].map(liszt),
     },
   ]);
-  for (const albumId of ["howard", "consolations"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  for (const albumId of ["howard", "consolations"]) autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const blocks = (albumId) => renderAlbumPresentation(c, albumId).groups.map((group) => [group.title, group.workId, group.items.map((item) => item.title)]);
   const howard = blocks("howard");
   const titled = (rows, title) => rows.find(([heading]) => heading === title);
@@ -660,34 +661,6 @@ test("matching: a catalogue number's suffix and piece number are part of the wor
   assert.equal(other[2][1], titled(howard, "Ungarns Gott, S543")[1]);
   const mismatches = c.db.prepare("SELECT COUNT(*) AS n FROM review_item WHERE status='open' AND json_extract(evidence,'$.reason')='movement-mismatch'").get().n;
   assert.equal(mismatches, 0);
-});
-
-// An album that made a piece under its 1.0.22 key (the number without its
-// suffix) and later lost its tracks keeps them out only when that work has
-// the exact number. One made under a sibling number was the false join an
-// admin undid, so the piece now gets its own work.
-test("matching: tracks taken out under the old catalogue key stay out only for the same number", async (t) => {
-  const liszt = (title) => ({ title, composer: ["Franz Liszt"], genres: ["Classical"] });
-  const c = await catalogueWith(t, [
-    { id: "removed", album: "The Complete Liszt Piano Music", albumArtist: "Leslie Howard", artist: "Leslie Howard", titles: ["Ungarns Gott, S543bis", "Klavierstück, S189a"].map(liszt) },
-  ]);
-  const metadata = new Metadata(c);
-  const madeBefore = (title, oldSubject) => {
-    const work = c.createEntity("work");
-    metadata.derived(work, "title", title);
-    const key = JSON.stringify(["i", "removed", JSON.stringify([["franz liszt"], oldSubject]), ["franz liszt"], "structured-title", "standalone"]);
-    c.externalIdentity(work, "embedded-tags", "album-work", createHash("sha256").update(JSON.stringify(["album-work", key])).digest("hex"), { evidence: {} });
-    return work;
-  };
-  const same = madeBefore("Ungarns Gott, S543bis", "cat:s:543");
-  const sibling = madeBefore("Klavierstück, S189", "cat:s:189");
-  autoMatchTaggedWorks(c, { albumId: "removed", actor: "admin", allowStructuredTitles: true });
-  const groups = renderAlbumPresentation(c, "removed").groups.map((group) => [group.title, group.workId]);
-  const work = (title) => groups.find(([heading]) => heading === title)?.[1] ?? null;
-  assert.equal(work("Ungarns Gott, S543bis"), null);
-  assert.ok(work("Klavierstück, S189a"));
-  assert.notEqual(work("Klavierstück, S189a"), sibling);
-  assert.ok(same);
 });
 
 // From the 1.0.22 audit: a work an earlier album made from part of a piece
@@ -712,7 +685,7 @@ test("matching: an incomplete auto-made work takes a fuller album's movements; o
     { id: "complete", album: "The Complete Recordings", albumArtist: "Pianist", artist: "Pianist", titles: ["Introduction: Allegro vivace", "Variation 1: (Precedente)", "Tema: L'istesso tempo", "Variation 2: L'istesso tempo", "Variation 3: L'istesso tempo", "Variation 4: Più vivo"].map((m) => `Rhapsody on a Theme of Paganini, op. 43: ${m}`).map(rach) },
   ]);
   const order = ["ampico", "lugansky", "fantasia", "excerpts", "decca", "combined", "trifonov", "complete"];
-  for (const albumId of order) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  for (const albumId of order) autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const blocks = (albumId) => renderAlbumPresentation(c, albumId).groups.map((group) => [group.workId, group.items.map((item) => item.title)]);
   const movements = (work) => workMovementTitles(c, work);
   // One work of nine; the first album's pieces keep their recordings.
@@ -762,7 +735,7 @@ test("matching: an edited work is never expanded; a track continuing a movement 
     { id: "excerpts", album: "Encores", albumArtist: "Pianist", artist: "Pianist", titles: ["Children’s Corner, L. 113: The Snow is dancing", "Children’s Corner, L. 113: Golliwogg's Cakewalk"].map(debussy) },
     { id: "full", album: "Debussy", albumArtist: "Pianist", artist: "Pianist", titles: ["I. Doctor Gradus ad Parnassum", "II. Jimbo’s Lullaby", "III. Serenade for the Doll", "IV. The Snow is dancing", "V. The little Shepherd", "VI. Golliwogg’s Cakewalk"].map((m) => `Children’s Corner, L. 113: ${m}`).map(debussy) },
   ]);
-  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   match("three");
   match("four");
   const sonata = renderAlbumPresentation(c, "three").groups[0].workId;
@@ -789,7 +762,7 @@ test("matching: a performer credit after a title is the same movement; an opus's
     { id: "box", album: "Decca Sound", albumArtist: "Various Artists", artist: "Orchestra", titles: ["I. Moderato; Allegro", "II. Adagio sostenuto", "III. Allegro scherzando", "I. Moderato - Allegro (Philadelphia Orchestra feat. conductor: Leopold Stokowski)", "II. Adagio sostenuto (Philadelphia Orchestra feat. conductor: Leopold Stokowski)", "III. Allegro scherzando (Philadelphia Orchestra feat. conductor: Leopold Stokowski)"].map(concerto).map(rach) },
     { id: "single", album: "Piano Concertos", albumArtist: "Pianist", artist: "Pianist", titles: ["I. Moderato", "II. Adagio sostenuto", "III. Allegro scherzando"].map(concerto).map(rach) },
   ]);
-  for (const albumId of ["box", "single"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  for (const albumId of ["box", "single"]) autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const box = renderAlbumPresentation(c, "box").groups;
   assert.deepEqual(box.map((group) => group.items.length), [3, 3]);
   assert.equal(box[0].workId, box[1].workId);
@@ -828,8 +801,8 @@ test("matching: works an old merge joined across sibling numbers come apart; twi
     { id: "howard", album: "The Complete Liszt Piano Music", albumArtist: "Leslie Howard", artist: "Leslie Howard", titles: [...valses, "Marche des Tcherkesses, S406i", "Tscherkessenmarsch, S406ii", "Pilgerchor (Tannhäuser), S443 No. 1", "Chor der älteren Pilger, S443i", "Capriccio alla turca, S388", "Fantasie über Motive von Beethoven, S388b"].map(liszt) },
     { id: "etudes", album: "Liszt: Études", albumArtist: "Pianist", artist: "Pianist", titles: ["Waldesrauschen, S. 145 no. 1", "Gnomenreigen, S. 145 no. 2"].map((title) => ({ ...liszt(title), work: "Zwei Konzertetüden, S. 145" })) },
   ]);
-  const match = () => autoMatchTaggedWorks(c, { albumId: null, actor: "admin", allowStructuredTitles: true });
-  for (const albumId of ["howard", "etudes"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const match = () => matchAllAlbums(c, { actor: "admin" });
+  for (const albumId of ["howard", "etudes"]) autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const workOf = (title) => renderAlbumPresentation(c, "howard").groups.find((group) => group.items.some((item) => item.title === title))?.workId;
   // Rebuild what 1.0.22's merge made, MusicBrainz identities and all.
   const no2 = workOf(valses[1]);
@@ -866,7 +839,6 @@ test("matching: works an old merge joined across sibling numbers come apart; twi
   autoMatchTaggedWorks(c, {
     albumId: "howard",
     actor: "admin",
-    allowStructuredTitles: true,
     providerMatches: new Map([[no1Track, { workId: "mb-valse-1", work: "Valse oubliée No. 1, S. 215/1", movement: null, standalone: true, aliases: [], composers: ["Franz Liszt"], composerIds: {} }]]),
   });
   assert.ok(workOf(valses[0]));
@@ -890,7 +862,7 @@ test("matching: duplicate works merge on a number; a title with none stays two w
   };
   const vocalise = [work("Vocalise, op. 34 no. 14", "a"), work("Vocalise, Op. 34 No. 14", "b")];
   const prelude = [work("Prelude", "a"), work("Prelude", "b")];
-  autoMatchTaggedWorks(c, { actor: "model-scan", allowStructuredTitles: true });
+  for (const albumId of ["a", "b"]) autoMatchTaggedWorks(c, { albumId, actor: "model-scan" });
   const live = (id) => c.db.prepare("SELECT deleted_at FROM entity WHERE id=?").get(id).deleted_at == null;
   assert.deepEqual(vocalise.map(live), [true, false]);
   assert.deepEqual(prelude.map(live), [true, true]);
@@ -971,7 +943,7 @@ test("reviews: an Auto-match review closes when every track it names is in a wor
   // Reviews an earlier release raised: one now settled, one not.
   c.review("auto_match", ids("full")[0], { reason: "movement-mismatch", albumId: "full", tracks: ids("full") });
   c.review("auto_match", ids("other")[0], { reason: "movement-mismatch", albumId: "other", tracks: ids("other") });
-  for (const albumId of ["excerpts", "full", "other"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  for (const albumId of ["excerpts", "full", "other"]) autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const open = c.db.prepare("SELECT target_id FROM review_item WHERE kind='auto_match' AND status='open'").all().map((row) => row.target_id);
   assert.deepEqual(open, [ids("other")[0]]);
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM audit_event WHERE action='review.auto_resolve'").get().n, 1);
@@ -995,7 +967,7 @@ test("matching: the works the first 1.0.27 audit left are repaired; works MusicB
     { id: "valses", album: "The Complete Liszt Piano Music", albumArtist: "Leslie Howard", artist: "Leslie Howard", titles: valses.map(tag("Franz Liszt", { grouping: "Valses oubliées, S215 No. 2" })) },
     { id: "fiancee", album: "The Complete Liszt Piano Music 2", albumArtist: "Leslie Howard", artist: "Leslie Howard", titles: ['Grande fantaisie sur la tyrolienne de "La fiancée", S385i', 'Tyrolean Melody from the opera "La fiancée" by Auber, S385a'].map(liszt) },
   ]);
-  const match = (albumId, providerMatches) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true, ...(providerMatches && { providerMatches }) });
+  const match = (albumId, providerMatches) => autoMatchTaggedWorks(c, { albumId, actor: "admin", ...(providerMatches && { providerMatches }) });
   const track = (core) => c.db.prepare("SELECT id FROM track_link WHERE core_id=?").get(core).id;
   const groups = (albumId) => renderAlbumPresentation(c, albumId).groups.map((group) => [group.title, group.workId, group.items.map((item) => item.title)]);
   for (const albumId of ["ampico", "valses", "fiancee"]) match(albumId);
@@ -1022,7 +994,7 @@ test("matching: the works the first 1.0.27 audit left are repaired; works MusicB
     return id;
   });
 
-  autoMatchTaggedWorks(c, { actor: "model-scan", allowStructuredTitles: true });
+  matchAllAlbums(c, { actor: "model-scan" });
   // Op. 39 took the fuller album.
   assert.deepEqual(groups("lugansky").map(([, work, items]) => [work, items.length]), [[etudes, 9]]);
   // Each valse is its own work; No. 2 keeps its work, with only its movement.
@@ -1056,13 +1028,13 @@ test("matching: an album record left on another number's work does not keep a sp
   const key = (subject) => JSON.stringify(["i", "howard", JSON.stringify([["franz liszt"], subject]), ["franz liszt"], "structured-title"]);
   const record = (subject) => createHash("sha256").update(JSON.stringify(["album-work", key(subject)])).digest("hex");
   // The S121a work made first, holding the record the S121 group now has.
-  autoMatchTaggedWorks(c, { albumId: "howard", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "howard", actor: "admin" });
   const groups = () => renderAlbumPresentation(c, "howard").groups.map((group) => [group.title, group.workId]);
   const [[, profundis], [, concerto]] = groups();
   for (const item of c.db.prepare("SELECT i.id FROM realization_item i JOIN realization r ON r.id=i.realization_id WHERE r.work_id=?").all(concerto)) c.detachItem(item.id, { dropRecording: true });
   c.db.prepare("UPDATE external_identity SET entity_id=? WHERE record_id=?").run(profundis, record("cat:s:121"));
   c.db.prepare("UPDATE entity SET deleted_at=? WHERE id=?").run(Date.now(), concerto);
-  autoMatchTaggedWorks(c, { albumId: "howard", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "howard", actor: "admin" });
   const after = groups();
   assert.equal(after.length, 2);
   assert.ok(after[1][1] && after[1][1] !== profundis);
@@ -1070,7 +1042,7 @@ test("matching: an album record left on another number's work does not keep a sp
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open' AND kind='identity'").get().n, 0);
   // The same record on a work with this number still keeps the tracks out.
   for (const item of c.db.prepare("SELECT i.id FROM realization_item i JOIN realization r ON r.id=i.realization_id WHERE r.work_id=?").all(after[1][1])) c.detachItem(item.id, { dropRecording: true });
-  autoMatchTaggedWorks(c, { albumId: "howard", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "howard", actor: "admin" });
   assert.equal(groups().filter(([, work]) => work).length, 1);
 });
 
@@ -1105,7 +1077,7 @@ test("matching: one piece of a set on an album is matched to the set; its other 
     { id: "full", album: "Rachmaninoff: Preludes", albumArtist: "Pianist", artist: "Pianist", titles: Array.from({ length: 13 }, (_, i) => `13 Preludes, Op. 32: No. ${i + 1}`).map(tag("Sergei Rachmaninoff")) },
     { id: "recital", album: "Recital", albumArtist: "Pianist", artist: "Pianist", titles: ["13 Preludes, Op. 32: No. 12"].map(tag("Sergei Rachmaninoff")) },
   ]);
-  for (const albumId of ["poemes", "full", "recital"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  for (const albumId of ["poemes", "full", "recital"]) autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const groups = (albumId) => renderAlbumPresentation(c, albumId).groups.map((group) => [group.title, Boolean(group.workId), group.items.map((item) => item.title), group.missing.length]);
   assert.deepEqual(groups("poemes"), [
     ["2 Poèmes, Op. 69", true, ["no. 1, Allegretto"], 0],
@@ -1143,7 +1115,7 @@ test("matching: variations by number, editions numbered one apart, and a work li
     { id: "second", album: "Rachmaninoff with Stokowski", albumArtist: "Pianist", artist: "Pianist", titles: concerto(["I. Moderato - Allegro (Stokowski)", "II. Adagio sostenuto (Stokowski)", "III. Allegro scherzando (Stokowski)"]) },
     { id: "later", album: "Piano Concertos nos. 1 & 2", albumArtist: "Pianist", artist: "Pianist", titles: concerto(["I. Moderato", "II. Adagio sostenuto", "III. Allegro scherzando"]) },
   ]);
-  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const blocks = (albumId) => renderAlbumPresentation(c, albumId).groups.map((group) => [group.workId, group.items.length]);
   const items = (albumId) =>
     c.db
@@ -1212,7 +1184,7 @@ test("matching: one recording listing a piece twice splits into two, folds, and 
     { id: "later", album: "Piano Concertos nos. 1 & 2", albumArtist: "Pianist", artist: "Pianist", titles: ["I. Moderato", "II. Adagio sostenuto", "III. Allegro scherzando"].map((m) => `Piano Concerto no. 2 in C minor, op. 18: ${m}`).map(rach) },
     { id: "lim", album: "The Seasons", albumArtist: "Yunchan Lim", artist: "Yunchan Lim", titles: months.map((m, i) => `The Seasons, op. 37a: ${roman[i]}. ${m}`).map(tag("Pyotr Tchaikovsky")) },
   ]);
-  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   match("box");
   const groups = renderAlbumPresentation(c, "box").groups;
   const pc2 = groups[0].workId;
@@ -1324,7 +1296,7 @@ test("matching: a variation set with numbers the work lacks keeps the rest on th
     { id: "edition", album: "Variations", albumArtist: "Pianist", artist: "Pianist", titles: edition.map((m) => rach(`${CHOPIN}: ${m}`)) },
     { id: "trifonov", album: "Variations", albumArtist: "Trifonov", artist: "Trifonov", titles: trifonov },
   ]);
-  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const placed = () => {
     const order = new Map();
     for (const { workId } of renderAlbumPresentation(c, "trifonov").groups) workMovementTitles(c, workId, true).forEach((id, i) => order.set(id, i + 1));
@@ -1393,7 +1365,7 @@ test("matching: one release Aurral lists as two albums is one recording of each 
       changed.path = `/library/box/${changed.hints.trackNumber}.flac`;
       c.db.prepare("UPDATE track_link SET evidence=? WHERE id=?").run(JSON.stringify(changed), track);
     }
-  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const recordings = () => {
     const rows = c.db
       .prepare(
@@ -1428,7 +1400,7 @@ test("matching: a work made with several variations a movement gets a movement p
     { id: "complete", album: "The Complete Recordings", albumArtist: "Pianist", artist: "Pianist", titles: ["Introduction: Allegro vivace", "Variation 1: (Precedente)", "Tema: L'istesso tempo", "Variation 2: L'istesso tempo", "Variation 3: L'istesso tempo", "Variation 4: Più vivo"].map(rhapsody).map(rach) },
     { id: "trifonov", album: "Rachmaninoff - Piano Works", albumArtist: "Daniil Trifonov", artist: "Daniil Trifonov", titles: ["Introduction. Allegro vivace - Variation No. 1 (Precedente)", "Tema. L'istesso tempo", "Variation No. 2 L'istesso tempo", "Variation No. 3 L'istesso tempo", "Variation No. 4 Più vivo"].map((m) => `Rachmaninoff: Rhapsody on a Theme of Paganini, Op. 43: ${m}`).map(rach) },
   ]);
-  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   match("combined");
   match("complete");
   const work = renderAlbumPresentation(c, "combined").groups[0].workId;
@@ -1448,7 +1420,7 @@ test("matching: a work made with several variations a movement gets a movement p
   assert.equal(workMovementTitles(c, work).length, 3);
 
   // The library pass splits it; the next album joins variation by variation.
-  autoMatchTaggedWorks(c, { actor: "admin", allowStructuredTitles: true });
+  matchAllAlbums(c, { actor: "admin" });
   match("trifonov");
   assert.deepEqual(workMovementTitles(c, work), fine);
   const position = (albumId) => itemsOf(albumId).map((item) => workMovementTitles(c, work, true).indexOf(item.movement_id) + 1);
@@ -1494,7 +1466,7 @@ test("matching: variation ranges, Variatio and a returning Aria join one work in
   for (const [name, [first, second]] of Object.entries(cases))
     for (const order of [[first, second], [second, first]]) {
       const c = await catalogueWith(t, order);
-      for (const { id } of order) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
+      for (const { id } of order) autoMatchTaggedWorks(c, { albumId: id, actor: "admin" });
       const works = c.db.prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").all().map((row) => row.id);
       const movements = Object.fromEntries(works.map((work) => [work, workMovementTitles(c, work, true)]));
       const rows = (albumId) =>
@@ -1561,14 +1533,14 @@ test("matching: sections split on a range, a list or a dash before a section; ot
   assert.deepEqual(mapToMovements(goldberg, tracks("Variation 3", "Variation 1")), ["g3", "g1"]);
 });
 
-test("matching: the library pass splits a movement an older version named for a range of variations", async (t) => {
+test("matching: another album splits a movement an older version named for a range of variations", async (t) => {
   const bach = (title) => ({ title, composer: ["Johann Sebastian Bach"], genres: ["Classical"] });
   const goldberg = (m) => `Goldberg Variations, BWV 988: ${m}`;
   const c = await catalogueWith(t, [
     { id: "range", album: "range", albumArtist: "Pianist", artist: "Pianist", titles: ["Aria", "Variations 1-3"].map(goldberg).map(bach) },
     { id: "variatio", album: "variatio", albumArtist: "Pianist", artist: "Pianist", titles: ["Aria", "Variatio 1 a 1 Clav.", "Variatio 2 a 1 Clav.", "Variatio 3 a 1 Clav."].map(goldberg).map(bach) },
   ]);
-  autoMatchTaggedWorks(c, { albumId: "range", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "range", actor: "admin" });
   const work = renderAlbumPresentation(c, "range").groups[0].workId;
   const items = c.db
     .prepare(
@@ -1579,17 +1551,7 @@ test("matching: the library pass splits a movement an older version named for a 
   combineMovements(c, work, items, () => "Variations 1-3");
   assert.deepEqual(workMovementTitles(c, work), ["Aria", "Variations 1-3"]);
 
-  // The library pass splits it, before any other album asks (the second
-  // album is held out of the pass).
-  const hold = (state) =>
-    c.db
-      .prepare("UPDATE classification SET state=? WHERE target_id IN (SELECT id FROM track_link WHERE CAST(json_extract(evidence,'$.albumId') AS TEXT)='variatio')")
-      .run(state);
-  hold("not_classical");
-  autoMatchTaggedWorks(c, { actor: "admin", allowStructuredTitles: true });
-  assert.deepEqual(workMovementTitles(c, work), ["Aria", "Variation 1", "Variation 2", "Variation 3"]);
-  hold("classical");
-  autoMatchTaggedWorks(c, { albumId: "variatio", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "variatio", actor: "admin" });
   assert.deepEqual(workMovementTitles(c, work), ["Aria", "Variation 1", "Variation 2", "Variation 3"]);
   assert.deepEqual(renderAlbumPresentation(c, "variatio").groups.map((group) => [group.workId, group.items.length, group.missing.length]), [[work, 4, 0]]);
   assert.deepEqual(renderAlbumPresentation(c, "range").groups.map((group) => [group.workId, group.missing.length]), [[work, 0]]);
@@ -1620,7 +1582,7 @@ test("matching: MusicBrainz tells same-titled movements apart; a set recorded tw
   ]);
   const ids = (albumId) => c.db.prepare("SELECT id FROM track_link WHERE CAST(json_extract(evidence,'$.albumId') AS TEXT)=? ORDER BY json_extract(evidence,'$.hints.discNumber'),json_extract(evidence,'$.hints.trackNumber')").all(albumId).map((row) => row.id);
   const provider = (workId, work, composers, movements) => (id, i) => [id, { workId, work, movement: movements?.[i] ?? null, aliases: [], composers, composerIds: {} }];
-  const match = (albumId, matches) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true, providerMatches: new Map(matches) });
+  const match = (albumId, matches) => autoMatchTaggedWorks(c, { albumId, actor: "admin", providerMatches: new Map(matches) });
   match("pictures", ids("pictures").map(provider("mb-pictures", "Pictures at an Exhibition", ["Modest Mussorgsky"], named)));
   assert.deepEqual(renderAlbumPresentation(c, "pictures").groups.map((group) => [group.title, group.items.length, Boolean(group.workId)]), [["Pictures at an Exhibition", 6, true]]);
   match("box", ids("box").map(provider("mb-op64", "Waltzes, op. 64", ["Frédéric Chopin"])));
@@ -1652,7 +1614,7 @@ test("matching: excerpts of an opera, then the whole opera, are one work; and th
   ]);
   const ids = (albumId) => c.db.prepare("SELECT id FROM track_link WHERE CAST(json_extract(evidence,'$.albumId') AS TEXT)=? ORDER BY json_extract(evidence,'$.hints.trackNumber')").all(albumId).map((row) => row.id);
   const turandot = (leaf) => ({ workId: "mb-turandot", work: "Turandot", movement: null, leafWorkId: leaf, aliases: [], composers: ["Giacomo Puccini"], composerIds: {} });
-  const match = (albumId, leafs) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true, providerMatches: new Map(leafs ? ids(albumId).map((id, i) => [id, turandot(leafs[i])]) : []) });
+  const match = (albumId, leafs) => autoMatchTaggedWorks(c, { albumId, actor: "admin", providerMatches: new Map(leafs ? ids(albumId).map((id, i) => [id, turandot(leafs[i])]) : []) });
   const blocks = (albumId) => renderAlbumPresentation(c, albumId)?.groups.map((group) => [group.workId, group.items.map((item) => item.title), group.missing.length]) ?? [];
   const itemsOf = (albumId) =>
     c.db
@@ -1683,21 +1645,21 @@ test("matching: excerpts of an opera, then the whole opera, are one work; and th
 
   // An excerpt after the opera, with no MusicBrainz work for its movement
   // here: its words find "Nessun dorma!".
-  autoMatchTaggedWorks(c, { albumId: "late", actor: "admin", allowStructuredTitles: true, providerMatches: new Map(ids("late").map((id) => [id, turandot("mb-nessun-arranged")])) });
+  autoMatchTaggedWorks(c, { albumId: "late", actor: "admin", providerMatches: new Map(ids("late").map((id) => [id, turandot("mb-nessun-arranged")])) });
   assert.deepEqual(itemsOf("late"), [movements[3]]);
   assert.deepEqual(blocks("late").map(([id, , gone]) => [id, gone]), [[work, 0]]);
   assert.equal(workMovementTitles(c, work).length, 4);
 
-  autoMatchTaggedWorks(c, { albumId: "aria", actor: "admin", allowStructuredTitles: true, providerMatches: new Map(ids("aria").map((id) => [id, { workId: "mb-boheme", work: "La bohème", movement: null, leafWorkId: "mb-manina-arranged", aliases: [], composers: ["Giacomo Puccini"], composerIds: {} }])) });
+  autoMatchTaggedWorks(c, { albumId: "aria", actor: "admin", providerMatches: new Map(ids("aria").map((id) => [id, { workId: "mb-boheme", work: "La bohème", movement: null, leafWorkId: "mb-manina-arranged", aliases: [], composers: ["Giacomo Puccini"], composerIds: {} }])) });
   const boheme = (leaf) => ({ workId: "mb-boheme", work: "La bohème", movement: null, leafWorkId: leaf, aliases: [], composers: ["Giacomo Puccini"], composerIds: {} });
-  autoMatchTaggedWorks(c, { albumId: "boheme", actor: "admin", allowStructuredTitles: true, providerMatches: new Map(ids("boheme").map((id, i) => [id, boheme(["mb-manina", "mb-mimi", "mb-andati"][i])])) });
+  autoMatchTaggedWorks(c, { albumId: "boheme", actor: "admin", providerMatches: new Map(ids("boheme").map((id, i) => [id, boheme(["mb-manina", "mb-mimi", "mb-andati"][i])])) });
   const [[opera]] = blocks("aria");
   assert.ok(opera);
   assert.deepEqual(blocks("boheme").map(([id, rows]) => [id, rows.length]), [[opera, 3]]);
   assert.deepEqual(itemsOf("aria"), [workMovementTitles(c, opera, true)[0]]);
   // Liszt's transcription, which MusicBrainz files under Wagner's opera,
   // has a number of its own: it is a piece of its own, not in the opera.
-  autoMatchTaggedWorks(c, { albumId: "liszt", actor: "admin", allowStructuredTitles: true, providerMatches: new Map(ids("liszt").map((id) => [id, { workId: "mb-tristan", work: "Tristan und Isolde, WWV 90", movement: null, leafWorkId: "mb-liebestod", aliases: [], composers: ["Richard Wagner"], composerIds: {} }])) });
+  autoMatchTaggedWorks(c, { albumId: "liszt", actor: "admin", providerMatches: new Map(ids("liszt").map((id) => [id, { workId: "mb-tristan", work: "Tristan und Isolde, WWV 90", movement: null, leafWorkId: "mb-liebestod", aliases: [], composers: ["Richard Wagner"], composerIds: {} }])) });
   assert.equal(itemsOf("liszt").length, 1);
   assert.ok(blocks("liszt").every(([id]) => id && !c.db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_id='mb-tristan'").get(id)));
   assert.equal(c.db.prepare("SELECT COUNT(*) AS n FROM review_item WHERE status='open' AND json_extract(evidence,'$.reason')='movement-mismatch'").get().n, 0);
@@ -1716,12 +1678,12 @@ test("matching: movements take their MusicBrainz work from the tracks' Work Id t
   const ids = (albumId) => c.db.prepare("SELECT id FROM track_link WHERE CAST(json_extract(evidence,'$.albumId') AS TEXT)=? ORDER BY json_extract(evidence,'$.hints.trackNumber')").all(albumId).map((row) => row.id);
   const turandot = (leaf) => ({ workId: "mb-turandot", work: "Turandot", movement: null, ...(leaf && { leafWorkId: leaf }), aliases: [], composers: ["Giacomo Puccini"], composerIds: {} });
   // Matched as before 1.0.41: no MusicBrainz work for the movements.
-  autoMatchTaggedWorks(c, { albumId: "complete", actor: "admin", allowStructuredTitles: true, providerMatches: new Map(ids("complete").map((id) => [id, turandot(null)])) });
+  autoMatchTaggedWorks(c, { albumId: "complete", actor: "admin", providerMatches: new Map(ids("complete").map((id) => [id, turandot(null)])) });
   c.db.prepare("DELETE FROM external_identity WHERE record_kind='movement-work'").run();
   const work = renderAlbumPresentation(c, "complete").groups[0].workId;
-  assert.equal(recordTaggedLeaves(c), 3);
-  assert.equal(recordTaggedLeaves(c), 0);
-  autoMatchTaggedWorks(c, { albumId: "encore", actor: "admin", allowStructuredTitles: true, providerMatches: new Map(ids("encore").map((id) => [id, turandot("mb-nessun")])) });
+  assert.equal(recordTaggedLeaves(c, { albumId: "complete" }), 3);
+  assert.equal(recordTaggedLeaves(c, { albumId: "complete" }), 0);
+  autoMatchTaggedWorks(c, { albumId: "encore", actor: "admin", providerMatches: new Map(ids("encore").map((id) => [id, turandot("mb-nessun")])) });
   const movement = c.db
     .prepare("SELECT i.movement_id FROM realization_item i JOIN segment s ON s.id=i.segment_id WHERE s.track_link_id=?")
     .get(ids("encore")[0])?.movement_id;
@@ -1742,7 +1704,7 @@ test("matching: counted song sets with numbers, Ravel's numbers, numbered runs; 
     { id: "rite", album: "The Rite of Spring", albumArtist: "Orchestra", artist: "Orchestra", titles: ["Le Sacre du Printemps, Pt. 1: I. Introduction", "Le Sacre du Printemps, Pt. 1: II. Les augures printaniers", "Le Sacre du Printemps, Pt. 1: III. Jeu du rapt"].map(by("Igor Stravinsky")) },
     { id: "wtc", album: "Bach", albumArtist: "Pianist", artist: "Pianist", titles: ["Prelude", "Fugue", "Prelude", "Fugue"].map(by("Johann Sebastian Bach")) },
   ]);
-  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const blocks = (albumId) => renderAlbumPresentation(c, albumId)?.groups.map((group) => [group.title, Boolean(group.workId), group.items.length]) ?? [];
   for (const albumId of ["liszt", "ravel", "sonatine", "chain", "rite"]) match(albumId);
   // Several tempo-titled tracks under one heading are one work's movements.
@@ -1761,18 +1723,6 @@ test("matching: counted song sets with numbers, Ravel's numbers, numbered runs; 
   // A heading naming a part is not a work of its own: the work is what it
   // is a part of.
   assert.deepEqual(blocks("rite"), [["Le Sacre du Printemps", true, 3]]);
-
-  // A work matching made under a range of numbers, holding two different
-  // preludes and fugues as one: its recordings are let go, the work too.
-  const ids = c.db.prepare("SELECT id FROM track_link WHERE CAST(json_extract(evidence,'$.albumId') AS TEXT)='wtc' ORDER BY json_extract(evidence,'$.hints.trackNumber')").all().map((row) => row.id);
-  const wtc = { workId: "mb-wtc", work: "The Well-Tempered Clavier, BWV 846–893", movement: null, aliases: [], composers: ["Johann Sebastian Bach"], composerIds: {} };
-  autoMatchTaggedWorks(c, { albumId: "wtc", actor: "model-identify", allowStructuredTitles: true, providerMatches: new Map(ids.map((id) => [id, wtc])) });
-  assert.ok(blocks("wtc").some(([title, matched]) => matched && /BWV 846–893/.test(title)));
-  assert.equal(releaseRangeWorks(c), 1);
-  assert.ok(blocks("wtc").every(([, matched]) => !matched));
-  assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization r JOIN entity e ON e.id=r.work_id WHERE e.deleted_at IS NULL").get().n > 0, true);
-  // Matching the album again with what MusicBrainz says now leaves nothing on it.
-  assert.equal(releaseRangeWorks(c), 0);
 });
 
 // The user's 1.0.43 audit: the Well-Tempered Clavier work came back after
@@ -1787,7 +1737,7 @@ test("matching: a WORK tag starting at a collection of works names the work furt
     { id: "bach", album: "Johann Sebastian Bach", albumArtist: "Pianist", artist: "Pianist", titles: [bach("Prelude and Fugue no. 10 in E minor, BWV 855", "Prelude"), bach("Prelude and Fugue no. 10 in E minor, BWV 855", "Fugue"), bach("Prelude and Fugue no. 8 in E-flat minor, BWV 853", "Prelude"), bach("Prelude and Fugue no. 8 in E-flat minor, BWV 853", "Fugue")] },
     { id: "monteverdi", album: "Madrigals", albumArtist: "Ensemble", artist: "Ensemble", titles: [madrigal("Sfogava con le stelle, SV 78"), madrigal("Cor mio, mentre vi miro, SV 79")] },
   ]);
-  for (const albumId of ["bach", "monteverdi"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  for (const albumId of ["bach", "monteverdi"]) autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const blocks = (albumId) => renderAlbumPresentation(c, albumId).groups.map((group) => [group.title, group.items.length]);
   // Each subtitled with its book, the parts of the tag it skipped.
   assert.deepEqual(blocks("bach"), [
@@ -1796,15 +1746,7 @@ test("matching: a WORK tag starting at a collection of works names the work furt
   ]);
   // One collection for both.
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM entity WHERE kind='collection' AND deleted_at IS NULL").get().n, 1);
-  // Matched before 1.0.46, with no collection: the scan files them from
-  // their WORK tags; once.
-  c.db.prepare("DELETE FROM relation WHERE kind='collection_member'").run();
-  assert.equal(fileCollectionsFromTags(c), 2);
-  assert.equal(fileCollectionsFromTags(c), 0);
-  assert.ok(blocks("bach").every(([title]) => title.endsWith("· “The Well-Tempered Clavier, Book I”")));
   assert.deepEqual(blocks("monteverdi"), [["Quarto libro de madrigali, SV 75–93", 2]]);
-  // Nothing for the repair to let go, and nothing made again.
-  assert.equal(releaseRangeWorks(c), 0);
 
   // explain-works on the user's library: three preludes and fugues held as
   // one recording of the collection, each track naming its own BWV number.
@@ -1821,20 +1763,8 @@ test("matching: a WORK tag starting at a collection of works names the work furt
     ["Prelude & Fugue in E minor, BWV 855 · “Well‐Tempered Clavier, Book I”", ["I. Prelude in E minor", "II. Fugue in E minor"]],
     ["Prelude & Fugue in D major, BWV 850 · “Well‐Tempered Clavier, Book I”", ["I. Prelude in D major", "II. Fugue in D major"]],
   ];
-  autoMatchTaggedWorks(d, { albumId: "vikingur", actor: "model-identify", allowStructuredTitles: true, providerMatches: new Map(ids.map((id) => [id, wtc])) });
+  autoMatchTaggedWorks(d, { albumId: "vikingur", actor: "model-identify", providerMatches: new Map(ids.map((id) => [id, wtc])) });
   assert.deepEqual(placed(d), expected);
-
-  // The shape an earlier version left (one recording of the collection, the
-  // tracks naming BWV 855 and 850) is let go, and the scan places each.
-  const e = await catalogueWith(t, [{ id: "vikingur", album: "Johann Sebastian Bach", albumArtist: "Víkingur Ólafsson", artist: "Víkingur Ólafsson", titles: ["I. Prelude", "II. Fugue", "III. Prelude", "IV. Fugue"].map((title) => ({ title, composer: ["Johann Sebastian Bach"], genres: ["Classical"] })) }]);
-  const old = e.db.prepare("SELECT id FROM track_link ORDER BY json_extract(evidence,'$.hints.trackNumber')").all().map((row) => row.id);
-  autoMatchTaggedWorks(e, { albumId: "vikingur", actor: "model-identify", allowStructuredTitles: true, providerMatches: new Map(old.map((id) => [id, wtc])) });
-  assert.equal(e.db.prepare("SELECT count(*) AS n FROM realization").get().n, 1);
-  old.forEach((id, i) => e.db.prepare("UPDATE track_link SET evidence=json_set(evidence,'$.hints.title',?) WHERE id=?").run(vikingur[i].title, id));
-  assert.equal(releaseRangeWorks(e), 1);
-  assert.equal(e.db.prepare("SELECT count(*) AS n FROM realization_item").get().n, 0);
-  autoMatchTaggedWorks(e, { actor: "model-scan", allowStructuredTitles: true });
-  assert.deepEqual(placed(e), expected);
 });
 
 // Review L9 (#25): the colon inside "Hob. XVI:52" separates nothing.
@@ -1849,7 +1779,7 @@ test("L9: a Hoboken number's colon stays in the work, and titles already cut at 
   const c = await catalogueWith(t, [
     { id: "haydn", album: "Haydn: Sonatas", albumArtist: "Pianist", artist: "Pianist", titles: ["I. Allegro", "II. Adagio", "III. Finale. Presto"].map((title) => ({ title: `${work}: ${title}`, composer: ["Joseph Haydn"], genres: ["Classical"] })) },
   ]);
-  autoMatchTaggedWorks(c, { albumId: "haydn", actor: "test", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "haydn", actor: "test" });
   const made = c.db.prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").all();
   assert.equal(made.length, 1);
   assert.deepEqual(workMovementTitles(c, made[0].id), ["I. Allegro", "II. Adagio", "III. Finale. Presto"]);
@@ -1859,7 +1789,7 @@ test("L9: a Hoboken number's colon stays in the work, and titles already cut at 
   const m = new Metadata(c);
   m.derived(first, "title", "52: I. Allegro");
   m.manual(second, "title", "52: II. Adagio", { actor: "admin", pin: true });
-  repairMovementTitles(c);
+  repairMovementTitles(c, { albumId: "haydn" });
   assert.deepEqual(workMovementTitles(c, made[0].id).slice(0, 2), ["I. Allegro", "52: II. Adagio"]);
 });
 
@@ -1894,7 +1824,7 @@ test("L5: two TWV 55 suites on one album are two works, and an old join of them 
   const c = await catalogueWith(t, [
     { id: "suites", album: "Telemann: Ouvertures", albumArtist: "Ensemble", artist: "Ensemble", titles: suites.flatMap((suite) => parts.map((part) => telemann(`${suite}: ${part}`))) },
   ]);
-  const match = () => autoMatchTaggedWorks(c, { albumId: "suites", actor: "admin", allowStructuredTitles: true });
+  const match = () => autoMatchTaggedWorks(c, { albumId: "suites", actor: "admin" });
   match();
   const blocks = () => renderAlbumPresentation(c, "suites").groups.map((group) => [group.title, group.workId, group.items.length]);
   const made = blocks();
@@ -1934,7 +1864,7 @@ test("a movement an earlier scan named with the track's whole title shows the mo
     work,
   }));
   const c = await catalogueWith(t, [{ id: "maisky", album: "Recital", albumArtist: "Cellist", artist: "Cellist", titles }]);
-  autoMatchTaggedWorks(c, { albumId: "maisky", actor: "admin", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "maisky", actor: "admin" });
   const rows = () => renderAlbumPresentation(c, "maisky").groups.map((group) => [group.title, group.items.map((item) => item.title)]);
   assert.deepEqual(rows(), [[work, ["Allegro vivace", "Andante", "Allegro assai"]]]);
   // As the old rule saved it: the middle movement named with the whole title.
@@ -1957,7 +1887,7 @@ test("matching: a complete album titled another way takes the work's movements i
     { id: "intermezzo", album: "Brahms", albumArtist: "Pianist", artist: "Pianist", titles: ["3 Intermezzi, Op. 117: No. 3 in C-sharp minor. Andante con moto"].map(brahms) },
     { id: "other", album: "Brahms Live", albumArtist: "Other", artist: "Other", titles: ["3 Intermezzi, Op. 117: No. 2 in B-flat minor. Andante non troppo"].map(brahms) },
   ]);
-  for (const albumId of ["first", "second", "intermezzo", "other"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  for (const albumId of ["first", "second", "intermezzo", "other"]) autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const [first] = renderAlbumPresentation(c, "first").groups;
   const [second] = renderAlbumPresentation(c, "second").groups;
   assert.equal(second.workId, first.workId);
@@ -1983,7 +1913,7 @@ test("matching: files Aurral took in again rejoin their album's recording", asyn
     { id: "bells", album: "The Bells", albumArtist: "Moscow Orchestra", artist: "Moscow Orchestra", titles: [1, 2, 3, 4].map((n) => box(n, "The Bells, Op. 35", "Moscow Orchestra", "Sergei Rachmaninoff")) },
     { id: "takes", album: "Takes", albumArtist: "Berlin", artist: "Berlin", titles: [1, 2].map((n) => box(n, "The Isle of the Dead, Op. 29", "Berlin", "Sergei Rachmaninoff")) },
   ]);
-  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true });
+  const match = (albumId) => autoMatchTaggedWorks(c, { albumId, actor: "admin" });
   const recordings = (album) =>
     [
       ...Map.groupBy(
@@ -2045,7 +1975,7 @@ test("matching: the last word files what MusicBrainz leaves, by what the titles 
   ]);
   const blocks = (id) => renderAlbumPresentation(c, id)?.groups.map((group) => [group.title, Boolean(group.workId), group.items.map((item) => item.title), group.missing.length]) ?? [];
   const matched = (id) => blocks(id).filter(([, work]) => work).map(([title, , rows]) => [title, rows.length]);
-  for (const id of ["rach", "opera", "twice", "short", "dash", "named", "loose", "lone"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
+  for (const id of ["rach", "opera", "twice", "short", "dash", "named", "loose", "lone"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin" });
   assert.deepEqual(matched("opera"), [["Garden", 3]]);
   assert.deepEqual(blocks("twice"), [["La mer, CD 111", true, ["I. De l'aube à midi", "II. Jeux de vagues"], 0]]);
   // A tempo, a form with a key, or applause names no piece.
@@ -2063,7 +1993,7 @@ test("matching: the last word files what MusicBrainz leaves, by what the titles 
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization_item WHERE movement_id IS NULL").get().n, 0 + matched("short").length + matched("dash").length + matched("loose").length);
   const count = () => c.db.prepare("SELECT count(*) AS n FROM entity WHERE kind='work' AND deleted_at IS NULL").get().n;
   const before = count();
-  for (const id of ["opera", "twice", "short", "dash", "lone"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
+  for (const id of ["opera", "twice", "short", "dash", "lone"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin" });
   assert.equal(count(), before, "a second pass makes nothing new");
 });
 
@@ -2081,7 +2011,7 @@ test("matching: an album's own way of crediting composers reads the tracks it ta
     { id: "opera", album: "Verdi: La traviata", albumArtist: "Soprano", artist: "Soprano", titles: ["La traviata, Act I - Libiamo", "La traviata, Act I - Sempre libera", "La traviata, Act II - Lunge da lei"].map((title) => track(title, "Giuseppe Verdi; Soprano")) },
     { id: "cycle", album: "Mahler: Lieder", albumArtist: "Baritone", artist: "Baritone", titles: ["Rückert-Lieder - Liebst du um Schönheit", "Rückert-Lieder - Um Mitternacht"].map((title) => track(title, "Gustav Mahler; Baritone")) },
   ]);
-  for (const id of ["box", "one", "opera", "cycle"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
+  for (const id of ["box", "one", "opera", "cycle"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin" });
   const filed = (id) => (renderAlbumPresentation(c, id)?.groups || []).filter((group) => group.workId).map((group) => [group.title, c.db.prepare("SELECT contributor_id AS id FROM credit WHERE target_id=? AND role='composer' AND state='active'").all(group.workId).map((row) => resolvedName(c, row.id, "name")).join()]);
   // The player's encore isn't theirs; their improvisation is.
   assert.deepEqual(filed("box").slice(12), [["Bandera", "Francesco Bendusi"], ["Piva", "Anonymous"], ["Platée", "Jean-Philippe Rameau"], ["Improvisation on Chopin: Nocturne", "Dee Player"]]);
@@ -2098,7 +2028,7 @@ test("matching: a correction stands in for one release's wrong tags, by recordin
   const other = { hints: { title: "Gardanum: O magnum mysterium", composer: [] } };
   assert.equal(corrected(other), other);
   const c = await catalogueWith(t, [{ id: "a", album: "Box", albumArtist: "Choir", artist: "Choir", titles: [{ ...evidence.hints, genres: ["Classical"] }] }]);
-  autoMatchTaggedWorks(c, { albumId: "a", actor: "admin", allowStructuredTitles: true, settled: true });
+  autoMatchTaggedWorks(c, { albumId: "a", actor: "admin", settled: true });
   assert.equal(renderAlbumPresentation(c, "a").groups[0].title, "O magnum mysterium");
 });
 
@@ -2119,7 +2049,7 @@ test("matching: movements find their place by position, name, version and correc
     album("opera", "Daniel Example", ["Prologue", "I Am Still", "The Village", "I Will Wait"].map((m) => `Shalimar, Act I: ${m}`)),
   ]);
   for (let pass = 0; pass < 2; pass++)
-    for (const albumId of ["whole", "run", "four", "two", "ten", "other", "opera"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true, settled: true });
+    for (const albumId of ["whole", "run", "four", "two", "ten", "other", "opera"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", settled: true });
   const on = (albumId) =>
     c.db
       .prepare(
@@ -2164,7 +2094,7 @@ test("matching: who transcribed a piece, as its title says, is not who wrote it"
 
 test("matching: a track MusicBrainz can still name waits for it", async (t) => {
   const c = await catalogueWith(t, [{ id: "wait", album: "Pieces", albumArtist: "Orchestra", artist: "Orchestra", titles: [{ title: "Blue Tango", composer: ["Leroy Anderson"], genres: ["Classical"], recordingMbid: "3f0d5e1b-bddb-4fe3-8b6e-ff11fb5c10a3" }] }]);
-  const run = (settled) => autoMatchTaggedWorks(c, { albumId: "wait", actor: "admin", allowStructuredTitles: true, settled }).created;
+  const run = (settled) => autoMatchTaggedWorks(c, { albumId: "wait", actor: "admin", settled }).created;
   assert.equal(run(false), 0);
   assert.equal(run(true), 1);
 });
@@ -2191,7 +2121,7 @@ test("matching: movement lists follow their numbers, list a movement once, and t
     // An opera whose tracks each name their singer is one recording.
     { id: "opera", album: "Opera", albumArtist: "Company", artist: "Company", titles: ["Act I: Arrival", "Act I: The Gate", "Act II: Departure"].map((m, i) => ({ ...by("Ann Example")(`Garden, ${m}`), artist: ["Soprano", "Tenor", "Bass"][i] })) },
   ]);
-  for (const id of ["a", "b", "c", "d", "e", "f", "g", "h", "opera"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
+  for (const id of ["a", "b", "c", "d", "e", "f", "g", "h", "opera"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin" });
   const list = (id) => workMovementTitles(c, renderAlbumPresentation(c, id).groups[0].workId);
   const numbers = (id) => renderAlbumPresentation(c, id).groups.flatMap((group) => group.items.map((item) => item.movementNumbers));
   assert.deepEqual(list("a"), ["I. Andante un poco maestoso", "II. Larghetto", "III. Scherzo", "IV. Allegro animato"]);
@@ -2253,7 +2183,7 @@ test("matching: one work under two catalogue numbers, two spellings of one or no
     album("o", parts("Má vlast, JB 1:112", ["1. Vyšehrad", "2. Vltava", "3. Šárka", "4. Z českých luhů a hájů"]), "Bedřich Smetana"),
   ]);
   const ids = [..."abcdefghijklmno"];
-  for (const id of [...ids, ...ids]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
+  for (const id of [...ids, ...ids]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin" });
   const works = Object.fromEntries(ids.map((id) => [id, renderAlbumPresentation(c, id).groups.map((group) => group.workId)]));
   assert.deepEqual([works.b, works.d, works.f], [works.a, works.c, works.e]);
   assert.deepEqual(["g", "l", "m"].map((id) => new Set(works[id]).size), [2, 2, 2]);
@@ -2282,7 +2212,7 @@ test("matching: a transcription numbered in its arranger's catalogue is theirs, 
     ] },
   ]);
   const tracks = c.db.prepare("SELECT id,evidence FROM track_link").all().filter((row) => JSON.parse(row.evidence).albumId === "box" && /S469|S\. 464/.test(JSON.parse(row.evidence).hints.title));
-  const match = (extra) => { for (const albumId of ["orchestra", "box"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true, ...extra }); };
+  const match = (extra) => { for (const albumId of ["orchestra", "box"]) autoMatchTaggedWorks(c, { albumId, actor: "admin", ...extra }); };
   // MusicBrainz follows each arrangement to the work it arranges.
   match({ providerMatches: new Map(tracks.map((row) => {
     const { title } = JSON.parse(row.evidence).hints;
@@ -2331,7 +2261,7 @@ test("matching: what a release adds to a title is no part of a work's or movemen
     album("studio", ["I. Allegro", "II. Andante - attacca:", "III. Presto"].map((m) => `Violin Concerto, Op. 14: ${m}`), "Samuel Barber"),
     album("part", ["Adagio", "Aria"].map((m) => `Messiah, HWV 56, Part II: ${m}`), "George Frideric Handel"),
   ]);
-  for (const id of ["live", "studio", "part", "live"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin", allowStructuredTitles: true });
+  for (const id of ["live", "studio", "part", "live"]) autoMatchTaggedWorks(c, { albumId: id, actor: "admin" });
   const [[live], [studio], [part]] = ["live", "studio", "part"].map((id) => renderAlbumPresentation(c, id).groups);
   assert.equal(live.workId, studio.workId);
   assert.equal(live.title, "Violin Concerto, Op. 14");
@@ -2347,7 +2277,7 @@ const albumOf = (id, composer, titles, extra = {}) => ({
   id, album: `Album ${id}`, albumArtist: extra.albumArtist || "Orchestra", artist: extra.artist || "Orchestra",
   titles: titles.map((entry) => ({ composer: [composer].flat(), genres: ["Classical"], ...(typeof entry === "string" ? { title: entry } : { title: entry[0], workId: entry[1], ...entry[2] }) })),
 });
-const matchAll = (c, ids) => { for (const albumId of ids) autoMatchTaggedWorks(c, { albumId, actor: "admin", allowStructuredTitles: true, settled: true }); };
+const matchAll = (c, ids) => { for (const albumId of ids) autoMatchTaggedWorks(c, { albumId, actor: "admin", settled: true }); };
 const workOn = (c, id) => renderAlbumPresentation(c, id).groups.map((group) => group.workId);
 const composersOn = (c, work) => c.db.prepare("SELECT contributor_id AS id FROM credit WHERE target_id=? AND role='composer' AND state='active' ORDER BY position").all(work).map((row) => resolvedName(c, row.id, "name"));
 

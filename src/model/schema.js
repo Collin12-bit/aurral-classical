@@ -171,9 +171,8 @@ CREATE INDEX realization_work ON realization(work_id);
   {
     // v0.2. The search index is derived from the catalogue and rebuilt when
     // the catalogue changes; dropping its tables loses nothing. change_set
-    // keeps what a merge or deletion removed, so it can be undone, and
-    // match_suppression keeps background matching from making a deleted
-    // work again before an admin says so.
+    // keeps what a merge or deletion removed, so it can be undone.
+    // match_suppression was for works an admin deleted; nothing uses it now.
     version: 4,
     sql: `
 CREATE TABLE search_doc (

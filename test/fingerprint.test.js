@@ -3,6 +3,7 @@ import test from "node:test";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { tempFolders, copyFixture } from "./helpers.js";
+import { matchAllAlbums } from "./match-all.js";
 import { writeTags, readTags } from "../src/tags.js";
 import {
   fingerprint,
@@ -11,7 +12,7 @@ import {
 } from "../src/fingerprint.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
-import { autoMatchTaggedWorks } from "../src/model/auto-match.js";
+
 import { reconcile, classify } from "../src/model/reconcile.js";
 
 for (const name of ["sine.flac", "sine.mp3"])
@@ -205,7 +206,7 @@ async function brokenRetag(t) {
   const second = item({ coreId: "t2", fileId: "f2", path: "/library/b.m4a", fingerprint: `${CONTAINER_PREFIX}second`, albumId: "A", hints: hints("II. Andante", 2) });
   const original = reconcile(c, snapshot([first, second], 1));
   for (const row of original) classify(c, row.id, row.hints);
-  autoMatchTaggedWorks(c);
+  matchAllAlbums(c);
   const work = c.db.prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").get().id;
   const parts = () => c.db.prepare("SELECT target_id,position FROM relation WHERE kind='movement' AND source_id=? ORDER BY position").all(work);
   const before = parts();
@@ -217,12 +218,12 @@ async function brokenRetag(t) {
   c.db.prepare("INSERT INTO track_link VALUES (?,?,?,?,'active',?,1,?,?)").run(newer, "i", next.coreId, next.fileId, JSON.stringify(next), now, now);
   c.db.prepare("INSERT INTO metadata_target(id,track_link_id) VALUES (?,?)").run(newer, newer);
   m.derived(newer, "title", "Earlier derived value"); m.derived(newer, "title", "Later derived value");
-  classify(c, newer, next.hints); autoMatchTaggedWorks(c);
+  classify(c, newer, next.hints); matchAllAlbums(c);
   assert.equal(parts().length, 3, "fixture reproduces the appended duplicate movement");
   const scan = (generation) => {
     const rows = reconcile(c, snapshot([next, second], generation));
     for (const row of rows) classify(c, row.id, row.hints);
-    autoMatchTaggedWorks(c); return rows;
+    matchAllAlbums(c); return rows;
   };
   return { c, folders, work, original, newer, next, second, before, parts, scan, m, review };
 }

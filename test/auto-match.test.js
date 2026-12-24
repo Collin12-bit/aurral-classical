@@ -3,6 +3,7 @@ import test from "node:test";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { tempFolders } from "./helpers.js";
+import { matchAllAlbums } from "./match-all.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, classify } from "../src/model/reconcile.js";
@@ -82,7 +83,7 @@ test("two albums of the same work share one work, one composer and its movements
     ...album("A", 0, "Symphony No. 5 in C minor, Op. 67"),
     ...album("B", 0, "Symphony No.5, Op.67"),
   ]);
-  assert.deepEqual(autoMatchTaggedWorks(c, { actor: "model-scan" }), { created: 2, candidates: 2 });
+  assert.deepEqual(matchAllAlbums(c, { actor: "model-scan" }), { created: 2, candidates: 2 });
   assert.equal(count(c, "work"), 1);
   assert.equal(count(c, "person"), 1);
   assert.equal(count(c, "movement"), 4);
@@ -104,8 +105,8 @@ test("two albums of the same work share one work, one composer and its movements
     ...album("B", 0, "Symphony No.5, Op.67"),
     ...album("C", 0, "Symphony No. 5 in C minor, Op. 67"),
   ]);
-  assert.equal(autoMatchTaggedWorks(c, {}).created, 1);
-  assert.equal(autoMatchTaggedWorks(c, {}).created, 0);
+  assert.equal(matchAllAlbums(c).created, 1);
+  assert.equal(matchAllAlbums(c).created, 0);
   assert.equal(count(c, "work"), 1);
   assert.equal(workData(c, work, { id: 1, role: "user" }).recordings.length, 3);
 });
@@ -117,7 +118,7 @@ test("an album whose movements can't be mapped is a recording of the work on no 
     ...album("A", 0, "Symphony No. 5, Op. 67"),
     ...album("B", 0, "Symphony No. 5, Op. 67", { titles: ["Excerpt one", "Excerpt two"] }),
   ]);
-  autoMatchTaggedWorks(c, {});
+  matchAllAlbums(c);
   assert.equal(count(c, "work"), 1);
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE kind='auto_match' AND status='open'").get().n, 0);
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization").get().n, 2);
@@ -132,7 +133,7 @@ test("different composers or works never merge", async (t) => {
     ...album("B", 0, "Symphony No. 5, Op. 64", { composer: "Pyotr Ilyich Tchaikovsky" }),
     ...album("C", 0, "Symphony No. 7, Op. 92"),
   ]);
-  autoMatchTaggedWorks(c, {});
+  matchAllAlbums(c);
   assert.equal(count(c, "work"), 3);
   assert.equal(count(c, "person"), 2);
 });
@@ -194,10 +195,10 @@ test("Other spellings match without guessing initials or resolving shared aliase
   m.manual(one, "name", "Johann Sebastian Bach", { actor: "1" });
   m.manual(one, "aliases", ["Bach, Johann Sebastian"], { actor: "1" });
   scan(c, album("A", 0, "Concerto BWV 1048", { composer: "Bach, Johann Sebastian" }));
-  autoMatchTaggedWorks(c);
+  matchAllAlbums(c);
   assert.equal(count(c, "person"), 1);
   scan(c, [...album("A", 0, "Concerto BWV 1048", { composer: "Bach, Johann Sebastian" }), ...album("B", 0, "Concerto BWV 1048", { composer: "J.S. Bach" })]);
-  autoMatchTaggedWorks(c);
+  matchAllAlbums(c);
   assert.equal(count(c, "person"), 2);
   const two = people(c).find((id) => id !== one);
   c.alias(one, "Shared spelling"); c.alias(two, "Shared spelling");
@@ -213,7 +214,7 @@ test("MusicBrainz IDs override an alias and conflicting IDs stay separate", asyn
   c.alias(person, "Old spelling");
   c.externalIdentity(person, "musicbrainz", "artist", "artist-one");
   const tracks = album("A", 0, "Concerto BWV 1048", { composer: "Old spelling" });
-  scan(c, tracks); autoMatchTaggedWorks(c);
+  scan(c, tracks); matchAllAlbums(c);
   tracks.push(...album("B", 0, "Concerto BWV 1048", { composer: "Old spelling" }));
   scan(c, tracks);
   const providerMatches = new Map(c.db.prepare("SELECT id FROM track_link WHERE json_extract(evidence,'$.albumId')='B'").all()
@@ -249,7 +250,7 @@ test("L12: a movement composer whose name two people share is never made again, 
     );
   scan(c, [...requiem("a"), ...requiem("b")]);
   for (const albumId of ["a", "b"]) autoMatchTaggedWorks(c, { albumId, actor: "test" });
-  autoMatchTaggedWorks(c, { actor: "test" });
+  matchAllAlbums(c, { actor: "test" });
   const named = c.db
     .prepare("SELECT e.id FROM entity e JOIN field_resolution f ON f.target_id=e.id AND f.field='name' JOIN assertion a ON a.id=f.assertion_id WHERE e.kind='person' AND e.deleted_at IS NULL AND a.value=?")
     .all(JSON.stringify("Franz Xaver Süßmayr"))
@@ -261,7 +262,7 @@ test("L12: a movement composer whose name two people share is never made again, 
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM credit WHERE role='composer' AND contributor_id IN (?,?)").get(...twins).n, 0);
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
   // Matching again makes no one.
-  autoMatchTaggedWorks(c, { actor: "test" });
+  matchAllAlbums(c, { actor: "test" });
   assert.equal(count(c, "person"), 3, "Mozart and the two Süßmayrs");
 });
 
@@ -275,21 +276,18 @@ test("a work recorded only in whole-work tracks folds into the same work with mo
   }));
   const parts = album("B", 0, rhapsody, { titles: ["Introduction: Allegro vivace", "Variation I", "Variation II"], composer: "Sergei Rachmaninoff" });
   scan(c, [...whole, ...parts]);
-  autoMatchTaggedWorks(c);
-  const works = () =>
-    c.db.prepare("SELECT id,(SELECT count(*) FROM relation r WHERE r.kind='movement' AND r.source_id=e.id) AS movements FROM entity e WHERE kind='work' AND deleted_at IS NULL").all();
-  const before = works().filter((w) => c.db.prepare("SELECT 1 FROM realization WHERE work_id=?").get(w.id));
-  // The two spellings stood apart when these were made: now they agree.
-  const person = c.db.prepare("SELECT k.contributor_id AS id FROM credit k JOIN realization r ON r.work_id=k.target_id WHERE k.role='composer' AND k.target_id=? LIMIT 1");
-  const split = before.find((w) => !w.movements && person.get(w.id));
-  assert.ok(split, JSON.stringify(before));
-  new Metadata(c).derived(person.get(split.id).id, "name", "Sergei Rachmaninoff");
-  mergeDuplicateAutoWorks(c);
-  const kept = works().filter((w) => c.db.prepare("SELECT 1 FROM realization WHERE work_id=?").get(w.id));
-  const rhapsodies = kept.filter((w) => w.movements || w.id === split.id);
-  assert.equal(rhapsodies.length, 1, JSON.stringify(kept));
-  assert.equal(rhapsodies[0].movements, 3, "the work with movements is kept");
-  assert.equal(c.db.prepare("SELECT count(*) AS n FROM realization WHERE work_id=?").get(rhapsodies[0].id).n, 2);
+  matchAllAlbums(c);
+  const works = c.db
+    .prepare(
+      `SELECT id,(SELECT count(*) FROM relation r WHERE r.kind='movement' AND r.source_id=e.id) AS movements,
+       (SELECT count(*) FROM realization r WHERE r.work_id=e.id) AS recordings FROM entity e WHERE kind='work' AND deleted_at IS NULL`,
+    )
+    .all()
+    .map((row) => [new Metadata(c).resolve(row.id, "title").value, row.movements, row.recordings]);
+  assert.deepEqual(works.sort(), [
+    [rhapsody, 3, 2],
+    ["Vocalise, Op. 34 No. 14", 0, 1],
+  ]);
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE status='open'").get().n, 0);
 });
 
@@ -299,13 +297,56 @@ test("an arrangement stays a work of its own, with no question asked", async (t)
   const dances = "Symphonic Dances, Op. 45";
   const titles = ["I. Non allegro", "II. Andante con moto", "III. Lento assai"];
   scan(c, [...album("A", 0, dances, { titles, composer: "Serge Rachmaninov" }), ...album("B", 0, `${dances} (version for 2 pianos)`, { titles, composer: "Sergei Rachmaninoff" })]);
-  autoMatchTaggedWorks(c);
+  matchAllAlbums(c);
   const person = c.db.prepare("SELECT DISTINCT contributor_id AS id FROM credit WHERE role='composer' AND state='active'").all();
   for (const { id } of person) new Metadata(c).derived(id, "name", "Sergei Rachmaninoff");
   mergeDuplicateAutoWorks(c);
   const works = c.db.prepare("SELECT e.id FROM entity e WHERE kind='work' AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM realization r WHERE r.work_id=e.id)").all();
   assert.equal(works.length, 2);
   assert.equal(c.db.prepare("SELECT count(*) AS n FROM review_item WHERE kind='identity' AND status='open'").get().n, 0);
+});
+
+// Named by the WORK tag alone, each track's title only its movement.
+test("an arrangement the WORK tag names stays off the original's page, whichever comes first", async (t) => {
+  const dances = "Symphonic Dances, Op. 45";
+  const titles = ["I. Non allegro", "II. Andante con moto", "III. Lento assai"];
+  const composer = "Sergei Rachmaninoff";
+  const titlesOf = (c) =>
+    c.db
+      .prepare("SELECT DISTINCT r.work_id AS id FROM realization r JOIN entity e ON e.id=r.work_id WHERE e.deleted_at IS NULL")
+      .all()
+      .map(({ id }) => new Metadata(c).resolve(id, "title").value)
+      .sort();
+  for (const order of [["original", "arranged"], ["arranged", "original"]]) {
+    generation = 0;
+    const c = await setup(t);
+    const tracks = {
+      original: album("original", 0, dances, { titles, composer }),
+      arranged: album("arranged", 0, `${dances} (version for 2 pianos)`, { titles, composer }),
+    };
+    for (const id of order) {
+      scan(c, order.slice(0, order.indexOf(id) + 1).flatMap((name) => tracks[name]));
+      autoMatchTaggedWorks(c, { albumId: id });
+    }
+    assert.deepEqual(titlesOf(c), [dances, `${dances} (version for 2 pianos)`], order.join());
+  }
+});
+
+test("an arrangement an earlier version filed under the original by its WORK tag gets its own page", async (t) => {
+  generation = 0;
+  const c = await setup(t);
+  const dances = "Symphonic Dances, Op. 45";
+  const titles = ["I. Non allegro", "II. Andante con moto", "III. Lento assai"];
+  const composer = "Sergei Rachmaninoff";
+  const original = album("original", 0, dances, { titles, composer });
+  scan(c, [...original, ...album("arranged", 0, dances, { titles, composer })]);
+  matchAllAlbums(c);
+  assert.equal(c.db.prepare("SELECT count(DISTINCT work_id) AS n FROM realization").get().n, 1);
+  // The tag as it is on the file; that version read past the note.
+  scan(c, [...original, ...album("arranged", 0, `${dances} (version for 2 pianos)`, { titles, composer })]);
+  matchAllAlbums(c);
+  assert.equal(c.db.prepare("SELECT count(DISTINCT work_id) AS n FROM realization").get().n, 2);
+  assert.equal(c.db.prepare("SELECT count(*) AS n FROM audit_event WHERE action='work.separate_arrangements'").get().n, 1);
 });
 
 // A box set that titles every movement with the symphony alone.
@@ -328,7 +369,7 @@ test("back-to-back tracks titled only with a symphony are one recording of its m
   generation = 0;
   const c = await setup(t);
   scan(c, untitledSymphony("A"));
-  autoMatchTaggedWorks(c, { allowStructuredTitles: true });
+  matchAllAlbums(c);
   assert.equal(count(c, "work"), 1);
   // No movements are made up: four tracks of one recording, none named.
   assert.deepEqual(realizationsOf(c).map(({ items, placed }) => [items, placed]), [[4, 0]]);
@@ -343,7 +384,7 @@ test("untitled movements join a work with movements by position when every one l
     composer: "Sergei Rachmaninoff",
   });
   scan(c, [...named, ...untitledSymphony("B"), ...untitledSymphony("C", 0, { count: 3 })]);
-  autoMatchTaggedWorks(c, { allowStructuredTitles: true });
+  matchAllAlbums(c);
   assert.equal(count(c, "work"), 1);
   assert.deepEqual(realizationsOf(c).map(({ items, placed }) => [items, placed]).sort(), [[3, 0], [4, 4], [4, 4]]);
   assert.equal(count(c, "movement"), 4);
@@ -359,7 +400,7 @@ test("whole pieces apart on an album, and short pieces, stay separate recordings
     hints: { ...track.hints, work: track.hints.title },
   }));
   scan(c, tracks);
-  autoMatchTaggedWorks(c, { allowStructuredTitles: true });
+  matchAllAlbums(c);
   const sonatas = c.db.prepare("SELECT r.id FROM realization r JOIN realization_item i ON i.realization_id=r.id GROUP BY r.id HAVING count(*)=1").all();
   assert.ok(sonatas.length >= 2, JSON.stringify(realizationsOf(c)));
   assert.ok(realizationsOf(c).every(({ items }) => items === 1));
@@ -370,18 +411,22 @@ test("a symphony an older version split into one recording per untitled movement
   const c = await setup(t);
   // Read apart first (other pieces between), each track a whole symphony.
   const spread = untitledSymphony("A").map((track, i) => ({ ...track, hints: { ...track.hints, trackNumber: 1 + i * 2 } }));
-  scan(c, spread);
-  autoMatchTaggedWorks(c, { allowStructuredTitles: true });
-  assert.deepEqual(realizationsOf(c).map(({ items }) => items), [1, 1, 1, 1]);
+  const between = album("A", 0, "unused", { titles: ["Vocalise, Op. 34 No. 14", "Lilacs, Op. 21 No. 5", "Daisies, Op. 38 No. 3"], composer: "Sergei Rachmaninoff" }).map((track, i) => ({
+    ...track,
+    coreId: `between-${i}`,
+    fileId: `between-${i}`,
+    path: `/library/A/between-${i}.flac`,
+    fingerprint: `audio-sha256-v2:between-${i}`,
+    hints: { ...track.hints, work: "", trackNumber: 2 + i * 2 },
+  }));
+  scan(c, [...spread, ...between]);
+  matchAllAlbums(c);
+  assert.deepEqual(realizationsOf(c).map(({ items }) => items), [1, 1, 1, 1, 1, 1, 1]);
   // The same files, now numbered one after another.
-  scan(c, untitledSymphony("A"));
-  // The library-wide pass reads no structured titles: it leaves them be.
-  autoMatchTaggedWorks(c);
-  assert.deepEqual(realizationsOf(c).map(({ items }) => items), [1, 1, 1, 1]);
-  // The album's own pass, as a scan runs it, puts them together.
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
-  assert.deepEqual(realizationsOf(c).map(({ items, placed }) => [items, placed]), [[4, 0]]);
-  assert.equal(count(c, "work"), 1);
+  scan(c, [...untitledSymphony("A"), ...between.map((track, i) => ({ ...track, hints: { ...track.hints, trackNumber: 5 + i } }))]);
+  autoMatchTaggedWorks(c, { albumId: "A" });
+  assert.deepEqual(realizationsOf(c).map(({ items }) => items).sort(), [1, 1, 1, 4]);
+  assert.equal(count(c, "work"), 4);
 });
 
 // Leslie Howard's Liszt as MusicBrainz tags it: each number credited to the
@@ -418,7 +463,7 @@ test("a work numbered in Liszt's catalogue is Liszt's when the track credits him
   generation = 0;
   const c = await setup(t);
   scan(c, romanzero("A"));
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   assert.deepEqual(composersOfWorks(c), [["Franz Liszt"]]);
   assert.deepEqual(c.db.prepare("SELECT (SELECT count(*) FROM realization_item i WHERE i.realization_id=r.id) AS n FROM realization r").all().map((r) => r.n), [6]);
 });
@@ -428,10 +473,10 @@ test("Liszt transcriptions an older version filed under each tune's composer are
   const c = await setup(t);
   // Before the artist credit named Liszt, as the works were first made.
   scan(c, romanzero("A", { liszt: false }));
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   assert.ok(composersOfWorks(c).length > 1, "split by composer");
   scan(c, romanzero("A"));
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   assert.deepEqual(composersOfWorks(c), [["Franz Liszt"]]);
   assert.deepEqual(c.db.prepare("SELECT (SELECT count(*) FROM realization_item i WHERE i.realization_id=r.id) AS n FROM realization r").all().map((r) => r.n), [6], "one recording");
 });
@@ -444,7 +489,7 @@ test("a catalogue number never changes the composer unless the track credits its
     hints: { ...track.hints, work: track.hints.title, artist: "Domenico Scarlatti — Yuja Wang" },
   }));
   scan(c, tracks);
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   assert.ok(composersOfWorks(c).every((names) => names.join() === "Domenico Scarlatti"), JSON.stringify(composersOfWorks(c)));
 });
 
@@ -513,12 +558,12 @@ test("ambiguous works: copies of one work merge, else the one titled as the albu
     ...album("e", 0, "", { titles: ["Après une lecture du Dante, Fantasia quasi Sonata, S158c"], composer: "Franz Liszt" }).map((track) => ({ ...track, hints: { ...track.hints, work: "" } })),
     ...album("f", 0, "", { titles: ["Après une lecture du Dante, Fantasia quasi Sonata, S158c"], composer: "Franz Liszt" }).map((track) => ({ ...track, hints: { ...track.hints, work: "" } })),
   ]);
-  for (const albumId of ["d", "e"]) autoMatchTaggedWorks(c, { albumId, actor: "test", allowStructuredTitles: true });
+  for (const albumId of ["d", "e"]) autoMatchTaggedWorks(c, { albumId, actor: "test" });
   const book = c.db.prepare("SELECT e.id FROM entity e WHERE e.kind='work' AND e.deleted_at IS NULL AND e.id IN (SELECT source_id FROM relation WHERE kind='movement')").all().map((row) => row.id).find((id) => JSON.parse(titleOf(id)).startsWith("Années"));
   const dante = c.db.prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL").all().map((row) => row.id).find((id) => JSON.parse(titleOf(id)).startsWith("Après"));
   assert.ok(book && dante, "both works made");
   metadata.derived(book, "aliases", ["Après une lecture du Dante, Fantasia quasi Sonata, S158c"]);
-  autoMatchTaggedWorks(c, { albumId: "f", actor: "test", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "f", actor: "test" });
   const onto = c.db
     .prepare("SELECT DISTINCT r.work_id AS work FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE t.core_id='f-0'")
     .all()

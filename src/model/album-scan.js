@@ -560,7 +560,7 @@ function commitAlbum(catalogue, job, instance, collected, offline) {
     // network. MusicBrainz is asked in the background, and only about
     // tracks these rules left out.
     if (states.includes("classical")) {
-      autoMatchTaggedWorks(catalogue, { albumId: album, actor: "model-scan", allowStructuredTitles: true });
+      autoMatchTaggedWorks(catalogue, { albumId: album, actor: "model-scan" });
       queueAlbumIdentification(catalogue, album, { priority: input.priority || 0 });
     }
   }

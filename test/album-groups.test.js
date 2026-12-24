@@ -426,7 +426,7 @@ test("perf: a 1200-track box set answers well inside upstream's 5 seconds", asyn
     }
   const rows = reconcileAlbum(c, { instanceId: instance.id, epoch: instance.epoch, albumId, tracks });
   for (const row of rows) classify(c, row.id, row.hints);
-  autoMatchTaggedWorks(c, { albumId, actor: "test", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId, actor: "test" });
   // As a finished scan leaves it, so the page asks for nothing.
   const album = { id: albumId, title: "Complete Quartets", tracks: tracks.map((track) => ({ id: Number(track.coreId), path: track.path, title: track.hints.title, trackNumber: track.hints.trackNumber, discNumber: 1, durationMs: 60_000 })) };
   const { albumFiles, albumSignature } = await import("../src/model/album-scan.js");

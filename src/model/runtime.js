@@ -149,7 +149,7 @@ function matchLeftovers(catalogue, jobs, job, progress, deadline) {
   for (const { id } of albums) {
     if (Date.now() >= deadline) return false;
     jobs.checkpoint(job, progress, { leaseMs: MATCH_LEASE_MS });
-    autoMatchTaggedWorks(catalogue, { albumId: id, actor: "model-identify", allowStructuredTitles: true, settled: true });
+    autoMatchTaggedWorks(catalogue, { albumId: id, actor: "model-identify", settled: true });
     progress.again = id;
     jobs.checkpoint(job, progress, { leaseMs: 60_000 });
   }
@@ -437,7 +437,6 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
       const result = autoMatchTaggedWorks(catalogue, {
         albumId,
         actor: "model-identify",
-        allowStructuredTitles: true,
         providerMatches: new Map(progress.matches),
         settled: true,
       });

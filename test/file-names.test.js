@@ -62,11 +62,11 @@ test("a file read before 3.0 is the same file under its new name, at its path or
     generation = 0;
     const c = await setup(t);
     scan(c, files());
-    autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+    autoMatchTaggedWorks(c, { albumId: "A" });
     const before = links(c);
     assert.equal(placed(c).length, 4);
     scan(c, files({ named: "3.0", folder }));
-    autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+    autoMatchTaggedWorks(c, { albumId: "A" });
     assert.deepEqual(links(c), before, folder);
     assert.deepEqual(placed(c), before.map((row) => row.id));
     assert.equal(open(c), 0);
@@ -77,7 +77,7 @@ test("files an earlier 3.0 scan set aside under their old names are taken back, 
   generation = 0;
   const c = await setup(t);
   scan(c, files());
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   const before = links(c);
   // As 3.0.0 did it: no file recognised, every old link set aside and a
   // new one made for the same file. A fingerprint that disagrees stands in
@@ -89,12 +89,12 @@ test("files an earlier 3.0 scan set aside under their old names are taken back, 
     c.db.prepare("UPDATE track_link SET state='review' WHERE id=?").run(old.id);
     c.review("track_link", old.id, { epochChanged: false, candidates: [], reused: [JSON.parse(twin.evidence)] });
   }
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   assert.equal(links(c).filter((row) => row.state === "review").length, 4);
   assert.equal(links(c).filter((row) => row.state === "active").length, 4);
   // The next scan, as 3.0 names them.
   scan(c, files({ named: "3.0", folder: "/data/media/aurral/Beethoven" }));
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   assert.deepEqual(links(c), before);
   assert.deepEqual(placed(c), before.map((row) => row.id));
   assert.equal(open(c), 0);
@@ -104,12 +104,12 @@ test("a copy that replaced the file (a FLAC for an MP3) takes its place when its
   generation = 0;
   const c = await setup(t);
   scan(c, files());
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   const before = links(c);
   const replaced = (extra) =>
     files({ named: "3.0" }).map((file) => ({ ...file, path: file.path.replace(".flac", ".mp3"), fileId: file.fileId.replace(".flac", ".mp3"), size: 5000, durationMs: file.durationMs + 26, ...extra(file) }));
   scan(c, replaced(() => ({})));
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   assert.deepEqual(links(c), before);
   assert.deepEqual(placed(c), before.map((row) => row.id));
   assert.equal(open(c), 0);
@@ -119,11 +119,11 @@ test("another recording under the same Aurral track is not taken for the old one
   generation = 0;
   const c = await setup(t);
   scan(c, files());
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   const before = links(c).map((row) => row.id);
   // Ten seconds longer: another performance.
   scan(c, files({ named: "3.0" }).map((file) => ({ ...file, size: 5000, durationMs: file.durationMs + 10000 })));
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   const now = links(c);
   assert.ok(now.filter((row) => row.state === "active").every((row) => !before.includes(row.id)));
   // The old files are gone, nothing waits on a question, and the new
@@ -137,7 +137,7 @@ test("where the copy a 3.0 scan made was placed in another work, the copy is kep
   generation = 0;
   const c = await setup(t);
   scan(c, files());
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   const before = links(c).map((row) => row.id);
   // As 3.0.0 did it, then placed the copies in a work of their own (the
   // MusicBrainz-identified one, on the album that showed it).
@@ -159,7 +159,7 @@ test("where the copy a 3.0 scan made was placed in another work, the copy is kep
     c.realizationItem(realization, segment, { movement, sequence: i + 1 });
   });
   scan(c, files({ named: "3.0", folder: "/data/media/aurral/Beethoven" }));
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   const now = links(c);
   assert.deepEqual(now.filter((row) => before.includes(row.id)).map((row) => row.state), ["missing", "missing", "missing", "missing"]);
   assert.deepEqual(now.filter((row) => row.state === "active").map((row) => row.id), twins.map((row) => row.id));
@@ -171,7 +171,7 @@ test("where the old link and the copy a 3.0 scan made both wait on a newer file,
   generation = 0;
   const c = await setup(t);
   scan(c, files());
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   const before = links(c);
   scan(c, files({ fingerprint: (i) => `audio-sha256-v2:other-${i}`, folder: "/data/media/aurral/Beethoven" }).map((file) => ({ ...file, fileId: `A:${file.path}` })));
   // The file was then encoded again: both the old link and its copy ask
@@ -182,7 +182,7 @@ test("where the old link and the copy a 3.0 scan made both wait on a newer file,
     c.review("track_link", link.id, { epochChanged: false, candidates: [], reused: [encoded.find((file) => file.coreId === link.core_id)] });
   }
   scan(c, encoded);
-  autoMatchTaggedWorks(c, { albumId: "A", allowStructuredTitles: true });
+  autoMatchTaggedWorks(c, { albumId: "A" });
   const now = links(c);
   assert.deepEqual(now.filter((row) => row.state === "active"), before);
   assert.deepEqual(placed(c), before.map((row) => row.id));

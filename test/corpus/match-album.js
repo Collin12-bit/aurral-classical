@@ -11,8 +11,6 @@ export async function matchAlbum(ctx, actor, albumId) {
     const local = autoMatchTaggedWorks(catalogue, {
       albumId,
       actor: String(actor.id),
-      // Structured classical titles count, as they do after every scan.
-      allowStructuredTitles: true,
     });
     const providerMatches = new Map();
     const rows = catalogue.db
@@ -36,7 +34,6 @@ export async function matchAlbum(ctx, actor, albumId) {
     const provider = autoMatchTaggedWorks(catalogue, {
       albumId,
       actor: String(actor.id),
-      allowStructuredTitles: true,
       providerMatches,
       settled: true,
     });
