@@ -15,7 +15,8 @@ const CATALOGUES = [
   [/\bHWV\s*(\d+[a-z]?)/i, "HWV"],
   [/\bRV\s*(\d+[a-z]?)/i, "RV"],
   [/\bK(?:V|\.)?\s*(\d+[a-z]?)\b/, "K"],
-  [/\bD\.?\s*(\d+[a-z]?)\b/, "D"],
+  // Not the key and the next movement's number ("Suite in D 2. Air").
+  [/(?<!\b(?:in|en)\s+(?=D\.?\s*\d{1,2}(?!\d)))\bD\.?\s*(\d+[a-z]?)\b/, "D"],
   [/\bHob\.?\s*([IVXL]+[a-z]?:\s*\d+[a-z]?)/i, "Hob"],
   [new RegExp(`\\bWoO\\s*(\\d+${SUFFIX})`, "i"), "WoO"],
   // "S. 161", and Hyperion's "S161", "S166r" or "S534ii/bis". Searle's own

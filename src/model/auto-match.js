@@ -1131,6 +1131,8 @@ const KEY_PHRASE =
 // are two suites, and the letter is the key, so its case is kept (D major,
 // d minor). "TWV 40:2" has no key letter.
 const TWV = /\b[Tt][Ww][Vv]\s*(\d+)\s*:\s*([A-Za-z]{0,3}\d+[a-z]?)(?![\p{L}\d])/u;
+// "Symphony No. 104 in D: 2. Andante" is not D. 2.
+const KEY_THEN_NUMBER = /(?<!\p{L})in\s+D(?=\s*[:;,.–—-]\s*\d{1,2}(?!\d)|\s+\d{1,2}[.):])/giu;
 // The catalogue number a work's identity rests on, or "" without one.
 export function catalogueSubject(title) {
   const twv = String(title || "").match(TWV);
@@ -1139,7 +1141,7 @@ export function catalogueSubject(title) {
   // number above both is a range ("Op. 30/31").
   const slashed = String(title || "").match(/\bop(?:us|\.)?\s*(\d+[a-z]?)\s*\/\s*(\d+)\b(?![a-z])/i);
   if (slashed && (Number(slashed[2]) < Number.parseInt(slashed[1], 10) || Number(slashed[2]) <= 12)) return `cat:op:${slashed[1].toLowerCase()}:${slashed[2]}`;
-  const cat = words(title).match(CATALOGUE);
+  const cat = words(String(title || "").replace(KEY_THEN_NUMBER, "in")).match(CATALOGUE);
   if (cat)
     return `cat:${cat[1] === "opus" ? "op" : cat[1] === "kv" ? "k" : cat[1]}:${cat[2].replace(/\s+/g, "")}${cat[3] ? `:${cat[3]}` : ""}`;
   // Systems the word form can't tell from ordinary words ("S. 161", "L. 109")
@@ -5008,52 +5010,6 @@ function repairCompletionSplits(catalogue, albumId, actor) {
   return repaired;
 }
 
-// This only changes the plugin catalogue. It never writes the indexed media.
-const INSTRUMENT =
-  /\b(piano|violin|viola|cello|violoncello|double bass|flute|oboe|clarinet|bassoon|horn|trumpet|trombone|organ|harpsichord|guitar|harp|string|wind|piano and violin|violin and piano|cello and piano)\s+(?=(?:sonata|sonatina|concerto|quartet|quintet|trio|sextet|octet|suite|partita)\b)/i;
-const KEY = /\bin\s+([a-h])(?:[\s-]?(flat|sharp|♭|♯))?\s+(major|minor)\b/i;
-const CATALOGUE_TEXT =
-  /\b(?:op(?:us|\.)?\s*\d+[a-z]?(?:\s*,?\s*no\.?\s*\d+)?|TWV\s*\d+(?:\s*:\s*[a-z]{0,3}\d+[a-z]?)?|(?:BWV|HWV|RV|WoO|K(?:V|\.)?|D\.?|Hob\.?\s*[IVXL]+[a-z]?:?)\s*\d+[a-z]?)/gi;
-const tidyCatalogue = (value) =>
-  clean(value)
-    .replace(/^op(?:us|\.)?\s*/i, "Op. ")
-    .replace(/\s*,?\s*no\.?\s*(\d)/i, " No. $1");
-// Fields a work's title states outright: "Piano Sonata no. 1 in F minor, op. 2 no. 1".
-export function workFieldsFromTitle(title) {
-  const text = clean(title);
-  const fields = {};
-  const key = text.match(KEY);
-  if (key)
-    fields.key = `${key[1].toUpperCase()}${key[2] ? `-${key[2].toLowerCase().replace("♭", "flat").replace("♯", "sharp")}` : ""} ${key[3].toLowerCase()}`;
-  const catalogue = [...new Set((text.match(CATALOGUE_TEXT) || []).map(tidyCatalogue))];
-  if (catalogue.length) fields.catalogue = catalogue;
-  const form = text.match(MULTI_MOVEMENT);
-  if (form) fields.form = form[1].toLowerCase();
-  const nickname = text.match(/["“„«]([^"”»]+)["”»]/);
-  if (nickname) fields.nickname = clean(nickname[1]);
-  const instrument = text.match(INSTRUMENT);
-  if (instrument)
-    fields.instrumentation = instrument[1]
-      .toLowerCase()
-      .split(/\s+and\s+/)
-      .map((name) => name[0].toUpperCase() + name.slice(1));
-  return fields;
-}
-
-// Fill a work's empty fields from its title. Fields with any value are kept.
-export function deriveWorkFields(catalogue, work, metadata = new Metadata(catalogue)) {
-  const title = resolvedName(catalogue, work, "title");
-  if (typeof title !== "string") return 0;
-  const known = catalogue.db.prepare("SELECT 1 FROM field_resolution WHERE target_id=? AND field=?");
-  let filled = 0;
-  for (const [field, value] of Object.entries(workFieldsFromTitle(title)))
-    if (!known.get(work, field)) {
-      metadata.derived(work, field, value);
-      filled++;
-    }
-  return filled;
-}
-
 // Movement titles derived before stripWorkPrefix understood a title can
 // still carry the work's name. Manual and provider titles are left alone.
 // A movement inside a movement ("I. Inferno: 1. Lento") keeps its whole
@@ -5935,11 +5891,6 @@ export function autoMatchTaggedWorks(
       .all())
       if (!combinedWorks.has(work) && sectionTitles(String(JSON.parse(value) ?? "")).length > 1) combinedWorks.add(work);
     for (const work of combinedWorks) splitCombinedMovements(catalogue, work, actor);
-    const metadata = new Metadata(catalogue);
-    for (const { id } of catalogue.db
-      .prepare("SELECT id FROM entity WHERE kind='work' AND deleted_at IS NULL")
-      .all())
-      deriveWorkFields(catalogue, id, metadata);
   }
   if (albumId != null) placeVariations(catalogue, albumId, actor, strays);
   recordTaggedLeaves(catalogue, { albumId, strays });

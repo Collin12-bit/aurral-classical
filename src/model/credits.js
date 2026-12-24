@@ -16,6 +16,7 @@
 // Anything else (no parts, two candidates, a candidate that isn't a name)
 // infers nothing.
 
+import { catalogueKeys } from "../search/normalize.js";
 import { creditParts, creditedComposer } from "./own-credit.js";
 
 const plain = (value) =>
@@ -33,29 +34,12 @@ export const ENSEMBLE =
 export const LIST = /,|&|\s(?:and|und|et|e|y|with|feat\.?|featuring)\s/i;
 const NAME = /^[\p{Lu}][\p{L}'’.-]*(?:\s+(?:[\p{Lu}][\p{L}'’.-]*|van|von|der|den|de|des|da|di|du|del|della|la|le|y|zu|ten|ter|af))*$/u;
 
-// Catalogue systems tied to one composer, as the title shows them.
-const CATALOGUE_OWNERS = [
-  [/\bBWV\s*\d/i, "bach"],
-  [/\bBuxWV\s*\d/i, "buxtehude"],
-  [/\bSWV\s*\d/i, "schutz"],
-  [/\bTWV\s*\d/i, "telemann"],
-  [/\bHWV\s*\d/i, "handel"],
-  [/\bRV\s*\d/, "vivaldi"],
-  [/\bK(?:V|\.)?\s*\d+[a-z]?\b/, "mozart"],
-  [/\bHob\.?\s*[IVXL]+/i, "haydn"],
-  [/\bWoO\s*\d/i, "beethoven"],
-  [/\bD\.?\s*\d{2,3}[a-z]?\b/, "schubert"],
-  [/\bS\.\s*\d/, "liszt"],
-  [/\b(?:Sz\.?|BB)\s*\d/, "bartok"],
-  [/,\s*(?:L\.|CD)\s*\d/, "debussy"],
-  [/,\s*M\.\s*\d/, "ravel"],
-  [/\bWWV\s*\d/, "wagner"],
-  [/\bFP\s*\d/, "poulenc"],
-  [/\bTrV\s*\d/i, "strauss"],
-  [/\bJB\s*\d/, "smetana"],
-  [/\bTh\.?\s*\d/, "tchaikovsky"],
-  [/,\s*Z\.?\s*\d/, "purcell"],
-];
+// Whose works a catalogue numbers, for the systems tied to one composer.
+const CATALOGUE_OWNERS = {
+  bwv: "bach", buxwv: "buxtehude", swv: "schutz", twv: "telemann", hwv: "handel", rv: "vivaldi", k: "mozart", hob: "haydn",
+  woo: "beethoven", d: "schubert", s: "liszt", sz: "bartok", bb: "bartok", l: "debussy", cd: "debussy", m: "ravel",
+  wwv: "wagner", fp: "poulenc", trv: "strauss", jb: "smetana", th: "tchaikovsky", z: "purcell", wq: "bach",
+};
 
 // "Wolfgang Amadeus Mozart" -> "mozart"; "Bedřich Smetana" -> "smetana";
 // "Josquin des Prez" -> "prez" (the last word is enough to look for).
@@ -114,7 +98,7 @@ function corroboration(name, hints, knownComposers) {
   const ownTitle = String(hints.title || "").replace(/(?<!\p{L})(?:transcr|arr|orch|ed|version|bearb|played|performed)\p{L}*\.?\s+(?:for\s+[^()[\]]*?\s+)?(?:by|von|par)\s+[^()[\]]*/giu, " ");
   if (hasWord(ownTitle, surname) || hasWord(hints.work, surname)) evidence.push("track title");
   const titled = `${hints.title || ""} ${hints.work || ""}`;
-  if (CATALOGUE_OWNERS.some(([pattern, owner]) => owner === surname && pattern.test(titled))) evidence.push("catalogue number");
+  if (catalogueKeys(titled).some(({ system }) => CATALOGUE_OWNERS[system] === surname)) evidence.push("catalogue number");
   if (knownComposers?.has(plain(name))) evidence.push("known composer");
   return evidence;
 }

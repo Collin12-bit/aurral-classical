@@ -33,6 +33,15 @@ test("ranking: catalogue numbers, accents, spellings, slips, and more recordings
   assert.deepEqual(search("goldfinch"), []);
 });
 
+test("ranking: the name a title has in quotes is the work's nickname", async (t) => {
+  const WINTER = "Violin Concerto in F minor, Op. 8 No. 4, RV 297 “Winter”";
+  const { c } = await library(t, [
+    { composer: "Antonio Vivaldi", title: WINTER, by: ["Janine Jansen"] },
+    { composer: "Philip Glass", title: "Winter Music", by: ["Víkingur Ólafsson", "Lavinia Meijer"] },
+  ]);
+  assert.deepEqual(titlesOf(c)("winter"), [WINTER, "Winter Music"]);
+});
+
 test("a rebuild replaces the whole index, and only when the catalogue changed", async (t) => {
   const { c, db, metadata, works } = await library(t);
   const search = titlesOf(c);

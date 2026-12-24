@@ -5,6 +5,7 @@
 // One document per work, movement, owned recording, contributor and album.
 import { transaction } from "../model/database.js";
 import { PERFORMING_ROLES, performerNames, whoPlays } from "../model/contributors.js";
+import { workFacts } from "../model/work-facts.js";
 import { catalogueKeys, fold, keyMatches, parseQuery, skeleton, words } from "./normalize.js";
 
 // skeleton: another spelling of a document's own name; composerSkeleton: of
@@ -69,8 +70,8 @@ export function catalogueStamp(c) {
   // contributor is a person or an ensemble; v5: what entity pages read
   // (a work's form, catalogue number and recordings; a recording's
   // performance, composers, people and movements held); v6: works by their
-  // composer's other spellings.
-  return `v6|${Object.values(row).join("|")}`;
+  // composer's other spellings; v7: what a work's title says of it.
+  return `v7|${Object.values(row).join("|")}`;
 }
 
 // Every resolved display value, read once.
@@ -419,10 +420,11 @@ export function buildDocuments(c) {
     const v = values.get(id) || {};
     const title = workTitle(id);
     const composers = composersOf(id);
+    const facts = workFacts(title, { catalogue: list(v.catalogue), key: text(v.key), nickname: text(v.nickname), form: text(v.form) });
     const facets = [];
     for (const k of composers) facets.push(["composer", k.id, name(k.id)]);
     if (text(v.period)) facets.push(["period", fold(v.period), text(v.period)]);
-    if (text(v.form)) facets.push(["form", fold(v.form), text(v.form)]);
+    if (facts.form) facets.push(["form", fold(facts.form), facts.form]);
     for (const instrument of list(v.instrumentation)) facets.push(["instrument", fold(instrument), instrument]);
     workFacets.set(id, facets);
     const groupsHere = recordingsOf.get(id) || [];
@@ -434,7 +436,7 @@ export function buildDocuments(c) {
       workId: id,
       title,
       subtitle: composers.map((k) => name(k.id)).filter(Boolean).join(", "),
-      detail: [text(v.nickname) && `“${text(v.nickname)}”`, owned ? `${groupsHere.length} recording${groupsHere.length === 1 ? "" : "s"}` : "Not in your library"].filter(Boolean).join(" · "),
+      detail: [text(v.nickname) && !fold(title).includes(fold(v.nickname)) && `“${text(v.nickname)}”`, owned ? `${groupsHere.length} recording${groupsHere.length === 1 ? "" : "s"}` : "Not in your library"].filter(Boolean).join(" · "),
       owned,
       boost: KIND_BOOST.work,
       primary: [title, text(v.nickname), ...list(v.aliases), ...list(v.catalogue)],
@@ -442,7 +444,7 @@ export function buildDocuments(c) {
       composers: composers.map((k) => name(k.id)),
       keys: workKeys.set(id, keysOf(title, list(v.catalogue), list(v.aliases), text(v.nickname))).get(id),
       facets: [...facets, ...dedupeFacets(recordingFacets.filter(([facet]) => facet !== "year" && facet !== "type")), ["owned", owned ? "owned" : "missing", owned ? "In your library" : "Not in your library"]],
-      data: { nickname: text(v.nickname), form: text(v.form), catalogue: list(v.catalogue)[0] || "", date: text(v.date), recordings: groupsHere.length },
+      data: { nickname: facts.nickname, form: facts.form, catalogue: facts.catalogue[0] || "", date: text(v.date), recordings: groupsHere.length },
       sort: { title: sortTitle(v, title), key: sortKey(workKeys.get(id)), date: sortDate(v.date) },
     });
   }

@@ -43,10 +43,13 @@ export function skeleton(word) {
 }
 
 // Catalogue systems, by the prefixes people write. Longer prefixes first.
+// This is the reader for what is shown, searched and sorted, and for whose
+// number a title has. A work's identity reads its number its own way
+// (catalogueSubject in auto-match.js), as it is stored with the work.
 const SYSTEMS = [
   ["bwv", "bwv"], ["buxwv", "buxwv"], ["swv", "swv"], ["hwv", "hwv"], ["fp", "fp"], ["jb", "jb"], ["cd", "cd"], ["z", "z"], ["twv", "twv"], ["wwv", "wwv"], ["rv", "rv"], ["hob", "hob"], ["wab", "wab"],
   ["woo", "woo"], ["kv", "k"], ["k", "k"], ["d", "d"], ["s", "s"], ["sz", "sz"], ["bb", "bb"], ["trv", "trv"],
-  ["fs", "fs"], ["l", "l"], ["kk", "kk"], ["jw", "jw"], ["op", "op"], ["opus", "op"], ["opp", "op"],
+  ["fs", "fs"], ["l", "l"], ["kk", "kk"], ["jw", "jw"], ["m", "m"], ["th", "th"], ["wq", "wq"], ["op", "op"], ["opus", "op"], ["opp", "op"],
 ];
 const PREFIX = SYSTEMS.map(([written]) => written).sort((a, b) => b.length - a.length).join("|");
 const ROMAN = "(?:x{0,3})(?:ix|iv|v?i{0,3})";
@@ -58,6 +61,8 @@ const NUMBERED = new RegExp(
   "giu",
 );
 const SYSTEM = new Map(SYSTEMS);
+// "Symphony in D: 2. Andante", "Suite in D 2. Air": a key and a movement.
+const KEY_BEFORE = /(?<!\p{L})(?:in|en)\s+$/iu;
 // A bare second number counts only after a system that has them: "Op. 27 2"
 // is op. 27 no. 2, but "BWV 1007 2" is not a piece of BWV 1007.
 const SUBNUMBERED = new Set(["op", "hob", "woo", "s", "d", "k"]);
@@ -79,6 +84,7 @@ export function catalogueKeys(text) {
     // A one-letter catalogue needs its dot or a space and a number of more
     // than one digit, so "D major" or "S 1" in a title never reads as one.
     if (written.length === 1 && !/^[a-z]\.\s*\d|^[a-z]\s*\d{2}/i.test(match[0])) continue;
+    if (written === "d" && match[2].length < 3 && KEY_BEFORE.test(source.slice(0, match.index))) continue;
     if (found.some((item) => match.index < item.end && match.index + match[0].length > item.start)) continue;
     let sub = match[3]?.toLowerCase() || "";
     if (sub && !SUBNUMBERED.has(system)) {

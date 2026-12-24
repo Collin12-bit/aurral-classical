@@ -222,11 +222,10 @@ waiting on anyone; the [admin page](#admin-page) lists its album, to send it to 
 
 Each work the catalogue knows has a page (lklynet/aurral#3011). The **By work** tab's headings link to it.
 
-- **The work**: its composer, title, catalogue number, date and number of
-  movements, a link to its [composer's page](#composer-pages), and **Play** for
-  your recording of it. Under that, the start of its
-  [introduction](#introductions), with **More** for the rest and what the catalogue
-  knows of it.
+- **The work**: its composer, title, catalogue number and number of movements, a
+  link to its [composer's page](#composer-pages), and **Play** for your recording of
+  it. Under that, the start of its [introduction](#introductions), with **More** for
+  the rest and the work's catalogue numbers, key, form and period.
 - **Your pick**, when there is one, with its cover: the recording you chose, or
   the **Household pick** an admin chose for everyone.
 - **In your Library**: a few of your other recordings of it, each with its

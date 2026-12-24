@@ -26,6 +26,7 @@ rules a change must keep.
 | `src/model/people-pages.js`, `src/model/performers.js` | Performer pages (`people/…`), and the sections on an Aurral artist page (`sections.artist`); who performs on the recordings in the Library |
 | `src/model/go-to-work.js` | **Go to work** in a track's menu |
 | `src/model/home-pages.js`, `src/model/forms.js` | The home page (`home`) and its lists of composers and forms (`browse/…`); a work's form, from its title unless the catalogue has one |
+| `src/model/work-facts.js` | A work's catalogue numbers, key, nickname and form, read from its title when shown unless the catalogue has its own |
 | `src/model/search.js`, `src/search/engine.js`, `src/search/normalize.js` | Aurral's search (`search`): works and composers from an index the model worker rebuilds; a search only reads it, and reads what a result says from the catalogue |
 | `src/model/composer-dates.js` | The background lookup of when each composer lived |
 | `src/model/introductions.js`, `src/wikimedia.js` | The background lookup of each work's introduction, and its client for Wikidata and Wikipedia |

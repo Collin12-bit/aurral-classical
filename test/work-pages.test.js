@@ -365,6 +365,36 @@ test("related works: the composer's other works you own, with how many recording
   );
 });
 
+test("related works: then the same form by other composers", async (t) => {
+  const { page, base } = await setup(t);
+  for (const [id, composer, title] of [
+    [720, "Johannes Brahms", "Symphony No. 1 in C minor, Op. 68"],
+    [721, "Antonín Dvořák", "Sinfonie Nr. 8 G-Dur, op. 88"],
+    [722, "Johannes Brahms", "Violin Concerto in D major, Op. 77"],
+  ]) {
+    const album = await tagAlbum(path.join(base.libraryFolder, String(id)), {
+      id,
+      title,
+      artist: "Royal Concertgebouw Orchestra",
+      tracks: ["I. Allegro", "II. Andante"].map((movement) => ({
+        title: `${title}: ${movement}`,
+        composer: [composer],
+        work: title,
+      })),
+    });
+    await plugin.albumGroups({ ...base, user: ADMIN, album });
+  }
+  await waitForModel();
+  const answer = await plugin.page(page());
+  assert.deepEqual(pageProblems(answer), []);
+  assert.deepEqual(
+    sectionOf(answer, "related")
+      .items.map((item) => item.title)
+      .sort(),
+    ["Sinfonie Nr. 8 G-Dur, op. 88", "Symphony No. 1 in C minor, Op. 68"],
+  );
+});
+
 test("related works leave out this work and any work standing twice under one title", async (t) => {
   const { page, base, work, folders } = await setup(t);
   // The Fifth again, credited to another spelling of its composer: a
@@ -634,6 +664,9 @@ test("a description: its first paragraph under the header, all of it with the fa
   assert.deepEqual(pageProblems(about), []);
   assert.equal(about.sections[0].body, description);
   assert.deepEqual(about.sections[0].items, [
+    { label: "Catalogue", value: "Op. 67" },
+    { label: "Key", value: "C minor" },
+    { label: "Form", value: "Symphonies" },
     { label: "Period", value: "Classical, Romantic" },
     { label: "Movements", value: "4" },
   ]);

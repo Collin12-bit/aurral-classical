@@ -19,11 +19,13 @@ import {
   clip,
   workData,
 } from "./presentation.js";
-import { fold } from "../search/normalize.js";
+import { catalogueKeys, fold } from "../search/normalize.js";
 import { applyAdminMutation } from "./admin-changes.js";
 import { hasOwnedWork, readComposer, withRecordings } from "./composers.js";
 import { periodName, periodsOf } from "./periods.js";
+import { formOf } from "./forms.js";
 import { isPerformer } from "./performers.js";
+import { workFacts } from "./work-facts.js";
 import { LICENCE, introductionOf } from "./introductions.js";
 import {
   aboutPageKey,
@@ -193,10 +195,12 @@ export function readWork(c, workId, user) {
       ),
     },
     recordings,
-    catalogue: list(field(workId, "catalogue")),
+    ...workFacts(data.work.title, {
+      catalogue: list(field(workId, "catalogue")),
+      key: one(field(workId, "key")),
+      form: one(field(workId, "form")),
+    }),
     date: one(field(workId, "date")),
-    key: one(field(workId, "key")),
-    form: one(field(workId, "form")),
     // The catalogue's own, else the composer's.
     period:
       one(field(workId, "period")) ||
@@ -439,6 +443,25 @@ const findRecording = (recordings, id) =>
       entry.releases.some((release) => release.realizationId === id),
   );
 
+// The works of a form, by their titles or what the catalogue has for them.
+const TITLES = `SELECT t.target_id AS id,t.value AS title,f.value AS form FROM
+  (SELECT r.target_id,a.value FROM field_resolution r JOIN assertion a ON a.id=r.assertion_id JOIN entity e ON e.id=r.target_id AND e.kind='work' AND e.deleted_at IS NULL WHERE r.field='title') t
+  LEFT JOIN (SELECT r.target_id,a.value FROM field_resolution r JOIN assertion a ON a.id=r.assertion_id WHERE r.field='form') f ON f.target_id=t.target_id`;
+const parsed = (value) => {
+  const read = value == null ? "" : JSON.parse(value);
+  return typeof read === "string" ? read : "";
+};
+const formOfWork = (c, workId) => {
+  const row = c.db.prepare(`${TITLES} WHERE t.target_id=?`).get(workId);
+  return row ? formOf(parsed(row.title), parsed(row.form)) : "";
+};
+const worksOfForm = (c, form) =>
+  c.db
+    .prepare(TITLES)
+    .all()
+    .filter((row) => formOf(parsed(row.title), parsed(row.form)) === form)
+    .map((row) => row.id);
+
 // Other works you own: the composer's first, then works of the same form by
 // others, each with how many recordings of it you have.
 const RELATED = 4;
@@ -458,19 +481,15 @@ function relatedWorks(c, metadata, workId, credits) {
         )
         .all(workId, ...composers)
     : [];
-  const form = c.db
-    .prepare(
-      "SELECT a.value FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id WHERE f.target_id=? AND f.field='form'",
-    )
-    .get(workId)?.value;
+  const form = formOfWork(c, workId);
   const byForm = form
     ? c.db
         .prepare(
-          `${owned} (SELECT f.target_id FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id WHERE f.field='form' AND a.value=?)
+          `${owned} (SELECT value FROM json_each(?))
            ${composers.length ? `AND r.work_id NOT IN (SELECT target_id FROM credit WHERE role='composer' AND state='active' AND contributor_id IN (${composers.map(() => "?").join(",")}))` : ""}
            GROUP BY r.work_id ORDER BY n DESC,r.work_id LIMIT ${RELATED * 4}`,
         )
-        .all(workId, form, ...composers)
+        .all(workId, JSON.stringify(worksOfForm(c, form)), ...composers)
     : [];
   const composerOf = c.db.prepare(
     "SELECT contributor_id FROM credit WHERE target_id=? AND role='composer' AND state='active' ORDER BY position,id LIMIT 1",
@@ -671,15 +690,20 @@ const SHORT_LIST = 6;
 export function buildWorkPage(data, user, { actions = new Set() } = {}) {
   const ctx = context(data, user, actions);
   const { work, recordings, picked, lead, positions } = ctx;
+  const titled = catalogueKeys(work.title).map(({ key }) => key);
   const catalogue = data.catalogue?.find(
-    (number) => !` ${words(work.title)} `.includes(` ${words(number)} `),
+    (number) =>
+      !` ${words(work.title)} `.includes(` ${words(number)} `) &&
+      !catalogueKeys(number).some(({ key }) => titled.includes(key)),
   );
   // The (first) composer's page.
   const composerPage = work.credits.find((credit) => credit.page)?.page;
   const header = headerOf(ctx, {
     detail: fit(
       [
-        work.nickname && `“${work.nickname}”`,
+        work.nickname &&
+          !words(work.title).includes(words(work.nickname)) &&
+          `“${work.nickname}”`,
         catalogue,
         fit(data.date, 40),
         ctx.movements > 1 ? plural(ctx.movements, "movement") : null,
@@ -1127,9 +1151,7 @@ export async function workPage(input, { declared = [] } = {}) {
   }
   if (!data) return null;
   if (key.view === "about")
-    return data.work.description?.trim() || data.catalogue.length
-      ? buildAboutPage(data, user)
-      : null;
+    return data.work.description?.trim() ? buildAboutPage(data, user) : null;
   data = await addPictures(
     input,
     data,

@@ -108,8 +108,18 @@ function formInPart(text) {
   return found?.key || "";
 }
 
-// The form key of a work, or "": `stored` is the catalogue's own.
+// The form key of a work, or "": `stored` is the catalogue's own. Lists ask
+// for every work in the Library, so what a title says is kept.
+const read = new Map();
 export function formOf(title, stored = "") {
+  const key = `${stored || ""}\n${title || ""}`;
+  if (!read.has(key)) {
+    if (read.size >= 20_000) read.clear();
+    read.set(key, readForm(title, stored));
+  }
+  return read.get(key);
+}
+function readForm(title, stored) {
   const text = String(title || "").replace(QUOTED, " ");
   return (stored && formIn(stored)) || formIn(text.replace(BRACKETED, " ")) || [...text.matchAll(BRACKETED)].map((part) => formIn(part[1])).find(Boolean) || "";
 }
