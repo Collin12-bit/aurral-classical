@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { tempFolders, emptyMusicBrainz } from "./helpers.js";
 import { tagAlbum, fifth } from "./library-album.js";
-import plugin, { waitForModel } from "../src/index.js";
+import plugin, { makeContext, modelJobs, waitForModel } from "../src/index.js";
 import { PAGE_ACTIONS } from "../src/page-actions.js";
 import { pageProblems } from "./page-schema.js";
 import { LIMITS, workPageKey } from "../src/model/work-pages.js";
@@ -35,8 +35,8 @@ async function setup(t) {
 
 const sectionOf = (page, id) => page.sections.find((section) => section.id === id);
 
-test("only an admin sees the admin page, and only with the catalogue made", async (t) => {
-  const { page, folders } = await setup(t);
+test("only an admin sees the admin page", async (t) => {
+  const { page } = await setup(t);
   assert.equal(await plugin.page(page(LISTENER)), null);
   assert.equal(await plugin.page(page({ id: 3 })), null, "no role, no page");
   const answer = await plugin.page(page());
@@ -50,11 +50,37 @@ test("only an admin sees the admin page, and only with the catalogue made", asyn
   assert.match(facts["Last album read"], /^\d{4}-\d{2}-\d{2}$/);
   // Nothing undecided, out of a work or overridden: no lists.
   assert.deepEqual(answer.sections.map((section) => section.id), ["catalogue"]);
-  // No catalogue yet: not found.
+});
+
+test("before there is a catalogue the admin page says what it waits for, and what went wrong", async (t) => {
+  const { page, base, folders } = await setup(t);
   const empty = await tempFolders();
   t.after(() => fs.rm(empty.root, { recursive: true, force: true }));
-  assert.equal(await plugin.page({ ...page(), dataFolder: empty.dataFolder }), null);
-  assert.ok(folders);
+  const early = { ...page(), dataFolder: empty.dataFolder };
+  assert.equal(await plugin.page({ ...early, user: LISTENER }), null);
+  const waiting = await plugin.page(early);
+  assert.deepEqual(pageProblems(waiting), []);
+  assert.deepEqual(waiting.sections.map((section) => section.id), ["waiting"]);
+  assert.match(waiting.sections[0].body, /isn't made yet\. Without Aurral API access/);
+  assert.match((await plugin.page({ ...early, api: { url: "http://aurral.test/api", key: "k" } })).sections[0].body, /starting within 15 minutes/);
+  // An admin finds it from the home page.
+  assert.ok(sectionOf(await plugin.page({ ...early, page: "home" }), "admin"));
+
+  // A catalogue that can't be opened: the background work stops, and says so.
+  const file = path.join(folders.dataFolder, "model", "classical.sqlite");
+  for (const end of ["-wal", "-shm"]) await fs.rm(`${file}${end}`, { force: true });
+  await fs.writeFile(file, "not a database ".repeat(100));
+  await assert.rejects(modelJobs(makeContext(base), { budgetMs: 5000 }), /not a database/);
+  const broken = await plugin.page(page());
+  assert.deepEqual(pageProblems(broken), []);
+  assert.deepEqual(broken.sections.map((section) => section.id), ["trouble", "waiting"]);
+  assert.match(sectionOf(broken, "trouble").body, /^On \d{4}-\d\d-\d\d, with: file is not a database/);
+  await assert.rejects(plugin.test({ ...base, user: ADMIN }), /background work stopped with: file is not a database/);
+  // Once a run ends well there is nothing to say.
+  await fs.rm(file);
+  await modelJobs(makeContext(base), { budgetMs: 5000, crawl: false });
+  const { sections } = await plugin.page(page());
+  assert.ok(!sections.some((section) => ["trouble", "waiting"].includes(section.id)));
 });
 
 test("a record of the plugin's own that can't be read is said on the admin page and by Test", async (t) => {

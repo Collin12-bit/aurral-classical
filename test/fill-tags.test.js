@@ -170,15 +170,17 @@ test("Tag as classical after a fill keeps its tags on undo, and Remove brings no
   assert.deepEqual(readValues(file, FIELDS), before);
 });
 
-test("filled-in values are no evidence for album scans; a person's own are", async (t) => {
-  const { ctx, file, fill, libraryFolder } = await setup(t);
+for (const extension of ["flac", "mp3", "m4a"]) test(`filled-in values are no evidence for album scans; a person's own are (${extension})`, async (t) => {
+  const { ctx, file, fill, libraryFolder } = await setup(t, { extensions: [extension] });
   const listed = { path: file, title: "Track 1", albumId: "7" };
   const roots = [await fs.realpath(libraryFolder)];
   const before = await scanFile(listed, roots);
   await writeFill(ctx, (await fill()).id);
   assert.deepEqual((await scanFile(listed, roots, undefined, ownFills(ctx))).hints, before.hints);
-  await writeTags(file, { conductor: ["Carlos Kleiber"] });
-  assert.equal((await scanFile(listed, roots, undefined, ownFills(ctx))).hints.conductor, "Carlos Kleiber");
+  await writeTags(file, { conductor: ["Carlos Kleiber"], performers: ["Martha Argerich (piano)", "Wiener Philharmoniker"] });
+  const { hints } = await scanFile(listed, roots, undefined, ownFills(ctx));
+  assert.equal(hints.conductor, "Carlos Kleiber");
+  assert.deepEqual(hints.performers, ["Martha Argerich (piano)", "Wiener Philharmoniker"]);
 });
 
 test("a lookup MusicBrainz can't answer waits, and goes on where it stopped", async (t) => {

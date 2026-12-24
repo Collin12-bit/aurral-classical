@@ -153,9 +153,20 @@ test("conductor, performer and artist ID tags are read in each format that has t
     }
     const tags = readTags(file);
     assert.equal(tags.conductor, "Claudio Abbado", ext);
-    // PERFORMER is a Vorbis comment; other formats have no such field.
     assert.deepEqual(tags.performers, ext === "flac" ? ["Maurizio Pollini (piano)", "Wiener Philharmoniker"] : [], ext);
     assert.deepEqual(tags.artistMbids, ext === "flac" ? ["id-1", "id-2"] : [], ext);
+  }
+  // Who plays, in the other formats' own ways; not who else a file credits.
+  for (const [ext, version] of [["mp3", 4], ["mp3", 3], ["m4a"], ["opus"]]) {
+    const file = await copyFixture(`sine.${ext}`, path.join(folders.libraryFolder, `players-${version}.${ext}`));
+    if (version) {
+      const f = File.createFromPath(file);
+      f.getTag(TagTypes.Id3v2, true).version = version;
+      f.save();
+      f.dispose();
+    }
+    await writeTags(file, { performers: ["Maurizio Pollini (piano)", "Wiener Philharmoniker", "Rainer Brock (producer)", "Günter Hermanns (recording engineer)"] });
+    assert.deepEqual(readTags(file).performers, ["Maurizio Pollini (piano)", "Wiener Philharmoniker"], `${ext} ${version ?? ""}`);
   }
   const plain = readTags(await copyFixture("sine.flac", path.join(folders.libraryFolder, "plain.flac")));
   assert.deepEqual([plain.conductor, plain.performers], ["", []]);
@@ -550,6 +561,54 @@ test("files with no evidence of being classical are left alone, unless an admin 
   assert.equal(readTags(file).artist, "Berliner Philharmoniker, Herbert von Karajan");
   await act("tag-album", input({ user: { id: 1, role: "admin" }, album: { title: "Unsure", tracks: [{ path: file }] } }));
   assert.equal(readTags(file).artist, EXPECTED_ARTIST);
+});
+
+test("a song isn't classical for its composer's dates alone, unless they are early", async () => {
+  // Berlin and Porter were born before 1900 too.
+  const tagged = async (born, type) => {
+    const entities = symphonyEntities();
+    entities["artist:beet"]["life-span"] = { begin: born };
+    entities["work:sym5"].type = type;
+    globalThis.fetch = fakeFetch({ entities });
+    const folder = path.join(folders.libraryFolder, `${born}-${type}`);
+    const file = await copyFixture("sine.flac", path.join(folder, "01.flac"));
+    await fs.rm(path.join(folders.dataFolder, "mb-cache"), { recursive: true, force: true });
+    await plugin.scheduled(input());
+    return readTags(file).artist === EXPECTED_ARTIST;
+  };
+  assert.equal(await tagged("1888-05-11", "Song"), false);
+  assert.equal(await tagged("1888-05-11", null), true);
+  assert.equal(await tagged("1797-01-31", "Song"), true);
+});
+
+test("tagging and removing tags are for admins, whatever Aurral lets through", async () => {
+  const file = await copyFixture("sine.flac", path.join(folders.libraryFolder, "guarded.flac"));
+  const before = await fs.readFile(file);
+  const album = { id: 1, title: "Guarded", tracks: [{ path: file }] };
+  const artist = { id: 1, name: "Ludwig van Beethoven", albums: [] };
+  for (const user of [{ id: 2, role: "user" }, undefined])
+    for (const [name, target] of [["tag-album", { album }], ["untag-album", { album }], ["tag-artist", { artist }]])
+      await assert.rejects(plugin.actions[name](input({ user, ...target })), /Only an admin/, name);
+  assert.deepEqual(await fs.readFile(file), before);
+});
+
+test("an album too large to look up in one run is tagged as far as it got, and the next run goes on", async () => {
+  const { applyRequest, requestTags } = await import("../src/tag-requests.js");
+  const files = [];
+  for (const n of [1, 2, 3]) files.push(await copyFixture("sine.flac", path.join(folders.libraryFolder, "box", `0${n}.flac`)));
+  const context = makeContext(input());
+  // Time runs out while the second file is looked up.
+  let asked = 0;
+  const resolve = context.resolver.resolve.bind(context.resolver);
+  const until = { valueOf: () => (asked >= 2 ? 0 : Infinity) };
+  context.resolver.resolve = (...args) => (asked++, resolve(...args));
+  const planned = await requestTags(context, files, { mode: "tag", what: "Box", actor: { id: 1 }, until });
+  assert.ok(planned.notes.includes("1 left for lack of time: choose it again to go on"), planned.notes.join());
+  assert.match((await applyRequest(context, planned.id, { id: 1 })).message, /^Box: 2 tagged/);
+  assert.deepEqual(files.map((file) => readTags(file).artist === EXPECTED_ARTIST), [true, true, false]);
+  const user = { id: 1, role: "admin" };
+  await plugin.actions["tag-album"](input({ user, album: { id: 1, title: "Box", tracks: files.map((file) => ({ path: file })) } }));
+  assert.ok(files.every((file) => readTags(file).artist === EXPECTED_ARTIST));
 });
 
 test("soundtracks and Christmas albums are never tagged, even by Tag as classical", async () => {

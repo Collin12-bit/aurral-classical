@@ -29,9 +29,10 @@ const plain = (value) =>
 const clean = (value) => String(value || "").trim().replace(/\s+/g, " ");
 
 const PARTS = /\s*;\s*|\s+\/\s+|\s+[—–-]\s+/;
+// In other alphabets too: 交響楽団, 合唱団, 四重奏団, 교향악단, оркестр, хор.
 export const ENSEMBLE =
-  /\b(orchestr\w*|orchester|orkest\w*|philharmoni\w*|symphon\w*|sinfoni\w*|ensemble\w*|quartet\w*|quartett\w*|quatuor|quintet\w*|trio|choir\w*|chor\w*|coro|chorus|consort\w*|singers|players|soloists|camerata|academy|academie|akademie|band|cappella|capella|kammer\w*|virtuos\w*|musici|baroque|collegium|concerto|concert|staatskapelle|gewandhaus\w*|opera|operas|oper|cellists|brass|strings|voices)\b/i;
-export const LIST = /,|&|\s(?:and|und|et|e|y|with|feat\.?|featuring)\s/i;
+  /\b(orchestr\w*|orchester|orkest\w*|philharmoni\w*|symphon\w*|sinfoni\w*|ensemble\w*|quartet\w*|quartett\w*|quatuor|quintet\w*|trio|choir\w*|chor\w*|coro|chorus|consort\w*|singers|players|soloists|camerata|academy|academie|akademie|band|cappella|capella|kammer\w*|virtuos\w*|musici|baroque|collegium|concerto|concert|staatskapelle|gewandhaus\w*|opera|operas|oper|cellists|brass|strings|voices)\b|楽団|乐团|樂團|オーケストラ|フィルハーモニ|合唱|重奏[団团團]|アンサンブル|관현악|교향악|악단|합창|оркестр|филармони|симфони|ансамбл|квартет|(?<!\p{L})хор(?!\p{L})/iu;
+export const LIST = /[,&、，；]|\s(?:and|und|et|e|y|with|feat\.?|featuring)\s/i;
 const NAME = /^[\p{Lu}][\p{L}'’.-]*(?:\s+(?:[\p{Lu}][\p{L}'’.-]*|van|von|der|den|de|des|da|di|du|del|della|la|le|y|zu|ten|ter|af))*$/u;
 
 // Whose works a catalogue numbers, for the systems tied to one composer.

@@ -66,12 +66,15 @@ artist you requested the album from; the plugin gives them the whole credit too.
 **Only classical music is tagged.** A track needs a Work with a composer, nothing
 saying it isn't classical (a soundtrack, musical, Christmas, pop, jazz or crossover
 genre, or a listed non-classical artist), and something saying it is (a classical
-genre or Work type, a composer born before 1900, or a classical performer). When in
+genre or Work type, a composer born before 1900 (1870 for a song), or a classical performer). When in
 doubt, nothing changes.
 
 **Nothing else is touched.** Only those tags change; every other tag, cover art and
 the audio stay as they are. The plugin edits a copy and swaps it in, so a crash never
-leaves half a file. FLAC, MP3, M4A, Ogg and Opus are supported.
+leaves half a file. FLAC, MP3, M4A, Ogg and Opus are supported; other files (WAV, AIFF,
+APE, WavPack, DSF, WMA) are never tagged, but still show in **By work**. A file that is
+hard-linked elsewhere, as for seeding, keeps its old tags there: the tagged one becomes a
+file of its own and takes its own space.
 
 **Only Aurral's Library folder is tagged.** Files in Aurral's read-only folders are
 never written, by automatic tagging or by the menu items; they're skipped as

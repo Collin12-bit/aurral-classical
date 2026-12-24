@@ -209,7 +209,10 @@ test("before the Library is read, home says so", async (t) => {
   t.after(() => fs.rm(folders.root, { recursive: true, force: true }));
   const page = await plugin.page({ settings: {}, ...folders, hostFeatures: ["pages"], user: ADMIN, page: "home" });
   assert.deepEqual(pageProblems(page), []);
-  assert.deepEqual(page.sections.map((section) => section.id), ["empty"]);
+  // An admin can still open the admin page, which says what it waits for.
+  assert.deepEqual(page.sections.map((section) => section.id), ["empty", "admin"]);
+  const listener = await plugin.page({ settings: {}, ...folders, hostFeatures: ["pages"], user: { ...ADMIN, role: "user" }, page: "home" });
+  assert.deepEqual(listener.sections.map((section) => section.id), ["empty"]);
 });
 
 test("browse by period: its composers A to Z, one between two periods in both, one nothing places in none", async (t) => {

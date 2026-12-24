@@ -300,6 +300,11 @@ const readModelTags = (file) => {
   }
 };
 
+// Who plays was read only from FLAC and Ogg files before 4.0.0; other files
+// read then are opened once more.
+const PLAYERS_READ = 1;
+const OTHER_FILES = /\.(?:mp3|m4a|mp4)$/i;
+const readBefore = (evidence) => !OTHER_FILES.test(evidence.observedRealPath || "") || evidence.players === PLAYERS_READ;
 // Aurral's own values a reused reading must still agree with.
 const LISTED = ["title", "albumId", "trackNumber", "discNumber", "recordingMbid"];
 const REUSED = Symbol("reused");
@@ -326,7 +331,7 @@ export async function scanFile(file, roots, prior, withoutFills = async (_, tags
   // Nothing wrote to the file since the last scan read it, and Aurral still
   // lists it the same way: what that scan read still holds, so the file is
   // not opened again. A rescan of an unchanged album only stats its files.
-  if (unchanged && prior.hints && !prior.hints.tagsUnreadable && prior.ctimeMs != null && LISTED.every((key) => prior[key] === file[key]))
+  if (unchanged && prior.hints && !prior.hints.tagsUnreadable && prior.ctimeMs != null && readBefore(prior) && LISTED.every((key) => prior[key] === file[key]))
     return { ...prior, ...file, ino: before.ino, durationMs: prior.durationMs, [REUSED]: true };
   const parsed = readModelTags(real);
   const tags = parsed ? await withoutFills(real, parsed) : emptyTags();
@@ -339,7 +344,7 @@ export async function scanFile(file, roots, prior, withoutFills = async (_, tags
   const kept = !parsed && prior?.hints && prior.observedRealPath === real ? prior : null;
   const durationMs = tags.durationMs || file.durationMs || kept?.durationMs;
   if (!Number.isSafeInteger(durationMs) || durationMs <= 0) throw new Error("Missing track duration");
-  const observed = { observedRealPath: real, size: after.size, mtimeMs: after.mtimeMs, ino: after.ino, ctimeMs: after.ctimeMs, durationMs };
+  const observed = { observedRealPath: real, size: after.size, mtimeMs: after.mtimeMs, ino: after.ino, ctimeMs: after.ctimeMs, durationMs, ...(OTHER_FILES.test(real) && { players: PLAYERS_READ }) };
   if (kept)
     return {
       ...file,

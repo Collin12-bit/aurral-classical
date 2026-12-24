@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { isAudioPath, readValues } from "./tags.js";
+import { isAudioPath, isOtherAudio, readValues } from "./tags.js";
 import { allowedPath, describeStats, withTagging } from "./tagger.js";
 
 export const MODES = { tag: "Tag as classical", restore: "Remove classical tags", clear: "Clear classical tags" };
@@ -86,24 +86,32 @@ export function waitingRequest(ctx, target) {
   return listRequests(ctx).find((request) => request.target === target && request.state === "waiting") || null;
 }
 
-// Plans `mode` ("tag", "restore" or "clear") for `paths`; writes nothing.
-export async function requestTags(ctx, paths, { mode, what, actor, target = null }) {
+// Plans `mode` ("tag", "restore" or "clear") for `paths`; writes nothing. Past
+// `until` it plans no more files, so there is time to write those it has: at
+// one request a second, a large box set takes longer than an action may.
+// MusicBrainz's answers are kept, so the next run soon gets further.
+export async function requestTags(ctx, paths, { mode, what, actor, target = null, until = Infinity }) {
   if (!MODES[mode]) throw new Error("Unknown tag request");
   if (!paths.length) return { message: mode === "tag" ? `No files to tag in ${what}` : `No files in ${what}` };
   const plan = [];
   const outside = new Set();
   let unreachable = false;
+  let left = 0;
   const stats = await withTagging(
     ctx,
     async (session) => {
-      for (const file of paths) {
+      for (const [at, file] of paths.entries()) {
+        if (Date.now() >= until) {
+          left = paths.length - at;
+          break;
+        }
         // Files in Aurral's read-only folders (outside the Library folder)
         // are planned from the paths Aurral gave, so they can be previewed
         // and grouped by work; they are never written.
         const inside = await allowedPath(ctx, file);
         const real = inside || (await fsp.realpath(file).catch(() => null));
         if (!real || !isAudioPath(real)) {
-          plan.push({ file, status: "skipped", reason: real ? "not an audio file" : "file not found" });
+          plan.push({ file, status: "skipped", reason: real ? (isOtherAudio(real) ? `${path.extname(real).slice(1).toUpperCase()} files can't be tagged` : "not an audio file") : "file not found" });
           continue;
         }
         if (!inside) outside.add(real);
@@ -134,6 +142,7 @@ export async function requestTags(ctx, paths, { mode, what, actor, target = null
     edited && `${edited} tag${edited === 1 ? "" : "s"} changed since left as ${edited === 1 ? "it is" : "they are"}`,
     ...Object.entries(reasons).map(([reason, n]) => `${n} skipped (${reason})`),
     unreachable && "MusicBrainz couldn't be reached, so the rest wait",
+    left && `${left} left for lack of time: choose it again to go on`,
   ].filter(Boolean);
   if (!changing) return { message: `${what}: nothing to write${notes.length ? ` (${notes.join(", ")})` : ""}.`.slice(0, 500) };
   const request = { id: randomUUID(), mode, what, target, actor: String(actor?.id ?? ""), createdAt: Date.now(), state: "waiting", files };

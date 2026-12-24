@@ -272,7 +272,7 @@ export async function homePage(input) {
     portraitsByName(input.api, people.filter((person) => !person.mbid), waitMs),
   ]);
   const portrait = (person) => portraits.get(person.mbid) || named.get(person.id) || undefined;
-  if (home) return buildHome(data, { covers, portrait, admin: Boolean(c) && user.role === "admin" });
+  if (home) return buildHome(data, { covers, portrait, admin: user.role === "admin" });
   if (key.view === "browse-performers") {
     const { title, one } = PERFORMERS[key.list];
     const { detail, turns } = pageOf(key.number, data.total, { what: title, one, pageKey: (to) => browsePerformersPageKey(key.list, to) });

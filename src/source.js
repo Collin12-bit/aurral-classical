@@ -923,14 +923,18 @@ const KEEP_DOWNLOADS_MS = 2 * 24 * 60 * 60_000;
 // How long a just-queued file may be missing from slskd's transfers.
 export const MISSING_GRACE_MS = 2 * 60_000;
 
-// An unfinished download of exactly these files, if there is one. Records
-// older than two days are cleared out on the way.
+// When a download was last known to be going: one waiting its turn in slskd's
+// queue can take days.
+const lastSeen = (record) => Math.max(record.startedAt || 0, record.progressAt || 0);
+
+// An unfinished download of exactly these files, if there is one. Records of
+// nothing going for two days are cleared out on the way.
 async function findDownload(ctx, key) {
   const dir = downloadsDir(ctx);
   for (const name of await fs.readdir(dir).catch(() => [])) {
     if (!name.endsWith(".json")) continue;
     const record = await readJson(path.join(dir, name), null);
-    if (!record || Date.now() - (record.startedAt || 0) > KEEP_DOWNLOADS_MS) {
+    if (!record || Date.now() - lastSeen(record) > KEEP_DOWNLOADS_MS) {
       await fs.rm(path.join(dir, name), { force: true });
       continue;
     }

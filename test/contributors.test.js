@@ -83,6 +83,15 @@ test("tags name who plays: performers with instruments, a conductor, ensembles b
   assert.deepEqual(role({ artist: "Alicia de Larrocha", performers: ["Alicia De Larrocha (piano)"] }).map(([name]) => name), ["Alicia De Larrocha"]);
   // The one whose catalogue numbers the piece arranged it.
   assert.deepEqual(role({ title: "Symphony No. 1, S464/1: I. Adagio molto", artist: "Ludwig van Beethoven — Franz Liszt — Leslie Howard", composer: ["Ludwig van Beethoven"] }).map(([name]) => name), ["Leslie Howard"]);
+  // Names in scripts without capital letters, and ensembles in them.
+  for (const [artist, expected] of [
+    ["小澤征爾、サイトウ・キネン・オーケストラ", [["小澤征爾", "performer"], ["サイトウ・キネン・オーケストラ", "orchestra"]]],
+    ["内田光子, 小澤征爾", [["内田光子", "performer"], ["小澤征爾", "performer"]]],
+    ["정명훈, 서울시립교향악단", [["정명훈", "performer"], ["서울시립교향악단", "orchestra"]]],
+    ["Святослав Рихтер, Государственный симфонический оркестр СССР", [["Святослав Рихтер", "performer"], ["Государственный симфонический оркестр СССР", "orchestra"]]],
+    ["東京混声合唱団", [["東京混声合唱団", "choir"]]],
+  ])
+    assert.deepEqual(role({ artist }).map(([name, , r]) => [name, r]), expected);
   // Without a role in the tags, a person simply performs.
   assert.deepEqual(role({ artist: "Glenn Gould" }), [["Glenn Gould", "person", "performer", null]]);
 });

@@ -107,3 +107,24 @@ test("retries stop before a wait that would end past the deadline", async () => 
   assert.equal(calls, 1, "the 2-second retry wait would pass the deadline");
   assert.ok(Date.now() - started < 500);
 });
+
+test("the lookups of someone waiting go ahead of background ones, which still go on", async () => {
+  const order = [];
+  const make = (name, ahead) => {
+    const mb = new MusicBrainz({ settings: {}, dataFolder: folders.dataFolder, fetchImpl: async () => (order.push(name), ok({})), intervalMs: 50 });
+    mb.throttle.ahead = ahead;
+    return mb;
+  };
+  const [background, person] = [make("background", false), make("person", true)];
+  const run = async (mb, n) => {
+    for (let i = 0; i < n; i++) await mb.get("work", `${mb.throttle.ahead}-${i}`);
+  };
+  const going = run(background, 8);
+  while (order.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+  const before = order.length;
+  await run(person, 6);
+  // At most the one that had begun gets in between.
+  assert.ok(order.slice(before).filter((name) => name === "background").length <= 1, order.join(" "));
+  await going;
+  assert.equal(order.filter((name) => name === "background").length, 8);
+});

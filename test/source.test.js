@@ -468,6 +468,24 @@ test("a transfer with no progress for 15 minutes counts as failed; progress keep
   assert.ok(state.requests.some((r) => r.method === "DELETE" && r.route === `/transfers/downloads/${encodeURIComponent(result.data.username)}/t1`));
 });
 
+test("a download that waits days for its turn in slskd isn't forgotten when another starts", async () => {
+  const [result] = await plugin.downloadSource.search(input({ track: request }));
+  const directory = path.join(folders.root, "stage");
+  const started = await plugin.downloadSource.download(input({ result, directory }));
+  const file = path.join(folders.dataFolder, "downloads", `${started.pending}.json`);
+  const record = JSON.parse(await fs.readFile(file, "utf8"));
+  await fs.writeFile(file, JSON.stringify({ ...record, startedAt: Date.now() - 4 * 86_400_000 }));
+  state.transfers = () => [{ id: "t1", filename: result.data.files[0].filename, state: "Queued, Locally", bytesTransferred: 0 }];
+  assert.deepEqual(await plugin.downloadSource.status(input({ id: started.pending, directory })), { done: false });
+  const other = { ...result, data: result.data.alternates[0] };
+  await plugin.downloadSource.download(input({ result: other, directory }));
+  assert.deepEqual(await plugin.downloadSource.status(input({ id: started.pending, directory })), { done: false });
+  // One nothing was heard of for as long is cleared out.
+  await fs.writeFile(file, JSON.stringify({ ...record, startedAt: Date.now() - 4 * 86_400_000, progressAt: Date.now() - 3 * 86_400_000 }));
+  await plugin.downloadSource.download(input({ result, directory }));
+  await assert.rejects(fs.access(file));
+});
+
 test("discard stops what slskd is still fetching and forgets the download", async () => {
   const [result] = await plugin.downloadSource.search(input({ track: request }));
   const directory = path.join(folders.root, "stage");

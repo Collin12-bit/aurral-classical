@@ -189,26 +189,57 @@ export async function withLock(dir, staleMs, run, { waitMs = 30_000 } = {}) {
   }
 }
 
+// How long after its last request a person's lookup still counts as going on,
+// and how long one background request waits for it.
+const AHEAD_MS = 2500;
+const YIELD_MS = 15_000;
+
 // One request per interval across every process of the plugin.
 export class Throttle {
   constructor(folder, intervalMs) {
     this.lockDir = path.join(folder, "mb-throttle.lock");
     this.stateFile = path.join(folder, "mb-throttle.json");
+    this.aheadFile = path.join(folder, "mb-throttle.ahead");
     this.intervalMs = intervalMs;
+    // Set for someone waiting for an answer: background requests let theirs
+    // go first, in every process.
+    this.ahead = false;
+  }
+
+  // Lets the requests of someone who waits go first, though not for ever: a
+  // person's lookups can take many minutes too.
+  async giveWay(waitMs) {
+    const until = Date.now() + Math.min(YIELD_MS, waitMs / 2);
+    for (;;) {
+      const at = (await fs.stat(this.aheadFile).catch(() => null))?.mtimeMs ?? 0;
+      if (Date.now() - at >= AHEAD_MS || Date.now() >= until) return;
+      await sleep(100);
+    }
   }
 
   async run(dispatch, { waitMs = 120_000 } = {}) {
     if (!this.intervalMs) return dispatch();
-    // Hold the cross-process rate lock through actual dispatch. Reserving future
-    // slots and sleeping after release lets late clients bunch up under load.
-    return withLock(this.lockDir, 120_000, async () => {
-      const state = await readJson(this.stateFile, { next: 0 });
-      const wait = (Number(state.next) || 0) - Date.now();
-      if (wait > 0) await sleep(wait);
-      await writeJson(this.stateFile, { next: Date.now() + this.intervalMs });
-      try { return await dispatch(); }
-      finally { await writeJson(this.stateFile, { next: Date.now() + this.intervalMs }); }
-    }, { waitMs });
+    const started = Date.now();
+    let marking = null;
+    if (this.ahead) {
+      const mark = () => fs.writeFile(this.aheadFile, "").catch(() => {});
+      await mark();
+      marking = setInterval(mark, AHEAD_MS / 2);
+    } else await this.giveWay(waitMs);
+    try {
+      // Hold the cross-process rate lock through actual dispatch. Reserving future
+      // slots and sleeping after release lets late clients bunch up under load.
+      return await withLock(this.lockDir, 120_000, async () => {
+        const state = await readJson(this.stateFile, { next: 0 });
+        const wait = (Number(state.next) || 0) - Date.now();
+        if (wait > 0) await sleep(wait);
+        await writeJson(this.stateFile, { next: Date.now() + this.intervalMs });
+        try { return await dispatch(); }
+        finally { await writeJson(this.stateFile, { next: Date.now() + this.intervalMs }); }
+      }, { waitMs: Math.max(Math.min(1000, waitMs), waitMs - (Date.now() - started)) });
+    } finally {
+      clearInterval(marking);
+    }
   }
 }
 

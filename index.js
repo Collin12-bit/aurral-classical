@@ -4014,7 +4014,7 @@ var require_byteVector = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ByteVector = exports.Encoding = exports.StringType = void 0;
     var IConv = require_lib();
-    var fs16 = __require("fs");
+    var fs17 = __require("fs");
     var utils_1 = require_utils();
     var StringType2;
     (function(StringType3) {
@@ -4235,9 +4235,9 @@ var require_byteVector = __commonJS({
        * Creates a {@link ByteVector} using the contents of a file as the data
        * @param path Path to the file to store in the ByteVector
        */
-      static fromPath(path17) {
-        utils_1.Guards.truthy(path17, "path");
-        const fileBuffer = fs16.readFileSync(path17);
+      static fromPath(path19) {
+        utils_1.Guards.truthy(path19, "path");
+        const fileBuffer = fs17.readFileSync(path19);
         return _ByteVector.fromByteArray(fileBuffer);
       }
       /**
@@ -5252,7 +5252,7 @@ var require_stream = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Stream = exports.SeekOrigin = void 0;
-    var fs16 = __require("fs");
+    var fs17 = __require("fs");
     var utils_1 = require_utils();
     var byteVector_1 = require_byteVector();
     var SeekOrigin;
@@ -5267,14 +5267,14 @@ var require_stream = __commonJS({
         this._canWrite = canWrite;
         this._fd = fd;
         this._position = 0;
-        this._length = fs16.fstatSync(fd).size;
+        this._length = fs17.fstatSync(fd).size;
       }
-      static createAsRead(path17) {
-        const fd = fs16.openSync(path17, "r");
+      static createAsRead(path19) {
+        const fd = fs17.openSync(path19, "r");
         return new _Stream(fd, false);
       }
-      static createAsReadWrite(path17) {
-        const fd = fs16.openSync(path17, "r+");
+      static createAsReadWrite(path19) {
+        const fd = fs17.openSync(path19, "r+");
         return new _Stream(fd, true);
       }
       // #endregion
@@ -5300,11 +5300,11 @@ var require_stream = __commonJS({
       // #region Public Methods
       /** @inheritDoc */
       close() {
-        fs16.closeSync(this._fd);
+        fs17.closeSync(this._fd);
       }
       /** @inheritDoc */
       read(buffer, bufferOffset, length) {
-        const bytes = fs16.readSync(this._fd, buffer, bufferOffset, length, this._position);
+        const bytes = fs17.readSync(this._fd, buffer, bufferOffset, length, this._position);
         this._position += bytes;
         return bytes;
       }
@@ -5332,7 +5332,7 @@ var require_stream = __commonJS({
         if (length === this._length) {
           return;
         }
-        fs16.ftruncateSync(this._fd, length);
+        fs17.ftruncateSync(this._fd, length);
         this._length = length;
         if (this._position > this._length) {
           this._position = this._length;
@@ -5347,7 +5347,7 @@ var require_stream = __commonJS({
           throw new Error("Invalid operation: this stream is a read-only stream");
         }
         const origLength = this._length;
-        const bytes = fs16.writeSync(this._fd, buffer, bufferOffset, length, this._position);
+        const bytes = fs17.writeSync(this._fd, buffer, bufferOffset, length, this._position);
         this._position += bytes;
         if (this._position > origLength) {
           this._length = this._position;
@@ -5373,9 +5373,9 @@ var require_fileAbstraction = __commonJS({
        * @param path Path of the file to use in the new instance
        * @throws Error Thrown if `path` is falsy
        */
-      constructor(path17) {
-        utils_1.Guards.truthy(path17, "path");
-        this._name = path17;
+      constructor(path19) {
+        utils_1.Guards.truthy(path19, "path");
+        this._name = path19;
       }
       /** @inheritDoc */
       get name() {
@@ -8655,7 +8655,7 @@ var require_picture = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.PictureLazy = exports.Picture = exports.PictureType = void 0;
-    var path17 = __require("path");
+    var path19 = __require("path");
     var byteVector_1 = require_byteVector();
     var fileAbstraction_1 = require_fileAbstraction();
     var utils_1 = require_utils();
@@ -8700,7 +8700,7 @@ var require_picture = __commonJS({
         utils_1.Guards.truthy(filePath, "filePath");
         const picture = new _Picture();
         picture.data = byteVector_1.ByteVector.fromPath(filePath);
-        picture.filename = path17.basename(filePath);
+        picture.filename = path19.basename(filePath);
         picture.description = picture.filename;
         picture.mimeType = _Picture.getMimeTypeFromFilename(picture.filename);
         picture.type = picture.mimeType.startsWith("image/") ? PictureType.FrontCover : PictureType.NotAPicture;
@@ -9049,7 +9049,7 @@ var require_picture = __commonJS({
         utils_1.Guards.truthy(filePath, "path");
         const picture = new _PictureLazy();
         picture._file = new fileAbstraction_1.LocalFileAbstraction(filePath);
-        picture._filename = path17.basename(filePath);
+        picture._filename = path19.basename(filePath);
         picture._description = picture._filename;
         picture._mimeType = Picture.getMimeTypeFromFilename(picture._filename);
         picture._type = picture._mimeType.startsWith("image/") ? PictureType.FrontCover : PictureType.NotAPicture;
@@ -35206,7 +35206,7 @@ var require_dist = __commonJS({
 });
 
 // src/index.js
-import path16 from "node:path";
+import path18 from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 
 // src/mb.js
@@ -35377,25 +35377,51 @@ async function withLock(dir, staleMs, run, { waitMs = 3e4 } = {}) {
     await sleep(50 + Math.random() * 100);
   }
 }
+var AHEAD_MS = 2500;
+var YIELD_MS = 15e3;
 var Throttle = class {
   constructor(folder3, intervalMs) {
     this.lockDir = path.join(folder3, "mb-throttle.lock");
     this.stateFile = path.join(folder3, "mb-throttle.json");
+    this.aheadFile = path.join(folder3, "mb-throttle.ahead");
     this.intervalMs = intervalMs;
+    this.ahead = false;
+  }
+  // Lets the requests of someone who waits go first, though not for ever: a
+  // person's lookups can take many minutes too.
+  async giveWay(waitMs) {
+    const until = Date.now() + Math.min(YIELD_MS, waitMs / 2);
+    for (; ; ) {
+      const at = (await fs.stat(this.aheadFile).catch(() => null))?.mtimeMs ?? 0;
+      if (Date.now() - at >= AHEAD_MS || Date.now() >= until) return;
+      await sleep(100);
+    }
   }
   async run(dispatch, { waitMs = 12e4 } = {}) {
     if (!this.intervalMs) return dispatch();
-    return withLock(this.lockDir, 12e4, async () => {
-      const state = await readJson(this.stateFile, { next: 0 });
-      const wait = (Number(state.next) || 0) - Date.now();
-      if (wait > 0) await sleep(wait);
-      await writeJson(this.stateFile, { next: Date.now() + this.intervalMs });
-      try {
-        return await dispatch();
-      } finally {
+    const started = Date.now();
+    let marking = null;
+    if (this.ahead) {
+      const mark = () => fs.writeFile(this.aheadFile, "").catch(() => {
+      });
+      await mark();
+      marking = setInterval(mark, AHEAD_MS / 2);
+    } else await this.giveWay(waitMs);
+    try {
+      return await withLock(this.lockDir, 12e4, async () => {
+        const state = await readJson(this.stateFile, { next: 0 });
+        const wait = (Number(state.next) || 0) - Date.now();
+        if (wait > 0) await sleep(wait);
         await writeJson(this.stateFile, { next: Date.now() + this.intervalMs });
-      }
-    }, { waitMs });
+        try {
+          return await dispatch();
+        } finally {
+          await writeJson(this.stateFile, { next: Date.now() + this.intervalMs });
+        }
+      }, { waitMs: Math.max(Math.min(1e3, waitMs), waitMs - (Date.now() - started)) });
+    } finally {
+      clearInterval(marking);
+    }
   }
 };
 var FileCache = class {
@@ -35832,6 +35858,7 @@ var CLASSICAL_WORK_TYPES = [
 ];
 var NON_CLASSICAL_WORK_TYPES = ["soundtrack", "musical", "play", "audio drama", "beijing opera"];
 var EARLY_COMPOSER_YEAR = 1900;
+var EARLY_SONG_YEAR = 1870;
 var DEFAULT_COMPOSER_RELATIONS = ["composer", "writer"];
 var LYRICIST_RELATIONS = /* @__PURE__ */ new Set(["lyricist", "librettist"]);
 var ARRANGER_RELATIONS = /* @__PURE__ */ new Set([
@@ -36174,9 +36201,9 @@ var ClassicalResolver = class _ClassicalResolver {
     const names = [...genreNames({ genres: genres.filter((g) => (g.count || 0) === top) })];
     return names.some((g) => this.isClassicalGenre(g)) && !names.some((g) => this.isNonClassicalGenre(g));
   }
-  async isEarlyComposer(id) {
+  async isEarlyComposer(id, before = EARLY_COMPOSER_YEAR) {
     const year2 = Number(String((await this.getArtist(id) || {})["life-span"]?.begin || "").slice(0, 4));
-    return year2 > 0 && year2 < EARLY_COMPOSER_YEAR;
+    return year2 > 0 && year2 < before;
   }
   // The types of the recorded Work and the Work it belongs to.
   async workTypes(credits2) {
@@ -36190,9 +36217,10 @@ var ClassicalResolver = class _ClassicalResolver {
   // Why this recording is classical, or null when nothing says so.
   async classicalEvidence(recording, credits2, workTypes) {
     if (workTypes.some((t) => CLASSICAL_WORK_TYPES.includes(t))) return "work type";
+    const before = workTypes.includes("song") ? EARLY_SONG_YEAR : EARLY_COMPOSER_YEAR;
     for (const p of credits2.composers) {
       if (p.id === p.name) continue;
-      if (await this.isEarlyComposer(p.id)) return "composer's dates";
+      if (await this.isEarlyComposer(p.id, before)) return "composer's dates";
       if (await this.isClassicalArtist(p.id)) return "composer's genres";
     }
     for (const credit of recording["artist-credit"] || [])
@@ -38074,8 +38102,8 @@ function creditedComposer(artist) {
 var plain = (value) => String(value || "").normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 var clean = (value) => String(value || "").trim().replace(/\s+/g, " ");
 var PARTS = /\s*;\s*|\s+\/\s+|\s+[—–-]\s+/;
-var ENSEMBLE = /\b(orchestr\w*|orchester|orkest\w*|philharmoni\w*|symphon\w*|sinfoni\w*|ensemble\w*|quartet\w*|quartett\w*|quatuor|quintet\w*|trio|choir\w*|chor\w*|coro|chorus|consort\w*|singers|players|soloists|camerata|academy|academie|akademie|band|cappella|capella|kammer\w*|virtuos\w*|musici|baroque|collegium|concerto|concert|staatskapelle|gewandhaus\w*|opera|operas|oper|cellists|brass|strings|voices)\b/i;
-var LIST = /,|&|\s(?:and|und|et|e|y|with|feat\.?|featuring)\s/i;
+var ENSEMBLE = new RegExp("\\b(orchestr\\w*|orchester|orkest\\w*|philharmoni\\w*|symphon\\w*|sinfoni\\w*|ensemble\\w*|quartet\\w*|quartett\\w*|quatuor|quintet\\w*|trio|choir\\w*|chor\\w*|coro|chorus|consort\\w*|singers|players|soloists|camerata|academy|academie|akademie|band|cappella|capella|kammer\\w*|virtuos\\w*|musici|baroque|collegium|concerto|concert|staatskapelle|gewandhaus\\w*|opera|operas|oper|cellists|brass|strings|voices)\\b|\u697D\u56E3|\u4E50\u56E2|\u6A02\u5718|\u30AA\u30FC\u30B1\u30B9\u30C8\u30E9|\u30D5\u30A3\u30EB\u30CF\u30FC\u30E2\u30CB|\u5408\u5531|\u91CD\u594F[\u56E3\u56E2\u5718]|\u30A2\u30F3\u30B5\u30F3\u30D6\u30EB|\uAD00\uD604\uC545|\uAD50\uD5A5\uC545|\uC545\uB2E8|\uD569\uCC3D|\u043E\u0440\u043A\u0435\u0441\u0442\u0440|\u0444\u0438\u043B\u0430\u0440\u043C\u043E\u043D\u0438|\u0441\u0438\u043C\u0444\u043E\u043D\u0438|\u0430\u043D\u0441\u0430\u043C\u0431\u043B|\u043A\u0432\u0430\u0440\u0442\u0435\u0442|(?<!\\p{L})\u0445\u043E\u0440(?!\\p{L})", "iu");
+var LIST = /[,&、，；]|\s(?:and|und|et|e|y|with|feat\.?|featuring)\s/i;
 var NAME = /^[\p{Lu}][\p{L}'’.-]*(?:\s+(?:[\p{Lu}][\p{L}'’.-]*|van|von|der|den|de|des|da|di|du|del|della|la|le|y|zu|ten|ter|af))*$/u;
 var CATALOGUE_OWNERS = {
   bwv: "bach",
@@ -38373,17 +38401,19 @@ function whoPlays(c, workId, people) {
   return others.length ? others : living;
 }
 var isEnsemble = (name) => ENSEMBLE.test(name);
-var personName = (name) => new RegExp("^\\p{Lu}", "u").test(name) && name.split(/\s+/).length >= 2;
+var personName = (name) => new RegExp("^\\p{Lu}", "u").test(name) && name.split(/\s+/).length >= 2 || new RegExp("^\\p{Lo}{2,}(?:[\\s\u30FB=\uFF1D]*\\p{Lo}+)*$", "u").test(name.replace(/ー/g, ""));
 var BUILDING = /(?:house|hall|college|school|abbey|cathedral|chapel|church|theat(?:re|er)|oper|opéra)$/iu;
 function splitList(name) {
   if (!LIST.test(name)) return [name];
-  const pieces = name.split(/\s*,\s*|\s+(?:&|and|und|et|e|y|with)\s+/i).map((piece) => piece.trim()).filter(Boolean);
+  const pieces = name.split(/\s*[,、，；]\s*|\s+(?:&|and|und|et|e|y|with)\s+/i).map((piece) => piece.trim()).filter(Boolean);
   for (let i = 1; i < pieces.length; i++)
     if (isEnsemble(pieces[i - 1]) && BUILDING.test(pieces[i - 1]) && !isEnsemble(pieces[i]) && name.includes(`${pieces[i - 1]}, ${pieces[i]}`))
       pieces.splice(i - 1, 2, `${pieces[i - 1]}, ${pieces[i]}`);
   return pieces.length > 1 && pieces.every((piece) => isEnsemble(piece) || personName(piece)) ? pieces : [name];
 }
 function ensembleRole(name) {
+  if (new RegExp("\u5408\u5531|\uD569\uCC3D|(?<!\\p{L})\u0445\u043E\u0440(?!\\p{L})", "iu").test(name)) return "choir";
+  if (/楽団|乐团|樂團|オーケストラ|フィルハーモニ|관현악|교향악|악단|оркестр|филармони/iu.test(name)) return "orchestra";
   if (/\b(choirs?|chorus)\b/i.test(name) && !/orchest|orkest/i.test(name)) return "choir";
   if (/\b(orchestr\w*|orchester|orkest\w*|philharmoni\w*|symphon\w*|sinfoni\w*|staatskapelle|gewandhaus\w*)\b/i.test(name)) return "orchestra";
   if (/\b(choir\w*|chor\w*|coro|chorus|singers|voices)\b/i.test(name)) return "choir";
@@ -45081,6 +45111,7 @@ var ADDED_TAG_TYPES = import_node_taglib_sharp.TagTypes.Id3v1 | import_node_tagl
 var ITUNES_MEAN = "com.apple.iTunes";
 var MUSICBRAINZ_UFID_OWNER = "http://musicbrainz.org";
 var AUDIO_EXTENSIONS = /* @__PURE__ */ new Set([".flac", ".mp3", ".m4a", ".mp4", ".ogg", ".oga", ".opus"]);
+var isOtherAudio = (file) => /\.(?:wav|aiff?|ape|wv|dsf|dff|wma|alac|tta|mka)$/i.test(file);
 var isAudioPath = (file) => AUDIO_EXTENSIONS.has(path5.extname(file).toLowerCase());
 var text4 = (value) => value == null ? "" : String(value).trim();
 var texts = (value) => (Array.isArray(value) ? value : [value]).map(text4).filter(Boolean);
@@ -45206,6 +45237,7 @@ var movementCountField = (xiphName, box, part2) => ({
 var catalogueField = textField("CLASSICAL_CATALOGUE", "CLASSICAL_CATALOGUE", { name: "CLASSICAL_CATALOGUE" });
 var parentWorkField = textField("PARENTWORK", "PARENTWORK", { name: "PARENTWORK" });
 var NO_INSTRUMENT = "performer";
+var NOT_PLAYING = /\b(?:produ[ck]|engineer|mix|master|arrang|orchestrat|lyric|librett|compos|writer|edit|programm|design|artwork|photo|liner|a&r|executive|recorded|recording)/i;
 var performersField = {
   supports: newerId3,
   read(file) {
@@ -45379,6 +45411,7 @@ function keepId3Frames(id3, filePath) {
     if (identifier !== import_node_taglib_sharp.Id3v2FrameIdentifiers.TMCL) setTextFrame.call(id3, identifier, ...values);
   };
 }
+var playersOf = (file) => performersField.read(file).filter((value) => !NOT_PLAYING.test(value.match(/\(([^()]*)\)$/)?.[1] || ""));
 function readTags(filePath) {
   const file = openFile(filePath, READ_WITH_PROPERTIES);
   try {
@@ -45395,9 +45428,9 @@ function readTags(filePath) {
       albumArtistMbids: [...new Set([...albumArtistIdsField.read(file), text4(tag.musicBrainzReleaseArtistId)].flatMap((v) => texts(v.split(/[;/]/))))],
       artistMbids: artistIdsField.read(file).flatMap((value) => texts(value.split(/[;/]/))),
       conductor: text4(tag.conductor),
-      // Vorbis PERFORMER, one value a performer, often with the instrument
-      // in brackets: "Martha Argerich (piano)".
-      performers: texts(xiphOf(file)?.getField("PERFORMER") ?? []),
+      // One value a performer, often with the instrument in brackets:
+      // "Martha Argerich (piano)".
+      performers: playersOf(file),
       genres: texts(tag.genres ?? []).flatMap((genre) => texts(genre.split(";"))),
       composer: texts(tag.composers ?? []),
       work: workField.read(file)[0] ?? "",
@@ -47657,6 +47690,9 @@ var readModelTags = (file) => {
     return null;
   }
 };
+var PLAYERS_READ = 1;
+var OTHER_FILES = /\.(?:mp3|m4a|mp4)$/i;
+var readBefore = (evidence) => !OTHER_FILES.test(evidence.observedRealPath || "") || evidence.players === PLAYERS_READ;
 var LISTED = ["title", "albumId", "trackNumber", "discNumber", "recordingMbid"];
 var REUSED = Symbol("reused");
 var OUTSIDE = "OUTSIDE_ROOTS";
@@ -47666,7 +47702,7 @@ async function scanFile(file, roots, prior, withoutFills = async (_, tags) => ta
     throw Object.assign(new Error("Indexed model file is outside the Library and read-only folders"), { code: OUTSIDE });
   const before = await fs8.stat(real);
   const unchanged = prior?.observedRealPath === real && prior.size === before.size && prior.mtimeMs === before.mtimeMs && (prior.ctimeMs != null ? prior.ctimeMs === before.ctimeMs : prior.ino === before.ino);
-  if (unchanged && prior.hints && !prior.hints.tagsUnreadable && prior.ctimeMs != null && LISTED.every((key) => prior[key] === file[key]))
+  if (unchanged && prior.hints && !prior.hints.tagsUnreadable && prior.ctimeMs != null && readBefore(prior) && LISTED.every((key) => prior[key] === file[key]))
     return { ...prior, ...file, ino: before.ino, durationMs: prior.durationMs, [REUSED]: true };
   const parsed3 = readModelTags(real);
   const tags = parsed3 ? await withoutFills(real, parsed3) : emptyTags();
@@ -47676,7 +47712,7 @@ async function scanFile(file, roots, prior, withoutFills = async (_, tags) => ta
   const kept2 = !parsed3 && prior?.hints && prior.observedRealPath === real ? prior : null;
   const durationMs = tags.durationMs || file.durationMs || kept2?.durationMs;
   if (!Number.isSafeInteger(durationMs) || durationMs <= 0) throw new Error("Missing track duration");
-  const observed = { observedRealPath: real, size: after.size, mtimeMs: after.mtimeMs, ino: after.ino, ctimeMs: after.ctimeMs, durationMs };
+  const observed = { observedRealPath: real, size: after.size, mtimeMs: after.mtimeMs, ino: after.ino, ctimeMs: after.ctimeMs, durationMs, ...OTHER_FILES.test(real) && { players: PLAYERS_READ } };
   if (kept2)
     return {
       ...file,
@@ -49055,12 +49091,13 @@ var sameOwned = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stri
 var downloadKey = (username, files) => `${username}\0${files.map((f) => f.filename).sort().join("\0")}`;
 var KEEP_DOWNLOADS_MS = 2 * 24 * 60 * 6e4;
 var MISSING_GRACE_MS = 2 * 6e4;
+var lastSeen = (record) => Math.max(record.startedAt || 0, record.progressAt || 0);
 async function findDownload(ctx, key) {
   const dir = downloadsDir(ctx);
   for (const name of await fs10.readdir(dir).catch(() => [])) {
     if (!name.endsWith(".json")) continue;
     const record = await readJson(path11.join(dir, name), null);
-    if (!record || Date.now() - (record.startedAt || 0) > KEEP_DOWNLOADS_MS) {
+    if (!record || Date.now() - lastSeen(record) > KEEP_DOWNLOADS_MS) {
       await fs10.rm(path11.join(dir, name), { force: true });
       continue;
     }
@@ -49606,20 +49643,25 @@ function commonValue(files, field) {
   }
   return [...counts].sort((a, b) => b[1] - a[1])[0] || null;
 }
-async function requestTags(ctx, paths, { mode, what, actor, target = null }) {
+async function requestTags(ctx, paths, { mode, what, actor, target = null, until = Infinity }) {
   if (!MODES[mode]) throw new Error("Unknown tag request");
   if (!paths.length) return { message: mode === "tag" ? `No files to tag in ${what}` : `No files in ${what}` };
   const plan = [];
   const outside = /* @__PURE__ */ new Set();
   let unreachable = false;
+  let left = 0;
   const stats = await withTagging(
     ctx,
     async (session) => {
-      for (const file of paths) {
+      for (const [at, file] of paths.entries()) {
+        if (Date.now() >= until) {
+          left = paths.length - at;
+          break;
+        }
         const inside2 = await allowedPath(ctx, file);
         const real = inside2 || await fsp2.realpath(file).catch(() => null);
         if (!real || !isAudioPath(real)) {
-          plan.push({ file, status: "skipped", reason: real ? "not an audio file" : "file not found" });
+          plan.push({ file, status: "skipped", reason: real ? isOtherAudio(real) ? `${path12.extname(real).slice(1).toUpperCase()} files can't be tagged` : "not an audio file" : "file not found" });
           continue;
         }
         if (!inside2) outside.add(real);
@@ -49647,7 +49689,8 @@ async function requestTags(ctx, paths, { mode, what, actor, target = null }) {
     count2("unchanged") && `${count2("unchanged")} already right`,
     edited && `${edited} tag${edited === 1 ? "" : "s"} changed since left as ${edited === 1 ? "it is" : "they are"}`,
     ...Object.entries(reasons).map(([reason, n]) => `${n} skipped (${reason})`),
-    unreachable && "MusicBrainz couldn't be reached, so the rest wait"
+    unreachable && "MusicBrainz couldn't be reached, so the rest wait",
+    left && `${left} left for lack of time: choose it again to go on`
   ].filter(Boolean);
   if (!changing) return { message: `${what}: nothing to write${notes.length ? ` (${notes.join(", ")})` : ""}.`.slice(0, 500) };
   const request = { id: randomUUID13(), mode, what, target, actor: String(actor?.id ?? ""), createdAt: Date.now(), state: "waiting", files };
@@ -51300,7 +51343,7 @@ async function fillLibrary(ctx, budgetMs) {
   const counts = newCounts();
   const stats = await withTagging(ctx, async (session) => {
     if (!await drain(session, until, counts)) return;
-    for (const file of await session.scan(until, (path17, stat) => sameStat(session.state.fillChecked[path17], stat))) {
+    for (const file of await session.scan(until, (path19, stat) => sameStat(session.state.fillChecked[path19], stat))) {
       if (Date.now() > until || await session.shouldYield()) break;
       if (!await fillFile(session, file, counts)) break;
       await session.save();
@@ -51311,7 +51354,8 @@ async function fillLibrary(ctx, budgetMs) {
 
 // src/model/admin-page.js
 import { randomUUID as randomUUID16 } from "node:crypto";
-import fs14 from "node:fs/promises";
+import fs15 from "node:fs/promises";
+import path16 from "node:path";
 
 // src/model/crawl.js
 import fs13 from "node:fs/promises";
@@ -51540,12 +51584,22 @@ async function runAlbumList(ctx, catalogue, jobs, job, deadline) {
 }
 
 // src/state-check.js
+import fs14 from "node:fs/promises";
+import path15 from "node:path";
 var RECORDS = [
   { stops: "Tagging and undoing tags", read: (ctx) => Ledger.open(originalsFile(ctx)) },
   { stops: "Tagging and filling in tags", read: (ctx) => Ledger.open(fillsFile(ctx)) },
   { stops: "Tagging", read: readLeftAlone },
   { stops: "Set classical work\u2026", read: readManualWorks }
 ];
+var troubleFile = (ctx) => path15.join(ctx.dataFolder, "model", "trouble.json");
+async function noteTrouble(ctx, error) {
+  if (error) await writeJson(troubleFile(ctx), { at: Date.now(), message: String(error.message || error) }).catch(() => {
+  });
+  else await fs14.rm(troubleFile(ctx), { force: true }).catch(() => {
+  });
+}
+var readTrouble = (ctx) => readJson(troubleFile(ctx), null);
 async function unreadableRecords(ctx) {
   const found = [];
   for (const { stops, read: read2 } of RECORDS)
@@ -51726,6 +51780,20 @@ function albumItem(data, album, detail, actions) {
   });
 }
 var more = (total, shown, what) => total > shown ? `The first ${shown} of ${total} ${what}.` : void 0;
+var troubleSection = ({ at, message }) => ({
+  type: "text",
+  id: "trouble",
+  title: "Background work stopped",
+  body: fit3(`On ${day(at)}, with: ${message}`, 4e3)
+});
+var unreadableSection = (unreadable) => ({ type: "text", id: "unreadable", title: "Records that can't be read", body: fit3(unreadable.join("\n\n"), 4e3) });
+function buildWaitingPage({ exists, unreadable, trouble, crawl }) {
+  const waits = exists ? "The catalogue can't be read right now. An update may be changing its format, which takes a few minutes; open this page again then." : crawl ? "The catalogue isn't made yet. The plugin reads the Library in the background, starting within 15 minutes of being turned on; open this page again then." : "The catalogue isn't made yet. Without Aurral API access, which is off for this plugin, it reads only the albums someone opens. Turn on API access in the plugin's settings and it reads the whole Library.";
+  return {
+    header: { title: "Classical catalogue", label: "Admin" },
+    sections: [unreadable.length && unreadableSection(unreadable), trouble && troubleSection(trouble), { type: "text", id: "waiting", title: "Catalogue", body: waits }].filter(Boolean)
+  };
+}
 function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
   const can = (id) => actions.has(id);
   const { status } = data;
@@ -51741,8 +51809,9 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
     ...status.jobs.map(({ type, n }) => ({ label: JOBS[type] || type, value: `${n} waiting` }))
   ].filter(Boolean);
   const sections = [{ type: "text", id: "catalogue", title: "Catalogue", items: facts }];
+  if (data.trouble) sections.unshift(troubleSection(data.trouble));
   if (data.unreadable?.length)
-    sections.unshift({ type: "text", id: "unreadable", title: "Records that can't be read", body: fit3(data.unreadable.join("\n\n"), 4e3) });
+    sections.unshift(unreadableSection(data.unreadable));
   if (data.filled?.tracks)
     sections.push({
       type: "links",
@@ -51903,15 +51972,25 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
 async function adminPage(input, { declared = [] } = {}) {
   if (input?.page !== ADMIN_PAGE) return null;
   if (listener(input.user).role !== "admin") return null;
-  const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
-  if (!c) return null;
+  let c = null;
+  let broken = null;
+  try {
+    c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
+  } catch (error) {
+    broken = { at: Date.now(), message: error.message };
+  }
+  const [unreadable, trouble] = await Promise.all([unreadableRecords(input), readTrouble(input)]);
+  if (!c) {
+    const exists = await fs15.access(path16.join(modelFolder(input), "classical.sqlite")).then(() => true, () => false);
+    return buildWaitingPage({ exists, unreadable, trouble: trouble || broken, crawl: canCrawl(input) });
+  }
   let data;
   try {
     data = readTransaction(c.db, () => readAdmin(c));
   } finally {
     c.close();
   }
-  data.unreadable = await unreadableRecords(input);
+  Object.assign(data, { unreadable, trouble });
   data.filled = await fillTotals(input).catch(() => null);
   return buildAdminPage(data, { actions: pageActions(input, declared) });
 }
@@ -51925,7 +52004,7 @@ async function scanAlbums(input, albumIds, { lookUp: lookUp3 = false } = {}) {
   const listings = await readCatalogue(ctx, (c) => albumIds.map((albumId) => ({ albumId, files: albumListing(c, albumId) }))) || [];
   let scanned = 0;
   for (const { albumId, files } of listings) {
-    const there = await Promise.all(files.map((file) => fs14.stat(file.readPath || file.path).then((stat) => stat.isFile(), () => false)));
+    const there = await Promise.all(files.map((file) => fs15.stat(file.readPath || file.path).then((stat) => stat.isFile(), () => false)));
     if (!files.length || !there.every(Boolean)) continue;
     const id = match2(albumId);
     await requestScanOf(ctx, albumId, files, { priority: PRIORITY.action, force: true, ...id && { match: id } });
@@ -52650,7 +52729,7 @@ async function homePage(input) {
     portraitsByName(input.api, people.filter((person) => !person.mbid), waitMs)
   ]);
   const portrait2 = (person) => portraits.get(person.mbid) || named.get(person.id) || void 0;
-  if (home) return buildHome(data, { covers, portrait: portrait2, admin: Boolean(c) && user.role === "admin" });
+  if (home) return buildHome(data, { covers, portrait: portrait2, admin: user.role === "admin" });
   if (key.view === "browse-performers") {
     const { title: title2, one } = PERFORMERS2[key.list];
     const { detail: detail2, turns: turns2 } = pageOf(key.number, data.total, { what: title2, one, pageKey: (to) => browsePerformersPageKey(key.list, to) });
@@ -52929,8 +53008,8 @@ var PAGE_ACTIONS = [...WORK_PAGE_ACTIONS, ...ADMIN_PAGE_ACTIONS, ...FILL_PAGE_AC
 
 // src/model/runtime.js
 import { randomUUID as randomUUID17 } from "node:crypto";
-import fs15 from "node:fs/promises";
-import path15 from "node:path";
+import fs16 from "node:fs/promises";
+import path17 from "node:path";
 function englishTitle(work, fallback = work.title) {
   return ClassicalResolver.bestEnglishAlias(work.aliases)?.name ?? fallback;
 }
@@ -53215,11 +53294,11 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
 var SLICE_MS = 15e3;
 var VERIFY_EVERY_MS = 24 * 60 * 6e4;
 async function verifyDaily(ctx, catalogue) {
-  const marker = path15.join(modelFolder(ctx), "verified-at");
-  const stat = await fs15.stat(marker).catch(() => null);
+  const marker = path17.join(modelFolder(ctx), "verified-at");
+  const stat = await fs16.stat(marker).catch(() => null);
   if (stat && Date.now() - stat.mtimeMs < VERIFY_EVERY_MS) return;
   validateDatabase(catalogue.db);
-  await fs15.writeFile(marker, (/* @__PURE__ */ new Date()).toISOString());
+  await fs16.writeFile(marker, (/* @__PURE__ */ new Date()).toISOString());
 }
 var REFRESH_EVERY_MS = 10 * 6e4;
 function refreshDerived(ctx, catalogue) {
@@ -53385,6 +53464,7 @@ async function identify(ctx, hints) {
 import { randomUUID as randomUUID18 } from "node:crypto";
 var BACKGROUND_BUDGET_MS = 4 * 6e4;
 var ACTION_BUDGET_MS = 25 * 6e4;
+var LOOK_UP_MS = 20 * 6e4;
 var SET_WORK_BUDGET_MS = 6e4;
 var FILL_WAIT_MS = 2e4;
 var SCHEDULE_CALL_MS = 9.5 * 6e4;
@@ -53447,7 +53527,13 @@ function tagInBackground(ctx) {
 var modelRun = null;
 function modelJobs(ctx, options) {
   const run = (modelRun || Promise.resolve()).catch(() => {
-  }).then(() => modelJobsWorker(ctx, options));
+  }).then(() => modelJobsWorker(ctx, options)).then(
+    () => noteTrouble(ctx, null),
+    async (error) => {
+      await noteTrouble(ctx, error);
+      throw error;
+    }
+  );
   const tracked = run.finally(() => {
     if (modelRun === tracked) modelRun = null;
   });
@@ -53495,7 +53581,7 @@ function artistFiles(index, artist) {
 }
 var albumPaths = (album) => album.tracks.map((t) => t.path).filter(Boolean);
 async function tagNow(ctx, paths, options) {
-  const planned = await requestTags(ctx, paths, options);
+  const planned = await requestTags(ctx, paths, { ...options, until: Date.now() + LOOK_UP_MS });
   if (!planned.id) return planned.message;
   const { message } = await applyRequest(ctx, planned.id, options.actor);
   const extra = [...options.mode === "tag" ? planned.shown : [], ...planned.notes.length ? [`Also ${planned.notes.join(", ")}`] : []];
@@ -53505,8 +53591,13 @@ function searchOptions(input) {
   const typed = typeof input.input === "string" ? input.input.trim() : "";
   return { manual: input.manual === true || typed !== "", typed: typed || null, upgrade: input.upgrade ?? null };
 }
-var searchContext = (input) => {
+var waitingContext = (input) => {
   const ctx = makeContext(input);
+  ctx.mb.throttle.ahead = true;
+  return ctx;
+};
+var searchContext = (input) => {
+  const ctx = waitingContext(input);
   return { ...ctx, resolver: ctx.resolver.inEnglish() };
 };
 var workWriter = (input) => ({ startWorker: () => modelInBackground(makeContext(input)) });
@@ -53520,6 +53611,8 @@ var index_default = {
     if (ctx.settingsProblem) throw new Error(`${ctx.settingsProblem} Downloads still work; tagging waits until it's fixed.`);
     const unreadable = await unreadableRecords(ctx);
     if (unreadable.length) throw new Error(unreadable.join(" ").slice(0, 500));
+    const trouble = await readTrouble(ctx);
+    if (trouble) throw new Error(`By work: the plugin's background work stopped with: ${trouble.message}`.slice(0, 500));
     const parts = [];
     const host = new URL(mbBaseUrl(ctx.settings)).host;
     const reached = await ctx.mb.ping();
@@ -53559,17 +53652,19 @@ var index_default = {
   search: (input) => searchResults(input),
   // Works to suggest while Set classical work… is typed in.
   suggest: {
-    "classical-set-work": (input) => suggestWorks(makeContext(input), input)
+    "classical-set-work": (input) => suggestWorks(waitingContext(input), input)
   },
   actions: {
     async "tag-album"(input) {
-      const ctx = makeContext(input);
+      requireAdmin(input);
+      const ctx = waitingContext(input);
       if (ctx.settingsProblem) return { message: `${ctx.settingsProblem} Nothing was tagged.` };
       const what = `"${input.album.title}"`;
       return { message: await tagNow(ctx, albumPaths(input.album), { mode: "tag", what, actor: input.user, target: `album:${input.album.id}` }) };
     },
     async "untag-album"(input) {
-      const ctx = makeContext(input);
+      requireAdmin(input);
+      const ctx = waitingContext(input);
       const what = `"${input.album.title}"`;
       return { message: await tagNow(ctx, albumPaths(input.album), { mode: "restore", what, actor: input.user, target: `album:${input.album.id}` }) };
     },
@@ -53578,7 +53673,7 @@ var index_default = {
     async "classical-fill"(input) {
       requireAdmin(input);
       if (!hostHas(input, "pages") || !hostHas(input, "actionResults")) return { message: "This Aurral can't show what would be written. Update Aurral to fill in classical tags." };
-      const ctx = makeContext(input);
+      const ctx = waitingContext(input);
       if (!albumPaths(input.album).length) return { message: `No files in "${input.album.title}"` };
       const request = await startFill(ctx, input.album);
       const looking = planFill(ctx, request.id, Date.now() + BACKGROUND_BUDGET_MS);
@@ -53597,7 +53692,7 @@ var index_default = {
         return { message: await undoAllFills(ctx, Date.now() + ACTION_BUDGET_MS), refresh: "page" };
       }
       if (input.payload?.write === true) return { message: await writeFill(makeContext(input), fillIdOf(input.page)), refresh: "page" };
-      const request = await planFill(makeContext(input), fillIdOf(input.page), Date.now() + ACTION_BUDGET_MS);
+      const request = await planFill(waitingContext(input), fillIdOf(input.page), Date.now() + ACTION_BUDGET_MS);
       if (!request) throw new Error("These lookups are gone. Choose Fill in classical tags again.");
       const looked = `Looked up ${request.files.length} of ${plural5(request.tracks.length, "track")}.`;
       return { message: request.unreachable ? `${looked} MusicBrainz couldn't be reached.` : looked, refresh: "page" };
@@ -53664,6 +53759,7 @@ var index_default = {
     "classical-album-rescan": (input) => adminAction(input, "album-rescan", workWriter(input)),
     "classical-conductor-tags": (input) => adminAction(input, "conductor-tags", workWriter(input)),
     async "tag-artist"(input) {
+      requireAdmin(input);
       const ctx = makeContext(input);
       if (ctx.settingsProblem) return { message: `${ctx.settingsProblem} Nothing was tagged.` };
       const index = await libraryIndex(ctx, 10 * 6e4, { priority: true });
@@ -53704,7 +53800,7 @@ var index_default = {
       new Promise((resolve) => timer = setTimeout(resolve, callMs))
     ]);
     clearTimeout(timer);
-    await pruneCache(path16.join(ctx.dataFolder, "mb-cache"), TTL.default).catch(() => {
+    await pruneCache(path18.join(ctx.dataFolder, "mb-cache"), TTL.default).catch(() => {
     });
   },
   downloadSource: {

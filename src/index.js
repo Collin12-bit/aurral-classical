@@ -26,13 +26,15 @@ import { hostHas, parsePageKey } from "./model/page-keys.js";
 import { PAGE_ACTIONS } from "./page-actions.js";
 import { PRIORITY, requestAlbumScan } from "./model/album-scan.js";
 import { canCrawl, requestModelSync } from "./model/crawl.js";
-import { unreadableRecords } from "./state-check.js";
+import { noteTrouble, readTrouble, unreadableRecords } from "./state-check.js";
 import { IDENTIFY, RULES } from "./model/identify-queue.js";
 import { albumMatchResult, runModelJobs } from "./model/runtime.js";
 import { randomUUID } from "node:crypto";
 
 const BACKGROUND_BUDGET_MS = 4 * 60_000; // the process stops 5 idle minutes after a call
 const ACTION_BUDGET_MS = 25 * 60_000; // a background action has 30 minutes
+// Tag as classical looks up that long, and writes in the rest.
+const LOOK_UP_MS = 20 * 60_000;
 // A foreground action has 2 minutes; the album is read again within one.
 const SET_WORK_BUDGET_MS = 60_000;
 // Fill in classical tags opens its page after this long, and looks the rest
@@ -120,7 +122,16 @@ function tagInBackground(ctx) {
 // time in this process; a later run waits for the one before it.
 let modelRun = null;
 export function modelJobs(ctx, options) {
-  const run = (modelRun || Promise.resolve()).catch(() => {}).then(() => modelJobsWorker(ctx, options));
+  const run = (modelRun || Promise.resolve())
+    .catch(() => {})
+    .then(() => modelJobsWorker(ctx, options))
+    .then(
+      () => noteTrouble(ctx, null),
+      async (error) => {
+        await noteTrouble(ctx, error);
+        throw error;
+      },
+    );
   const tracked = run.finally(() => {
     if (modelRun === tracked) modelRun = null;
   });
@@ -185,7 +196,7 @@ const albumPaths = (album) => album.tracks.map((t) => t.path).filter(Boolean);
 // plan is made with the tagger's rules and written at once. Remove classical
 // tags puts back the tags the plugin kept, so it undoes Tag as classical.
 async function tagNow(ctx, paths, options) {
-  const planned = await requestTags(ctx, paths, options);
+  const planned = await requestTags(ctx, paths, { ...options, until: Date.now() + LOOK_UP_MS });
   if (!planned.id) return planned.message;
   const { message } = await applyRequest(ctx, planned.id, options.actor);
   // What was written, as the plan named it; skips the plan found come too.
@@ -201,9 +212,15 @@ function searchOptions(input) {
 }
 
 // A change the catalogue was too busy to take is left for the model worker.
+// For someone waiting: MusicBrainz answers them before the background work.
+const waitingContext = (input) => {
+  const ctx = makeContext(input);
+  ctx.mb.throttle.ahead = true;
+  return ctx;
+};
 // Searches go by names in English, whatever the Names setting says.
 const searchContext = (input) => {
-  const ctx = makeContext(input);
+  const ctx = waitingContext(input);
   return { ...ctx, resolver: ctx.resolver.inEnglish() };
 };
 
@@ -220,6 +237,8 @@ export default {
     if (ctx.settingsProblem) throw new Error(`${ctx.settingsProblem} Downloads still work; tagging waits until it's fixed.`);
     const unreadable = await unreadableRecords(ctx);
     if (unreadable.length) throw new Error(unreadable.join(" ").slice(0, 500));
+    const trouble = await readTrouble(ctx);
+    if (trouble) throw new Error(`By work: the plugin's background work stopped with: ${trouble.message}`.slice(0, 500));
     const parts = [];
     const host = new URL(mbBaseUrl(ctx.settings)).host;
     const reached = await ctx.mb.ping();
@@ -268,19 +287,21 @@ export default {
 
   // Works to suggest while Set classical work… is typed in.
   suggest: {
-    "classical-set-work": (input) => suggestWorks(makeContext(input), input),
+    "classical-set-work": (input) => suggestWorks(waitingContext(input), input),
   },
 
   actions: {
     async "tag-album"(input) {
-      const ctx = makeContext(input);
+      requireAdmin(input);
+      const ctx = waitingContext(input);
       if (ctx.settingsProblem) return { message: `${ctx.settingsProblem} Nothing was tagged.` };
       const what = `"${input.album.title}"`;
       return { message: await tagNow(ctx, albumPaths(input.album), { mode: "tag", what, actor: input.user, target: `album:${input.album.id}` }) };
     },
 
     async "untag-album"(input) {
-      const ctx = makeContext(input);
+      requireAdmin(input);
+      const ctx = waitingContext(input);
       const what = `"${input.album.title}"`;
       return { message: await tagNow(ctx, albumPaths(input.album), { mode: "restore", what, actor: input.user, target: `album:${input.album.id}` }) };
     },
@@ -290,7 +311,7 @@ export default {
     async "classical-fill"(input) {
       requireAdmin(input);
       if (!hostHas(input, "pages") || !hostHas(input, "actionResults")) return { message: "This Aurral can't show what would be written. Update Aurral to fill in classical tags." };
-      const ctx = makeContext(input);
+      const ctx = waitingContext(input);
       if (!albumPaths(input.album).length) return { message: `No files in "${input.album.title}"` };
       const request = await startFill(ctx, input.album);
       const looking = planFill(ctx, request.id, Date.now() + BACKGROUND_BUDGET_MS);
@@ -309,7 +330,7 @@ export default {
         return { message: await undoAllFills(ctx, Date.now() + ACTION_BUDGET_MS), refresh: "page" };
       }
       if (input.payload?.write === true) return { message: await writeFill(makeContext(input), fillIdOf(input.page)), refresh: "page" };
-      const request = await planFill(makeContext(input), fillIdOf(input.page), Date.now() + ACTION_BUDGET_MS);
+      const request = await planFill(waitingContext(input), fillIdOf(input.page), Date.now() + ACTION_BUDGET_MS);
       if (!request) throw new Error("These lookups are gone. Choose Fill in classical tags again.");
       const looked = `Looked up ${request.files.length} of ${plural(request.tracks.length, "track")}.`;
       return { message: request.unreachable ? `${looked} MusicBrainz couldn't be reached.` : looked, refresh: "page" };
@@ -390,6 +411,7 @@ export default {
     "classical-conductor-tags": (input) => adminAction(input, "conductor-tags", workWriter(input)),
 
     async "tag-artist"(input) {
+      requireAdmin(input);
       const ctx = makeContext(input);
       if (ctx.settingsProblem) return { message: `${ctx.settingsProblem} Nothing was tagged.` };
       // Reads the Library first, so a fresh install finds the artist's files.

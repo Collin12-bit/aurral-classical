@@ -127,7 +127,9 @@ export function whoPlays(c, workId, people) {
 const isEnsemble = (name) => ENSEMBLE.test(name);
 // A person's name has at least two words; "Cambridge" after a comma is part
 // of "Choir of King's College, Cambridge", not someone else.
-const personName = (name) => /^\p{Lu}/u.test(name) && name.split(/\s+/).length >= 2;
+// A script without capital letters, such as Japanese or Korean, often writes it
+// as one word: "小澤征爾".
+const personName = (name) => (/^\p{Lu}/u.test(name) && name.split(/\s+/).length >= 2) || /^\p{Lo}{2,}(?:[\s・=＝]*\p{Lo}+)*$/u.test(name.replace(/ー/g, ""));
 // "Orchestra of the Royal Opera House, Covent Garden": what follows a
 // building's name is where it stands.
 const BUILDING = /(?:house|hall|college|school|abbey|cathedral|chapel|church|theat(?:re|er)|oper|opéra)$/iu;
@@ -135,7 +137,7 @@ const BUILDING = /(?:house|hall|college|school|abbey|cathedral|chapel|church|the
 // are two contributors each; a list whose pieces are not all names stays one.
 function splitList(name) {
   if (!LIST.test(name)) return [name];
-  const pieces = name.split(/\s*,\s*|\s+(?:&|and|und|et|e|y|with)\s+/i).map((piece) => piece.trim()).filter(Boolean);
+  const pieces = name.split(/\s*[,、，；]\s*|\s+(?:&|and|und|et|e|y|with)\s+/i).map((piece) => piece.trim()).filter(Boolean);
   for (let i = 1; i < pieces.length; i++)
     if (isEnsemble(pieces[i - 1]) && BUILDING.test(pieces[i - 1]) && !isEnsemble(pieces[i]) && name.includes(`${pieces[i - 1]}, ${pieces[i]}`))
       pieces.splice(i - 1, 2, `${pieces[i - 1]}, ${pieces[i]}`);
@@ -144,6 +146,8 @@ function splitList(name) {
 // An ensemble's role is in its name; everyone else simply performs. A choir
 // may have its orchestra's name: "Stockholm Philharmonic Choir".
 export function ensembleRole(name) {
+  if (/合唱|합창|(?<!\p{L})хор(?!\p{L})/iu.test(name)) return "choir";
+  if (/楽団|乐团|樂團|オーケストラ|フィルハーモニ|관현악|교향악|악단|оркестр|филармони/iu.test(name)) return "orchestra";
   if (/\b(choirs?|chorus)\b/i.test(name) && !/orchest|orkest/i.test(name)) return "choir";
   if (/\b(orchestr\w*|orchester|orkest\w*|philharmoni\w*|symphon\w*|sinfoni\w*|staatskapelle|gewandhaus\w*)\b/i.test(name)) return "orchestra";
   if (/\b(choir\w*|chor\w*|coro|chorus|singers|voices)\b/i.test(name)) return "choir";

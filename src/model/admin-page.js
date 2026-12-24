@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { openForPage } from "./album-groups.js";
 import { readTransaction } from "./database.js";
 import fs from "node:fs/promises";
+import path from "node:path";
 import { PRIORITY, modelFolder, requestAlbumListing, requestScanOf } from "./album-scan.js";
 import { canCrawl } from "./crawl.js";
 import { resolvedName } from "./auto-match.js";
@@ -18,7 +19,7 @@ import { conductorConflicts } from "./contributors.js";
 import { albumListing, readCatalogue } from "./manual-works.js";
 import { IDENTIFY, RULES } from "./identify-queue.js";
 import { fillTotals } from "../fill-tags.js";
-import { unreadableRecords } from "../state-check.js";
+import { readTrouble, unreadableRecords } from "../state-check.js";
 import { clip } from "./presentation.js";
 import { hostHas, workPageKey } from "./page-keys.js";
 import { ALBUM_STATES } from "./admin-changes.js";
@@ -248,6 +249,28 @@ function albumItem(data, album, detail, actions) {
 
 const more = (total, shown, what) => (total > shown ? `The first ${shown} of ${total} ${what}.` : undefined);
 
+const troubleSection = ({ at, message }) => ({
+  type: "text",
+  id: "trouble",
+  title: "Background work stopped",
+  body: fit(`On ${day(at)}, with: ${message}`, 4000),
+});
+const unreadableSection = (unreadable) => ({ type: "text", id: "unreadable", title: "Records that can't be read", body: fit(unreadable.join("\n\n"), 4000) });
+
+// Before there is a catalogue to show, or while it is being changed for a new
+// version: what it waits for, and what went wrong.
+function buildWaitingPage({ exists, unreadable, trouble, crawl }) {
+  const waits = exists
+    ? "The catalogue can't be read right now. An update may be changing its format, which takes a few minutes; open this page again then."
+    : crawl
+      ? "The catalogue isn't made yet. The plugin reads the Library in the background, starting within 15 minutes of being turned on; open this page again then."
+      : "The catalogue isn't made yet. Without Aurral API access, which is off for this plugin, it reads only the albums someone opens. Turn on API access in the plugin's settings and it reads the whole Library.";
+  return {
+    header: { title: "Classical catalogue", label: "Admin" },
+    sections: [unreadable.length && unreadableSection(unreadable), trouble && troubleSection(trouble), { type: "text", id: "waiting", title: "Catalogue", body: waits }].filter(Boolean),
+  };
+}
+
 export function buildAdminPage(data, { actions = new Set() } = {}) {
   const can = (id) => actions.has(id);
   const { status } = data;
@@ -264,8 +287,9 @@ export function buildAdminPage(data, { actions = new Set() } = {}) {
   ].filter(Boolean);
 
   const sections = [{ type: "text", id: "catalogue", title: "Catalogue", items: facts }];
+  if (data.trouble) sections.unshift(troubleSection(data.trouble));
   if (data.unreadable?.length)
-    sections.unshift({ type: "text", id: "unreadable", title: "Records that can't be read", body: fit(data.unreadable.join("\n\n"), 4000) });
+    sections.unshift(unreadableSection(data.unreadable));
 
   if (data.filled?.tracks)
     sections.push({
@@ -445,19 +469,29 @@ export function buildAdminPage(data, { actions = new Set() } = {}) {
 }
 
 // page({ page: "admin", user, dataFolder, hostFeatures }): for admins only;
-// anyone else, and a catalogue not made yet, gets Aurral's not-found page.
+// anyone else gets Aurral's not-found page.
 export async function adminPage(input, { declared = [] } = {}) {
   if (input?.page !== ADMIN_PAGE) return null;
   if (listener(input.user).role !== "admin") return null;
-  const c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
-  if (!c) return null;
+  let c = null;
+  let broken = null;
+  try {
+    c = await openForPage(modelFolder({ dataFolder: input.dataFolder }));
+  } catch (error) {
+    broken = { at: Date.now(), message: error.message };
+  }
+  const [unreadable, trouble] = await Promise.all([unreadableRecords(input), readTrouble(input)]);
+  if (!c) {
+    const exists = await fs.access(path.join(modelFolder(input), "classical.sqlite")).then(() => true, () => false);
+    return buildWaitingPage({ exists, unreadable, trouble: trouble || broken, crawl: canCrawl(input) });
+  }
   let data;
   try {
     data = readTransaction(c.db, () => readAdmin(c));
   } finally {
     c.close();
   }
-  data.unreadable = await unreadableRecords(input);
+  Object.assign(data, { unreadable, trouble });
   data.filled = await fillTotals(input).catch(() => null);
   return buildAdminPage(data, { actions: pageActions(input, declared) });
 }

@@ -76,6 +76,9 @@ export const NON_CLASSICAL_WORK_TYPES = ["soundtrack", "musical", "play", "audio
 
 // A composer born before this year is evidence of classical music.
 const EARLY_COMPOSER_YEAR = 1900;
+// Of a song, before this one: Irving Berlin and Cole Porter were born before
+// 1900 too, and an art song's composer has other evidence.
+const EARLY_SONG_YEAR = 1870;
 
 export const DEFAULT_COMPOSER_RELATIONS = ["composer", "writer"];
 import { answered } from "./mb.js";
@@ -480,9 +483,9 @@ export class ClassicalResolver {
     return names.some((g) => this.isClassicalGenre(g)) && !names.some((g) => this.isNonClassicalGenre(g));
   }
 
-  async isEarlyComposer(id) {
+  async isEarlyComposer(id, before = EARLY_COMPOSER_YEAR) {
     const year = Number(String(((await this.getArtist(id)) || {})["life-span"]?.begin || "").slice(0, 4));
-    return year > 0 && year < EARLY_COMPOSER_YEAR;
+    return year > 0 && year < before;
   }
 
   // The types of the recorded Work and the Work it belongs to.
@@ -498,9 +501,10 @@ export class ClassicalResolver {
   // Why this recording is classical, or null when nothing says so.
   async classicalEvidence(recording, credits, workTypes) {
     if (workTypes.some((t) => CLASSICAL_WORK_TYPES.includes(t))) return "work type";
+    const before = workTypes.includes("song") ? EARLY_SONG_YEAR : EARLY_COMPOSER_YEAR;
     for (const p of credits.composers) {
       if (p.id === p.name) continue;
-      if (await this.isEarlyComposer(p.id)) return "composer's dates";
+      if (await this.isEarlyComposer(p.id, before)) return "composer's dates";
       if (await this.isClassicalArtist(p.id)) return "composer's genres";
     }
     for (const credit of recording["artist-credit"] || [])

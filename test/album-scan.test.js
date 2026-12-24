@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { tempFolders, json } from "./helpers.js";
+import { copyFixture, tempFolders, json } from "./helpers.js";
+import { writeTags } from "../src/tags.js";
 import { tagAlbum, fifth } from "./library-album.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { renderAlbumPresentation } from "../src/model/presentation.js";
-import { PRIORITY, albumFiles, enqueueAlbumScan, requestAlbumScan, scanRoots } from "../src/model/album-scan.js";
+import { PRIORITY, albumFiles, enqueueAlbumScan, requestAlbumScan, scanFile, scanRoots } from "../src/model/album-scan.js";
 import { runModelJobs } from "../src/model/runtime.js";
 
 async function setup(t, extra = {}) {
@@ -217,6 +218,24 @@ test("when Aurral doesn't say which folders are read-only, a read-only album is 
     assert.equal(links(c, 11).filter((link) => link.state === "active").length, 4);
     assert.ok(c.db.prepare("SELECT signature FROM album_source WHERE album_id='11'").get().signature);
   });
+});
+
+test("an MP3 read before its performers were is opened once more, and a FLAC file isn't", async (t) => {
+  const folders = await tempFolders();
+  t.after(() => fs.rm(folders.root, { recursive: true, force: true }));
+  const roots = [await fs.realpath(folders.libraryFolder)];
+  for (const [extension, again] of [["mp3", true], ["flac", false]]) {
+    const file = await copyFixture(`sine.${extension}`, path.join(folders.libraryFolder, `1.${extension}`));
+    await writeTags(file, { performers: ["Martha Argerich (piano)"] });
+    const listed = { path: file, title: "Track", albumId: "1", trackNumber: 1, discNumber: 1, recordingMbid: "" };
+    const { players, ...before } = await scanFile(listed, roots);
+    delete before.hints.performers;
+    const now = await scanFile(listed, roots, before);
+    assert.deepEqual(now.hints.performers, again ? ["Martha Argerich (piano)"] : undefined, extension);
+    // And not a second time.
+    delete now.hints.performers;
+    assert.equal((await scanFile(listed, roots, now)).hints.performers, undefined, extension);
+  }
 });
 
 test("a file retagged in place keeps its track link, and the new tags are read", async (t) => {

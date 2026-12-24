@@ -30,6 +30,8 @@ const ITUNES_MEAN = "com.apple.iTunes";
 const MUSICBRAINZ_UFID_OWNER = "http://musicbrainz.org";
 
 export const AUDIO_EXTENSIONS = new Set([".flac", ".mp3", ".m4a", ".mp4", ".ogg", ".oga", ".opus"]);
+// Music all the same, whose tags the plugin doesn't write.
+export const isOtherAudio = (file) => /\.(?:wav|aiff?|ape|wv|dsf|dff|wma|alac|tta|mka)$/i.test(file);
 export const isAudioPath = (file) => AUDIO_EXTENSIONS.has(path.extname(file).toLowerCase());
 
 const text = (value) => (value == null ? "" : String(value).trim());
@@ -193,6 +195,8 @@ const parentWorkField = textField("PARENTWORK", "PARENTWORK", { name: "PARENTWOR
 // TMCL (ID3v2.4) or IPLS (ID3v2.3, which also holds producers and the
 // like). MP4 has no standard atom: a freeform PERFORMER.
 const NO_INSTRUMENT = "performer";
+// Who IPLS names that doesn't play.
+const NOT_PLAYING = /\b(?:produ[ck]|engineer|mix|master|arrang|orchestrat|lyric|librett|compos|writer|edit|programm|design|artwork|photo|liner|a&r|executive|recorded|recording)/i;
 const performersField = {
   supports: newerId3,
   read(file) {
@@ -386,6 +390,10 @@ function keepId3Frames(id3, filePath) {
   };
 }
 
+// Who plays, "Name (instrument)", without the producers and engineers an
+// ID3v2.3 file lists beside them.
+const playersOf = (file) => performersField.read(file).filter((value) => !NOT_PLAYING.test(value.match(/\(([^()]*)\)$/)?.[1] || ""));
+
 // What the plugin needs to know about a file.
 export function readTags(filePath) {
   const file = openFile(filePath, READ_WITH_PROPERTIES);
@@ -403,9 +411,9 @@ export function readTags(filePath) {
       albumArtistMbids: [...new Set([...albumArtistIdsField.read(file), text(tag.musicBrainzReleaseArtistId)].flatMap((v) => texts(v.split(/[;/]/))))],
       artistMbids: artistIdsField.read(file).flatMap((value) => texts(value.split(/[;/]/))),
       conductor: text(tag.conductor),
-      // Vorbis PERFORMER, one value a performer, often with the instrument
-      // in brackets: "Martha Argerich (piano)".
-      performers: texts(xiphOf(file)?.getField("PERFORMER") ?? []),
+      // One value a performer, often with the instrument in brackets:
+      // "Martha Argerich (piano)".
+      performers: playersOf(file),
       genres: texts(tag.genres ?? []).flatMap((genre) => texts(genre.split(";"))),
       composer: texts(tag.composers ?? []),
       work: workField.read(file)[0] ?? "",

@@ -87,6 +87,14 @@
 - **Set classical work…** keeps to what was chosen. A name with no form or number in it ("Encores") was passed over for the work the titles name, and a single track of a work went back to the others at the album's next scan. The choice now follows files that are renamed or moved, and an album that is added again under new IDs, and clearing it brings back the works the tracks were in.
 - **Picks** follow an album that is taken out of the Library and added again: your recording, and the household's, were lost with the old copy.
 - The README says how to go back to an older version, with the copy of the catalogue the plugin makes before each upgrade.
+- The **admin page** opens before there is a catalogue, and says what it waits for. When the background work stops with an error (a full disk, a catalogue that can't be opened), the page and **Test** say so until a run ends well.
+- A search, **Set classical work…**'s suggestions and an album someone tags or fills in go ahead of the background lookups at MusicBrainz's one request a second.
+- **Tag as classical** on a very large box set tags what it has looked up after 20 minutes and says how many are left, where Aurral used to stop it with nothing written. Choosing it again goes on from there.
+- Who plays is read from MP3 files' musician credits (`TMCL`, `IPLS`) and M4A files' `PERFORMER` too, without the producers and engineers beside them. Those files are read once more when their album is next scanned.
+- Names in Japanese, Chinese and Korean are told apart in a list ("小澤征爾、サイトウ・キネン・オーケストラ"), and orchestras and choirs named in those scripts or in Cyrillic are ensembles.
+- A song isn't taken as classical for its composer being born before 1900 alone (Irving Berlin, Cole Porter), only before 1870. A classical genre, on the song, the composer or who sings it, still counts, and so does an admin's **Tag as classical**.
+- A download that waits days for its turn in slskd's queue is no longer forgotten when another starts.
+- **Tag as classical** and **Remove classical tags** check for an admin themselves, as the plugin's other admin actions do, and name a kind of file that can't be tagged.
 - **Large Libraries**: the home page and its lists open in a fraction of the time, since the background worker now works them out once after the catalogue changes instead of at each visit. In a Library of several hundred classical albums they can be a few minutes behind while albums are being read. The search index is rebuilt about three times as fast there, and an album is matched in half the time.
 - **A smaller data folder**: the plugin copies its catalogue before each upgrade and now keeps the latest two copies, where it kept them all. History nothing used, a line for every file at every scan, is dropped, and the room given back.
 - **Background work that failed** has a list of its own on the admin page, with the reason, the day and **Rescan**, where it was a count that never went away.
