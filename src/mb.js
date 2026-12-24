@@ -33,6 +33,9 @@ export class MusicBrainz {
     this.retryWaitMs = retryWaitMs;
     this.failures = 0;
     this.disabled = false;
+    // Lookups MusicBrainz didn't answer, so a caller can tell an answer made
+    // of several lookups is whole.
+    this.unanswered = 0;
     this.requests = 0;
     // When set (a time in ms), no request, retry or wait goes past it: a
     // search call has one minute in all, and Aurral stops the plugin's whole
@@ -81,8 +84,12 @@ export class MusicBrainz {
         return cached.missing ? null : cached;
       }
     }
-    this.lastResult = "failed";
-    if (this.disabled) return null;
+    const failed = () => {
+      this.lastResult = "failed";
+      this.unanswered++;
+      return null;
+    };
+    if (this.disabled) return failed();
     const url = `${this.base}/ws/2/${pathAndQuery}`;
     let lastError = null;
     let outOfTime = false;
@@ -141,13 +148,13 @@ export class MusicBrainz {
     // skipping lookups for the rest of the run.
     if (outOfTime) {
       this.log(`MusicBrainz lookup out of time for ${pathAndQuery}${lastError ? ` (${lastError.message})` : ""}`);
-      return null;
+      return failed();
     }
     this.log(`MusicBrainz request failed for ${pathAndQuery}: ${lastError?.message}`);
     if (++this.failures >= 5) {
       this.disabled = true;
       this.log("5 MusicBrainz lookups failed in a row; skipping lookups for the rest of this run");
     }
-    return null;
+    return failed();
   }
 }

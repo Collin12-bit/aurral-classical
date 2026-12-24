@@ -39,6 +39,9 @@ const MOVEMENT_FIELDS = ["movementName", "movementNumber", "movementTotal"];
 const SHARED_FIELDS = ["composer", "work", "workId"];
 
 const MAX_DEPTH = 3;
+// MusicBrainz gives one length for all the releases of a recording, whose
+// silence at the ends differs a little.
+const LENGTH_TOLERANCE_MS = 5_000;
 const KEEP_MS = 7 * 86_400_000;
 const LOCK_STALE_MS = 2 * 60_000;
 const SAVE_EVERY_MS = 2_000;
@@ -51,7 +54,7 @@ export const fillsFile = (ctx) => path.join(ctx.dataFolder, "fills.json");
 
 // -- what MusicBrainz says ------------------------------------------------
 
-class Unreachable extends Error {}
+export class Unreachable extends Error {}
 
 async function lookUp(mb, entity, id, inc) {
   const data = await mb.get(entity, id, inc);
@@ -145,14 +148,27 @@ function numbersDiffer(a, b) {
 // Everything MusicBrainz says for one file: { values } or { reason }, or
 // throws Unreachable. Files whose own tags contradict the recording they
 // name are left alone, since the recording ID may be the wrong one.
-async function lookUpFile(ctx, tags) {
+//
+// `automatic`: no admin chose this album and none will see the values before
+// they are written, so the music must show it is classical, and the file must
+// be as long as the recording it names.
+async function lookUpFile(ctx, tags, options) {
+  const unanswered = ctx.mb.unanswered;
+  const found = await lookUpValues(ctx, tags, options);
+  // A lookup that failed on the way may have left a name out, or a composer
+  // looking like another one.
+  if (ctx.mb.unanswered !== unanswered) throw new Unreachable();
+  return found;
+}
+async function lookUpValues(ctx, tags, { automatic = false } = {}) {
   const { mb, resolver } = ctx;
+  if (automatic && resolver.classifyGenres(new Set(tags.genres.map((genre) => genre.toLowerCase()))) === false) return { reason: "non-classical" };
   const fields = await resolver.resolve(tags.recordingMbid, {
     // Only the recording's own credits: no composer guessed from the tags.
     trackArtistIds: [],
     albumArtistIds: tags.albumArtistMbids,
     releaseGroupId: tags.releaseGroupMbid || null,
-    confirmed: true,
+    confirmed: !automatic,
   });
   if (!fields) {
     if (resolver.skipReason === "unreachable" || mb.lastResult === "failed") throw new Unreachable();
@@ -162,6 +178,8 @@ async function lookUpFile(ctx, tags) {
   if (tags.composer.length && !(await composerAgrees(resolver, tags.composer, composers))) return { reason: "its composer tag and MusicBrainz disagree" };
 
   const recording = fields.recording ?? (await lookUp(mb, "recording", tags.recordingMbid, resolver.constructor.RECORDING_INC));
+  if (automatic && !(recording?.length > 0)) return { reason: "no length on MusicBrainz to check" };
+  if (automatic && !(Math.abs(recording.length - tags.durationMs) <= LENGTH_TOLERANCE_MS)) return { reason: "its length and MusicBrainz's differ" };
   const values = { composer: fields.composers.filter((name) => !isPlaceholder(name)), conductor: conductors.length ? [conductors.map((p) => p.name).join(", ")] : [] };
   const works = new Set((recording?.relations || []).filter((rel) => rel.type === "performance" && rel.work?.id).map((rel) => rel.work.id));
   // A track that plays several works or movements has no one name for them.
@@ -240,7 +258,8 @@ async function locked(ctx, id, work) {
   }
 }
 
-async function planFile(ctx, track) {
+// `leave(tags)`: a reason to leave a file alone, asked before any lookup.
+export async function planFile(ctx, track, { automatic = false, leave = () => null } = {}) {
   const entry = { file: track.path, title: track.title };
   const skip = (reason) => ({ ...entry, status: "skipped", reason });
   const real = await allowedPath(ctx, track.path);
@@ -251,7 +270,9 @@ async function planFile(ctx, track) {
   try {
     const tags = readTags(real);
     if (!tags.recordingMbid) return skip("no recording ID");
-    const { values, reason } = await lookUpFile(ctx, tags);
+    const left = leave(tags);
+    if (left) return skip(left);
+    const { values, reason } = await lookUpFile(ctx, tags, { automatic });
     if (reason) return skip(reason);
     const blanks = blanksOf(real, tags, values);
     return { ...entry, recording: tags.recordingMbid, status: Object.keys(blanks).length ? "fill" : "complete", values: blanks };
@@ -309,10 +330,13 @@ const skipsText = (skipped) => Object.entries(skipped).map(([reason, count]) => 
 
 // The kept record of what was filled in this file. Aurral's cleanup may
 // have moved it: a record whose own file is gone, of the same recording and
-// the same audio, is this file's.
-async function recordOf(state, real, recording) {
-  if (state.fills[real]) return real;
-  let hash;
+// the same audio, is this file's. A record of other audio at this path is of
+// a file since replaced, and says nothing about this one.
+export async function recordOf(state, real, recording) {
+  const own = state.fills[real];
+  if (own && !own.fingerprint?.startsWith(AUDIO_PREFIX)) return real;
+  let hash = own && (await fingerprint(real, { extended: true }));
+  if (own && (!hash.startsWith(AUDIO_PREFIX) || hash === own.fingerprint)) return real;
   for (const [file, record] of Object.entries(state.fills)) {
     if (!recording || record.recording !== recording || fs.existsSync(file)) continue;
     hash ??= await fingerprint(real, { extended: true });
@@ -321,7 +345,7 @@ async function recordOf(state, real, recording) {
   return null;
 }
 
-async function writeOne(session, real, entry) {
+export async function writeOne(session, real, entry) {
   const { state, ctx } = session;
   const fields = Object.keys(entry.values);
   const tags = readTags(real);
@@ -358,7 +382,7 @@ async function writeOne(session, real, entry) {
 // own, so automatic tagging needn't look at it again for it.
 async function settle(session, real, before) {
   const after = await fsp.stat(real);
-  for (const records of [session.processed, session.index]) {
+  for (const records of [session.processed, session.index, session.state.fillChecked]) {
     const record = records[real];
     if (!record || record.mtimeMs !== Math.round(before.mtimeMs) || record.size !== before.size) continue;
     Object.assign(record, { mtimeMs: Math.round(after.mtimeMs), size: after.size });
@@ -387,6 +411,11 @@ export async function writeFill(ctx, id) {
           if (real)
             try {
               reason = await session.state.exclusive(real, () => writeOne(session, real, entry));
+              // Asked for by hand, so automatic fill-in may look here again.
+              if (!reason && session.state.fillExcluded[entry.recording]) {
+                delete session.state.fillExcluded[entry.recording];
+                session.dirty++;
+              }
             } catch (error) {
               ctx.log(`Couldn't fill in tags of ${real}: ${error.message}`);
               reason = "couldn't write tags";
@@ -408,11 +437,17 @@ export async function writeFill(ctx, id) {
   return message ?? "This album is being worked on already.";
 }
 
+// The caller saves the state, then fills.json: undone again after a crash
+// between, a file has nothing left to clear.
 async function undoOne(session, real) {
-  const { state, ctx } = session;
+  const { state } = session;
   const tags = readTags(real);
   const key = await recordOf(state, real, tags.recordingMbid);
-  if (!key) return null;
+  if (!key) {
+    // Of a file since replaced.
+    delete state.fills[real];
+    return null;
+  }
   const { written } = state.fills[key];
   const current = readValues(real, Object.keys(written));
   const values = {};
@@ -436,41 +471,115 @@ async function undoOne(session, real) {
     await settle(session, real, before);
   }
   if (original && !original.fingerprint?.startsWith(AUDIO_PREFIX)) original.fingerprint = await fingerprint(real, { extended: true });
-  await state.save(true);
   delete state.fills[key];
-  await writeJson(fillsFile(ctx), state.fills);
   return { cleared: Object.keys(values).length, edited };
 }
 
-// Clears what Fill in classical tags wrote, where the file still has it.
+async function saveUndone(session) {
+  session.dirty++;
+  await session.save(true);
+  await writeJson(fillsFile(session.ctx), session.state.fills);
+}
+
+// Undoes the files `list` gives, adding up what happened.
+async function undoEach(session, list, until) {
+  const counts = { cleared: 0, edited: 0, files: 0, failed: 0, left: 0 };
+  let savedAt = Date.now();
+  for (const file of list) {
+    if (Date.now() > until) {
+      counts.left++;
+      continue;
+    }
+    const real = await allowedPath(session.ctx, file);
+    if (!real || !isAudioPath(real)) continue;
+    try {
+      const result = await session.state.exclusive(real, () => undoOne(session, real));
+      if (!result) continue;
+      counts.files++;
+      counts.cleared += result.cleared;
+      counts.edited += result.edited;
+    } catch (error) {
+      session.ctx.log(`Couldn't undo filled-in tags of ${real}: ${error.message}`);
+      counts.failed++;
+    }
+    if (Date.now() - savedAt >= SAVE_EVERY_MS) {
+      await saveUndone(session);
+      savedAt = Date.now();
+    }
+  }
+  return counts;
+}
+
+const undoneText = (what, { cleared, edited, files, failed, left }, more) =>
+  `${[
+    `${what}: cleared ${plural(cleared, "filled-in tag")} on ${plural(files, "track")}`,
+    edited && `kept ${plural(edited, "tag")} changed since`,
+    failed && `${plural(failed, "track")} failed`,
+    left && `${plural(left, "track")} left, so choose it again`,
+  ].filter(Boolean).join(", ")}.${more ? ` ${more}` : ""}`.slice(0, 500);
+
+// Clears what was filled in on these files, by hand or automatically, where
+// the file still has it. Automatic fill-in leaves the recordings alone from
+// then on.
 export async function undoFills(ctx, paths, what) {
-  let cleared = 0;
-  let edited = 0;
-  let files = 0;
-  let failed = 0;
+  let counts;
   const stats = await withTagging(
     ctx,
     async (session) => {
+      const { state } = session;
+      counts = await undoEach(session, paths, Infinity);
+      if (!counts.files) return;
       for (const file of paths) {
         const real = await allowedPath(ctx, file);
-        if (!real || !isAudioPath(real)) continue;
-        try {
-          const result = await session.state.exclusive(real, () => undoOne(session, real));
-          if (!result) continue;
-          files++;
-          cleared += result.cleared;
-          edited += result.edited;
-        } catch (error) {
-          ctx.log(`Couldn't undo filled-in tags of ${real}: ${error.message}`);
-          failed++;
-        }
+        const recording = real && isAudioPath(real) && recordingOf(real);
+        if (recording) state.fillExcluded[recording] = { at: Date.now() };
       }
+      await saveUndone(session);
     },
     { priority: true },
   );
   if (!stats) return BUSY;
-  if (!files && !failed) return `${what}: no filled-in tags to undo.`;
-  return `${[`${what}: cleared ${plural(cleared, "filled-in tag")} on ${plural(files, "track")}`, edited && `kept ${plural(edited, "tag")} changed since`, failed && `${plural(failed, "track")} failed`].filter(Boolean).join(", ")}.`.slice(0, 500);
+  if (!counts.files && !counts.failed) return `${what}: no filled-in tags to undo.`;
+  return undoneText(what, counts, counts.files && "Automatic fill-in leaves this album alone now.");
+}
+function recordingOf(real) {
+  try {
+    return readTags(real).recordingMbid;
+  } catch {
+    return null;
+  }
+}
+
+// The same for every file, once automatic fill-in is off. No recording is
+// ruled out: turning it on again starts over.
+export async function undoAllFills(ctx, until) {
+  let counts;
+  let missing = 0;
+  const stats = await withTagging(
+    ctx,
+    async (session) => {
+      const { state } = session;
+      const list = [];
+      for (const [file, { recording }] of Object.entries(state.fills)) {
+        // Aurral moved it: any file of that recording may be it.
+        if (fs.existsSync(file)) list.push(file);
+        else list.push(...Object.keys(session.index).filter((other) => session.index[other].recordingMbid === recording && !state.fills[other]));
+      }
+      counts = await undoEach(session, new Set(list), until);
+      for (const file of Object.keys(state.fills)) if (!fs.existsSync(file)) missing++;
+      state.fillChecked = {};
+      await saveUndone(session);
+    },
+    { priority: true },
+  );
+  if (!stats) return BUSY;
+  return undoneText("Every album", counts, missing && `${plural(missing, "filled-in file")} ${missing === 1 ? "is" : "are"} no longer where the plugin left ${missing === 1 ? "it" : "them"}.`);
+}
+
+// How much is filled in, for the admin page.
+export async function fillTotals(ctx) {
+  const records = Object.values(await readJson(fillsFile(ctx), {}));
+  return { tracks: records.length, tags: records.reduce((n, record) => n + Object.keys(record.written).length, 0) };
 }
 
 // -- evidence -------------------------------------------------------------

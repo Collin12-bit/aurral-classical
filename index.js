@@ -35365,6 +35365,7 @@ var MusicBrainz = class {
     this.retryWaitMs = retryWaitMs;
     this.failures = 0;
     this.disabled = false;
+    this.unanswered = 0;
     this.requests = 0;
     this.deadline = null;
   }
@@ -35405,8 +35406,12 @@ var MusicBrainz = class {
         return cached.missing ? null : cached;
       }
     }
-    this.lastResult = "failed";
-    if (this.disabled) return null;
+    const failed = () => {
+      this.lastResult = "failed";
+      this.unanswered++;
+      return null;
+    };
+    if (this.disabled) return failed();
     const url = `${this.base}/ws/2/${pathAndQuery}`;
     let lastError = null;
     let outOfTime2 = false;
@@ -35462,14 +35467,14 @@ var MusicBrainz = class {
     }
     if (outOfTime2) {
       this.log(`MusicBrainz lookup out of time for ${pathAndQuery}${lastError ? ` (${lastError.message})` : ""}`);
-      return null;
+      return failed();
     }
     this.log(`MusicBrainz request failed for ${pathAndQuery}: ${lastError?.message}`);
     if (++this.failures >= 5) {
       this.disabled = true;
       this.log("5 MusicBrainz lookups failed in a row; skipping lookups for the rest of this run");
     }
-    return null;
+    return failed();
   }
 };
 
@@ -45147,6 +45152,8 @@ function olderAlbumArtistSpaced(real, original) {
   const written = now.albumArtistSpaced.length && sameValues(now.albumArtistSpaced, now.albumArtist) && "albumArtist" in original && !sameValues(original.albumArtist, now.albumArtist);
   return written ? original.albumArtist : now.albumArtistSpaced;
 }
+var fillCheckedFile = (ctx) => path6.join(ctx.dataFolder, "fill-checked.json");
+var fillExcludedFile = (ctx) => path6.join(ctx.dataFolder, "fill-excluded.json");
 var lockDir = (ctx) => path6.join(ctx.dataFolder, "tagging.lock");
 var yieldFile = (ctx) => path6.join(ctx.dataFolder, "tagging.yield");
 var YIELD_FRESH_MS = 10 * 6e4;
@@ -45223,6 +45230,8 @@ var State = class {
     for (const [file, backup] of Object.entries(originals)) this.keepOriginal(file, backup);
     this.excluded = await readJson(excludedFile(this.ctx), {});
     this.fills = await readJson(path6.join(this.ctx.dataFolder, "fills.json"), {});
+    this.fillChecked = await readJson(fillCheckedFile(this.ctx), {});
+    this.fillExcluded = await readJson(fillExcludedFile(this.ctx), {});
   }
   keepOriginal(file, backup) {
     this.originals[file] = backup;
@@ -45246,6 +45255,8 @@ var State = class {
     await writeJson(indexFile(this.ctx), this.index);
     await writeJson(originalsFile(this.ctx), this.originals);
     await writeJson(excludedFile(this.ctx), this.excluded);
+    await writeJson(fillCheckedFile(this.ctx), this.fillChecked);
+    await writeJson(fillExcludedFile(this.ctx), this.fillExcluded);
     await this.lock.touch();
   }
   // One call at a time works on a file.
@@ -45620,7 +45631,9 @@ var Session = class {
     const group = groupId ? await this.ctx.mb.get("release-group", groupId, "artist-credits") : null;
     return group?.["artist-credit"] || [];
   }
-  async drainQueue(until, onlyIds = null) {
+  // `handle` works one queued job: false when the run should stop, "later"
+  // to leave this job queued and go on.
+  async drainQueue(until, onlyIds = null, handle = (job) => this.processFile(job.path, { force: job.force, queuedAt: job.at })) {
     for (const entry of await queuedEntries(this.ctx)) {
       if (Date.now() > until || await this.shouldYield()) return false;
       if (onlyIds && !onlyIds.has(entry.name.replace(/\.json$/, ""))) continue;
@@ -45630,8 +45643,9 @@ var Session = class {
         const job = await readJson(entry.file, null);
         if (!this.priority && job?.source === "action" && Date.now() - (job.at || 0) < ACTION_CLAIM_MS) continue;
         if (job?.path) {
-          const reachable = await this.processFile(job.path, { force: job.force, queuedAt: job.at });
-          if (!reachable) return false;
+          const result = await handle(job);
+          if (!result) return false;
+          if (result === "later") continue;
         }
         await fs5.rm(entry.file, { force: true });
       } finally {
@@ -45644,7 +45658,8 @@ var Session = class {
   // Walks the Library, refreshing the index, and returns files that have a
   // recording ID and were never processed (or changed since). Stops at
   // `until`; unchanged files cost only a stat, so the next run gets further.
-  async scan(until) {
+  // `done` says whether a file needs no work.
+  async scan(until, done = (file, stat) => sameStat(this.processed[file], stat) && !outdated(this.processed[file], this.format)) {
     const root = this.ctx.libraryFolder;
     const pending2 = [];
     const seen = /* @__PURE__ */ new Set();
@@ -45677,7 +45692,7 @@ var Session = class {
             this.dirty++;
             await this.save();
           }
-          if (this.index[full].recordingMbid && (!sameStat(this.processed[full], stat) || outdated(this.processed[full], this.format))) pending2.push(full);
+          if (this.index[full].recordingMbid && !done(full, stat)) pending2.push(full);
         }
       }
     };
@@ -45838,6 +45853,7 @@ var FILL_FIELDS = Object.keys(FILL_LABELS);
 var MOVEMENT_FIELDS = ["movementName", "movementNumber", "movementTotal"];
 var SHARED_FIELDS = ["composer", "work", "workId"];
 var MAX_DEPTH = 3;
+var LENGTH_TOLERANCE_MS = 5e3;
 var KEEP_MS = 7 * 864e5;
 var LOCK_STALE_MS3 = 2 * 6e4;
 var SAVE_EVERY_MS2 = 2e3;
@@ -45917,14 +45933,21 @@ function numbersDiffer(a, b) {
   if (!x || !y || x.split(" ")[0] !== y.split(" ")[0]) return false;
   return !(x === y || x.startsWith(`${y} `) || y.startsWith(`${x} `));
 }
-async function lookUpFile(ctx, tags) {
+async function lookUpFile(ctx, tags, options) {
+  const unanswered = ctx.mb.unanswered;
+  const found = await lookUpValues(ctx, tags, options);
+  if (ctx.mb.unanswered !== unanswered) throw new Unreachable2();
+  return found;
+}
+async function lookUpValues(ctx, tags, { automatic = false } = {}) {
   const { mb, resolver } = ctx;
+  if (automatic && resolver.classifyGenres(new Set(tags.genres.map((genre) => genre.toLowerCase()))) === false) return { reason: "non-classical" };
   const fields = await resolver.resolve(tags.recordingMbid, {
     // Only the recording's own credits: no composer guessed from the tags.
     trackArtistIds: [],
     albumArtistIds: tags.albumArtistMbids,
     releaseGroupId: tags.releaseGroupMbid || null,
-    confirmed: true
+    confirmed: !automatic
   });
   if (!fields) {
     if (resolver.skipReason === "unreachable" || mb.lastResult === "failed") throw new Unreachable2();
@@ -45933,6 +45956,8 @@ async function lookUpFile(ctx, tags) {
   const { composers, conductors } = fields.people;
   if (tags.composer.length && !await composerAgrees(resolver, tags.composer, composers)) return { reason: "its composer tag and MusicBrainz disagree" };
   const recording = fields.recording ?? await lookUp(mb, "recording", tags.recordingMbid, resolver.constructor.RECORDING_INC);
+  if (automatic && !(recording?.length > 0)) return { reason: "no length on MusicBrainz to check" };
+  if (automatic && !(Math.abs(recording.length - tags.durationMs) <= LENGTH_TOLERANCE_MS)) return { reason: "its length and MusicBrainz's differ" };
   const values = { composer: fields.composers.filter((name) => !isPlaceholder(name)), conductor: conductors.length ? [conductors.map((p) => p.name).join(", ")] : [] };
   const works = new Set((recording?.relations || []).filter((rel) => rel.type === "performance" && rel.work?.id).map((rel) => rel.work.id));
   if (works.size === 1) {
@@ -45997,7 +46022,7 @@ async function locked(ctx, id, work) {
     await lock.release();
   }
 }
-async function planFile(ctx, track) {
+async function planFile(ctx, track, { automatic = false, leave = () => null } = {}) {
   const entry = { file: track.path, title: track.title };
   const skip = (reason) => ({ ...entry, status: "skipped", reason });
   const real = await allowedPath(ctx, track.path);
@@ -46008,7 +46033,9 @@ async function planFile(ctx, track) {
   try {
     const tags = readTags(real);
     if (!tags.recordingMbid) return skip("no recording ID");
-    const { values, reason } = await lookUpFile(ctx, tags);
+    const left = leave(tags);
+    if (left) return skip(left);
+    const { values, reason } = await lookUpFile(ctx, tags, { automatic });
     if (reason) return skip(reason);
     const blanks = blanksOf(real, tags, values);
     return { ...entry, recording: tags.recordingMbid, status: Object.keys(blanks).length ? "fill" : "complete", values: blanks };
@@ -46056,8 +46083,10 @@ function fillCounts(request) {
 }
 var skipsText = (skipped) => Object.entries(skipped).map(([reason, count2]) => `${count2} skipped (${reason})`);
 async function recordOf(state, real, recording) {
-  if (state.fills[real]) return real;
-  let hash;
+  const own = state.fills[real];
+  if (own && !own.fingerprint?.startsWith(AUDIO_PREFIX)) return real;
+  let hash = own && await fingerprint(real, { extended: true });
+  if (own && (!hash.startsWith(AUDIO_PREFIX) || hash === own.fingerprint)) return real;
   for (const [file, record] of Object.entries(state.fills)) {
     if (!recording || record.recording !== recording || fs6.existsSync(file)) continue;
     hash ??= await fingerprint(real, { extended: true });
@@ -46096,7 +46125,7 @@ async function writeOne(session, real, entry) {
 }
 async function settle(session, real, before) {
   const after = await fsp.stat(real);
-  for (const records of [session.processed, session.index]) {
+  for (const records of [session.processed, session.index, session.state.fillChecked]) {
     const record = records[real];
     if (!record || record.mtimeMs !== Math.round(before.mtimeMs) || record.size !== before.size) continue;
     Object.assign(record, { mtimeMs: Math.round(after.mtimeMs), size: after.size });
@@ -46123,6 +46152,10 @@ async function writeFill(ctx, id) {
           if (real)
             try {
               reason = await session.state.exclusive(real, () => writeOne(session, real, entry));
+              if (!reason && session.state.fillExcluded[entry.recording]) {
+                delete session.state.fillExcluded[entry.recording];
+                session.dirty++;
+              }
             } catch (error) {
               ctx.log(`Couldn't fill in tags of ${real}: ${error.message}`);
               reason = "couldn't write tags";
@@ -46144,10 +46177,13 @@ async function writeFill(ctx, id) {
   return message ?? "This album is being worked on already.";
 }
 async function undoOne(session, real) {
-  const { state, ctx } = session;
+  const { state } = session;
   const tags = readTags(real);
   const key = await recordOf(state, real, tags.recordingMbid);
-  if (!key) return null;
+  if (!key) {
+    delete state.fills[real];
+    return null;
+  }
   const { written } = state.fills[key];
   const current2 = readValues(real, Object.keys(written));
   const values = {};
@@ -46168,39 +46204,100 @@ async function undoOne(session, real) {
     await settle(session, real, before);
   }
   if (original && !original.fingerprint?.startsWith(AUDIO_PREFIX)) original.fingerprint = await fingerprint(real, { extended: true });
-  await state.save(true);
   delete state.fills[key];
-  await writeJson(fillsFile(ctx), state.fills);
   return { cleared: Object.keys(values).length, edited };
 }
+async function saveUndone(session) {
+  session.dirty++;
+  await session.save(true);
+  await writeJson(fillsFile(session.ctx), session.state.fills);
+}
+async function undoEach(session, list3, until) {
+  const counts = { cleared: 0, edited: 0, files: 0, failed: 0, left: 0 };
+  let savedAt = Date.now();
+  for (const file of list3) {
+    if (Date.now() > until) {
+      counts.left++;
+      continue;
+    }
+    const real = await allowedPath(session.ctx, file);
+    if (!real || !isAudioPath(real)) continue;
+    try {
+      const result = await session.state.exclusive(real, () => undoOne(session, real));
+      if (!result) continue;
+      counts.files++;
+      counts.cleared += result.cleared;
+      counts.edited += result.edited;
+    } catch (error) {
+      session.ctx.log(`Couldn't undo filled-in tags of ${real}: ${error.message}`);
+      counts.failed++;
+    }
+    if (Date.now() - savedAt >= SAVE_EVERY_MS2) {
+      await saveUndone(session);
+      savedAt = Date.now();
+    }
+  }
+  return counts;
+}
+var undoneText = (what, { cleared, edited, files, failed, left }, more2) => `${[
+  `${what}: cleared ${plural(cleared, "filled-in tag")} on ${plural(files, "track")}`,
+  edited && `kept ${plural(edited, "tag")} changed since`,
+  failed && `${plural(failed, "track")} failed`,
+  left && `${plural(left, "track")} left, so choose it again`
+].filter(Boolean).join(", ")}.${more2 ? ` ${more2}` : ""}`.slice(0, 500);
 async function undoFills(ctx, paths, what) {
-  let cleared = 0;
-  let edited = 0;
-  let files = 0;
-  let failed = 0;
+  let counts;
   const stats = await withTagging(
     ctx,
     async (session) => {
+      const { state } = session;
+      counts = await undoEach(session, paths, Infinity);
+      if (!counts.files) return;
       for (const file of paths) {
         const real = await allowedPath(ctx, file);
-        if (!real || !isAudioPath(real)) continue;
-        try {
-          const result = await session.state.exclusive(real, () => undoOne(session, real));
-          if (!result) continue;
-          files++;
-          cleared += result.cleared;
-          edited += result.edited;
-        } catch (error) {
-          ctx.log(`Couldn't undo filled-in tags of ${real}: ${error.message}`);
-          failed++;
-        }
+        const recording = real && isAudioPath(real) && recordingOf(real);
+        if (recording) state.fillExcluded[recording] = { at: Date.now() };
       }
+      await saveUndone(session);
     },
     { priority: true }
   );
   if (!stats) return BUSY;
-  if (!files && !failed) return `${what}: no filled-in tags to undo.`;
-  return `${[`${what}: cleared ${plural(cleared, "filled-in tag")} on ${plural(files, "track")}`, edited && `kept ${plural(edited, "tag")} changed since`, failed && `${plural(failed, "track")} failed`].filter(Boolean).join(", ")}.`.slice(0, 500);
+  if (!counts.files && !counts.failed) return `${what}: no filled-in tags to undo.`;
+  return undoneText(what, counts, counts.files && "Automatic fill-in leaves this album alone now.");
+}
+function recordingOf(real) {
+  try {
+    return readTags(real).recordingMbid;
+  } catch {
+    return null;
+  }
+}
+async function undoAllFills(ctx, until) {
+  let counts;
+  let missing = 0;
+  const stats = await withTagging(
+    ctx,
+    async (session) => {
+      const { state } = session;
+      const list3 = [];
+      for (const [file, { recording }] of Object.entries(state.fills)) {
+        if (fs6.existsSync(file)) list3.push(file);
+        else list3.push(...Object.keys(session.index).filter((other) => session.index[other].recordingMbid === recording && !state.fills[other]));
+      }
+      counts = await undoEach(session, new Set(list3), until);
+      for (const file of Object.keys(state.fills)) if (!fs6.existsSync(file)) missing++;
+      state.fillChecked = {};
+      await saveUndone(session);
+    },
+    { priority: true }
+  );
+  if (!stats) return BUSY;
+  return undoneText("Every album", counts, missing && `${plural(missing, "filled-in file")} ${missing === 1 ? "is" : "are"} no longer where the plugin left ${missing === 1 ? "it" : "them"}.`);
+}
+async function fillTotals(ctx) {
+  const records = Object.values(await readJson(fillsFile(ctx), {}));
+  return { tracks: records.length, tags: records.reduce((n, record) => n + Object.keys(record.written).length, 0) };
 }
 function ownFills(ctx) {
   let stamp2 = null;
@@ -47697,7 +47794,7 @@ function withLineUp(match2, { whole: whole2 }) {
 }
 
 // src/source.js
-var LENGTH_TOLERANCE_MS = 3e3;
+var LENGTH_TOLERANCE_MS2 = 3e3;
 var OUTLIER_MS = 1e4;
 var OUTLIER_MIN_TRACKS = 4;
 var SEARCH_DEADLINE_MS = 55e3;
@@ -47813,7 +47910,7 @@ function linesUp(files, tracks, options = {}) {
   if (files.length !== tracks.length) return false;
   if (files.some((file) => file.lengthMs == null)) return false;
   const gaps = files.map((file, i) => lengthGap(file.lengthMs, tracks[i], options));
-  const off = gaps.filter((gap) => gap > LENGTH_TOLERANCE_MS);
+  const off = gaps.filter((gap) => gap > LENGTH_TOLERANCE_MS2);
   return off.length === 0 || off.length === 1 && off[0] <= OUTLIER_MS && files.length >= OUTLIER_MIN_TRACKS;
 }
 function folderDiscs(folder3, release, options = {}) {
@@ -47893,7 +47990,7 @@ function trackCandidates(folders, release, discPosition, trackIndexInDisc) {
     if (!discs?.includes(discPosition)) continue;
     const mapped = mapFiles(folder3, release, discs);
     const hit = mapped.find((m) => m.disc === discPosition && m.track === release.discs.find((d) => d.position === discPosition).tracks[trackIndexInDisc]);
-    if (hit && lengthGap(hit.file.lengthMs, hit.track, { anyEdition: true }) <= LENGTH_TOLERANCE_MS) out.push({ folder: folder3, ...hit, score: folderScore(folder3) });
+    if (hit && lengthGap(hit.file.lengthMs, hit.track, { anyEdition: true }) <= LENGTH_TOLERANCE_MS2) out.push({ folder: folder3, ...hit, score: folderScore(folder3) });
   }
   return out.sort((a, b) => a.score - b.score);
 }
@@ -47913,7 +48010,7 @@ function describeMisses(folders, release, options = {}) {
       const tracks = release.discs.find((d) => d.tracks.length === folder3.files.length)?.tracks ?? release.discs.flatMap((d) => d.tracks);
       const offs = folder3.files.map((f, i) => tracks[i] ? lengthGap(f.lengthMs, tracks[i], options) : Infinity);
       const worst = Math.max(...offs);
-      if (!closest || worst < closest.worst) closest = { worst, at: offs.indexOf(worst) + 1, over: offs.filter((o) => o > LENGTH_TOLERANCE_MS).length };
+      if (!closest || worst < closest.worst) closest = { worst, at: offs.indexOf(worst) + 1, over: offs.filter((o) => o > LENGTH_TOLERANCE_MS2).length };
     }
   }
   const near = closest ? ` (closest: ${closest.over} track(s) off, worst ${(closest.worst / 1e3).toFixed(1)}s at track ${closest.at})` : "";
@@ -48858,7 +48955,7 @@ async function moveIntoPlace(ctx, id, record, directory, transfers = []) {
     try {
       const { durationMs } = readTags(target);
       ({ size } = await fs9.stat(target));
-      identified = Boolean(file.recordingId) && (!file.size || size === file.size) && durationMs > 0 && lengthGap(durationMs, file) <= LENGTH_TOLERANCE_MS;
+      identified = Boolean(file.recordingId) && (!file.size || size === file.size) && durationMs > 0 && lengthGap(durationMs, file) <= LENGTH_TOLERANCE_MS2;
     } catch {
       identified = false;
     }
@@ -50537,6 +50634,80 @@ async function fillPage(input, { declared = [] } = {}) {
   };
 }
 
+// src/auto-fill.js
+import fsp3 from "node:fs/promises";
+var CHANGED = "changed since the preview";
+var fillsAutomatically = (settings) => settings?.fillMissingTags === true;
+async function fillFile(session, file, counts) {
+  const { ctx, state } = session;
+  const real = await allowedPath(ctx, file);
+  if (!real || !isAudioPath(real)) return true;
+  const stat = await fsp3.stat(real);
+  if (sameStat(state.fillChecked[real], stat)) return true;
+  const done = (now, result) => {
+    state.fillChecked[real] = { ...statKey(now), ...result, at: Date.now() };
+    session.dirty++;
+    return true;
+  };
+  const skip = (reason) => {
+    counts.skipped[reason] = (counts.skipped[reason] || 0) + 1;
+    return done(stat, { status: "skipped", reason });
+  };
+  let entry;
+  try {
+    entry = await planFile(ctx, { path: real }, {
+      automatic: true,
+      leave: (tags) => state.excluded[tags.recordingMbid] ? "classical tags removed" : state.fillExcluded[tags.recordingMbid] ? "filled-in tags undone" : null
+    });
+  } catch (error) {
+    if (!(error instanceof Unreachable2)) throw error;
+    return ctx.mb.disabled ? false : "later";
+  }
+  if (entry.reason === "read-only") return true;
+  if (entry.status === "skipped") return skip(entry.reason);
+  const key = await recordOf(state, real, entry.recording);
+  const cleared = key ? state.fills[key].written : {};
+  entry.values = Object.fromEntries(Object.entries(entry.values).filter(([field]) => !(field in cleared)));
+  const fields = Object.keys(entry.values);
+  if (!fields.length) return done(stat, { status: "complete" });
+  try {
+    const reason = await state.exclusive(real, () => writeOne(session, real, entry));
+    if (reason === CHANGED) return "later";
+  } catch (error) {
+    ctx.log(`Couldn't fill in tags of ${real}: ${error.message}`);
+    return skip("couldn't write tags");
+  }
+  counts.files++;
+  counts.tags += fields.length;
+  return done(await fsp3.stat(real), { status: "filled" });
+}
+var newCounts = () => ({ files: 0, tags: 0, skipped: {} });
+function describe4({ files, tags, skipped }) {
+  const parts = [`${tags} blank tag${tags === 1 ? "" : "s"} filled in on ${files} file${files === 1 ? "" : "s"}`];
+  for (const [reason, count2] of Object.entries(skipped)) parts.push(`${count2} left alone (${reason})`);
+  return parts.join(", ");
+}
+var drain = (session, until, counts) => session.drainQueue(until, null, (job) => fillFile(session, job.path, counts));
+async function fillQueue(ctx, budgetMs) {
+  const until = Date.now() + budgetMs;
+  const counts = newCounts();
+  const stats = await withTagging(ctx, (session) => drain(session, until, counts));
+  return stats && counts.files ? describe4(counts) : null;
+}
+async function fillLibrary(ctx, budgetMs) {
+  const until = Date.now() + budgetMs;
+  const counts = newCounts();
+  const stats = await withTagging(ctx, async (session) => {
+    if (!await drain(session, until, counts)) return;
+    for (const file of await session.scan(until, (path17, stat) => sameStat(session.state.fillChecked[path17], stat))) {
+      if (Date.now() > until || await session.shouldYield()) break;
+      if (!await fillFile(session, file, counts)) break;
+      await session.save();
+    }
+  });
+  return stats && describe4(counts);
+}
+
 // src/model/admin-page.js
 import { randomUUID as randomUUID16 } from "node:crypto";
 import fs13 from "node:fs/promises";
@@ -50949,6 +51120,21 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
     ...types.filter((type) => sum(failed, type)).map((type) => ({ label: JOBS[type] || type, value: `${sum(failed, type)} failed` }))
   ].filter(Boolean);
   const sections = [{ type: "text", id: "catalogue", title: "Catalogue", items: facts }];
+  if (data.filled?.tracks)
+    sections.push({
+      type: "links",
+      id: "filled",
+      title: "Filled-in tags",
+      detail: "Blank tags the plugin filled in, from an album's menu or automatically. Undo filled-in tags in an album's menu clears that album's.",
+      items: [
+        compact2({
+          id: "filled-all",
+          title: `${plural4(data.filled.tags, "tag")} on ${plural4(data.filled.tracks, "track")}`,
+          detail: "Undo all clears them on every album and keeps any changed since.",
+          actions: can("classical-fill-step") ? [{ id: "classical-fill-step", label: "Undo all", payload: { undoAll: true } }] : void 0
+        })
+      ]
+    });
   if (data.undecided.length) {
     const shown = data.undecided.slice(0, LIMITS.items);
     sections.push(
@@ -51084,6 +51270,7 @@ async function adminPage(input, { declared = [] } = {}) {
   } finally {
     c.close();
   }
+  data.filled = await fillTotals(input);
   return buildAdminPage(data, { actions: pageActions(input, declared) });
 }
 async function scanAlbums(input, albumIds, { lookUp: lookUp3 = false } = {}) {
@@ -52534,6 +52721,11 @@ function tagInBackground(ctx) {
   background = (async () => {
     do {
       again = false;
+      if (fillsAutomatically(ctx.settings)) {
+        const filled = await fillQueue(ctx, BACKGROUND_BUDGET_MS);
+        if (filled) log(`Fill in: ${filled}`);
+        continue;
+      }
       const stats = await runQueue(ctx, BACKGROUND_BUDGET_MS);
       if (stats && (stats.tagged || stats.failed)) log(`Tagging: ${describeStats(stats)}`);
     } while (again);
@@ -52624,7 +52816,9 @@ var index_default = {
       if (!slskd.downloadFolder) parts.push("set slskd's download folder to download");
     } else parts.push("slskd isn't set up, so the download source is off");
     parts.push(`Artists read like ${ctx.resolver.order.filter((r) => r !== "credited").join(ctx.resolver.separator)}`);
-    parts.push(ctx.settings.enableFileWrites === true ? "new downloads are tagged automatically" : "new downloads aren't tagged automatically");
+    parts.push(
+      fillsAutomatically(ctx.settings) ? "blank classical tags are filled in automatically, and tags with a value stay as they are" : ctx.settings.enableFileWrites === true ? "new downloads are tagged automatically" : "new downloads aren't tagged automatically"
+    );
     if (!canCrawl(ctx)) parts.push("turn on Aurral API access so By work covers albums before they're opened");
     return { message: parts.join(". ").slice(0, 500) };
   },
@@ -52676,9 +52870,15 @@ var index_default = {
       await Promise.race([looking, new Promise((resolve) => timer = setTimeout(resolve, FILL_WAIT_MS))]).finally(() => clearTimeout(timer));
       return { destination: { type: "page", page: fillPageKey(request.id) } };
     },
-    // "Write these tags" writes; "Keep looking" goes on with the lookups.
+    // "Write these tags" writes; "Keep looking" goes on with the lookups;
+    // "Undo all", on the admin page, clears everything ever filled in.
     async "classical-fill-step"(input) {
       requireAdmin(input);
+      if (input.payload?.undoAll === true) {
+        const ctx = makeContext(input);
+        if (fillsAutomatically(ctx.settings)) return { message: "Turn off Fill in missing tags automatically in the plugin's settings first, or they'd be filled in again. Nothing was changed." };
+        return { message: await undoAllFills(ctx, Date.now() + ACTION_BUDGET_MS), refresh: "page" };
+      }
       if (input.payload?.write === true) return { message: await writeFill(makeContext(input), fillIdOf(input.page)), refresh: "page" };
       const request = await planFill(makeContext(input), fillIdOf(input.page), Date.now() + ACTION_BUDGET_MS);
       if (!request) throw new Error("These lookups are gone. Choose Fill in classical tags again.");
@@ -52757,9 +52957,10 @@ var index_default = {
     async "download.finished"(input) {
       const ctx = makeContext(input);
       if (canCrawl(ctx)) await requestModelSync(ctx).catch((error) => log(`Classical model unavailable: ${error.message}`));
-      if (ctx.settings.enableFileWrites !== true || !input.track?.path) return;
+      const fills = fillsAutomatically(ctx.settings);
+      if (!fills && ctx.settings.enableFileWrites !== true || !input.track?.path) return;
       await enqueue(ctx, [input.track.path], { source: input.source });
-      if (!ctx.settingsProblem) tagInBackground(ctx);
+      if (fills || !ctx.settingsProblem) tagInBackground(ctx);
     }
   },
   async scheduled(input) {
@@ -52769,7 +52970,11 @@ var index_default = {
     const spentMs = Date.now() - startedAt;
     const workMs = Math.max(0, (input.scheduleWorkMs ?? SCHEDULE_WORK_MS) - spentMs);
     const model = modelJobs(ctx, { until: Date.now() + workMs }).catch((error) => log(`Classical model unavailable: ${error.message}`));
-    if (ctx.settingsProblem) log(`Scheduled tagging waits: ${ctx.settingsProblem}`);
+    if (fillsAutomatically(ctx.settings)) {
+      scheduledPass ??= fillLibrary(ctx, workMs).then((filled) => filled && log(`Scheduled fill in: ${filled}`)).catch((error) => console.warn(`Scheduled fill in stopped: ${error.message}`)).finally(() => {
+        scheduledPass = null;
+      });
+    } else if (ctx.settingsProblem) log(`Scheduled tagging waits: ${ctx.settingsProblem}`);
     else if (ctx.settings.enableFileWrites === true) {
       scheduledPass ??= runScheduled(ctx, workMs).then((stats) => stats && log(`Scheduled tagging: ${describeStats(stats)}`)).catch((error) => console.warn(`Scheduled tagging stopped: ${error.message}`)).finally(() => {
         scheduledPass = null;

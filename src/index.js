@@ -11,7 +11,8 @@ import { discardDownload, downloadStatus, retryCancellations, searchAlbum, searc
 import { applyRequest, requestTags } from "./tag-requests.js";
 import { describeStats, enqueue, libraryIndex, runQueue, runScheduled } from "./tagger.js";
 import { fillIdOf, fillPage, fillPageKey } from "./fill-page.js";
-import { discardFill, planFill, startFill, undoFills, writeFill } from "./fill-tags.js";
+import { discardFill, planFill, startFill, undoAllFills, undoFills, writeFill } from "./fill-tags.js";
+import { fillLibrary, fillQueue, fillsAutomatically } from "./auto-fill.js";
 import { pruneCache } from "./store.js";
 import { albumGroups } from "./model/album-groups.js";
 import { playRecording, workAction, workPage } from "./model/work-pages.js";
@@ -94,6 +95,11 @@ function tagInBackground(ctx) {
   background = (async () => {
     do {
       again = false;
+      if (fillsAutomatically(ctx.settings)) {
+        const filled = await fillQueue(ctx, BACKGROUND_BUDGET_MS);
+        if (filled) log(`Fill in: ${filled}`);
+        continue;
+      }
       const stats = await runQueue(ctx, BACKGROUND_BUDGET_MS);
       if (stats && (stats.tagged || stats.failed)) log(`Tagging: ${describeStats(stats)}`);
     } while (again);
@@ -218,7 +224,13 @@ export default {
       if (!slskd.downloadFolder) parts.push("set slskd's download folder to download");
     } else parts.push("slskd isn't set up, so the download source is off");
     parts.push(`Artists read like ${ctx.resolver.order.filter((r) => r !== "credited").join(ctx.resolver.separator)}`);
-    parts.push(ctx.settings.enableFileWrites === true ? "new downloads are tagged automatically" : "new downloads aren't tagged automatically");
+    parts.push(
+      fillsAutomatically(ctx.settings)
+        ? "blank classical tags are filled in automatically, and tags with a value stay as they are"
+        : ctx.settings.enableFileWrites === true
+          ? "new downloads are tagged automatically"
+          : "new downloads aren't tagged automatically",
+    );
     if (!canCrawl(ctx)) parts.push("turn on Aurral API access so By work covers albums before they're opened");
     return { message: parts.join(". ").slice(0, 500) };
   },
@@ -278,9 +290,15 @@ export default {
       await Promise.race([looking, new Promise((resolve) => (timer = setTimeout(resolve, FILL_WAIT_MS)))]).finally(() => clearTimeout(timer));
       return { destination: { type: "page", page: fillPageKey(request.id) } };
     },
-    // "Write these tags" writes; "Keep looking" goes on with the lookups.
+    // "Write these tags" writes; "Keep looking" goes on with the lookups;
+    // "Undo all", on the admin page, clears everything ever filled in.
     async "classical-fill-step"(input) {
       requireAdmin(input);
+      if (input.payload?.undoAll === true) {
+        const ctx = makeContext(input);
+        if (fillsAutomatically(ctx.settings)) return { message: "Turn off Fill in missing tags automatically in the plugin's settings first, or they'd be filled in again. Nothing was changed." };
+        return { message: await undoAllFills(ctx, Date.now() + ACTION_BUDGET_MS), refresh: "page" };
+      }
       if (input.payload?.write === true) return { message: await writeFill(makeContext(input), fillIdOf(input.page)), refresh: "page" };
       const request = await planFill(makeContext(input), fillIdOf(input.page), Date.now() + ACTION_BUDGET_MS);
       if (!request) throw new Error("These lookups are gone. Choose Fill in classical tags again.");
@@ -376,10 +394,12 @@ export default {
       const ctx = makeContext(input);
       // The next scheduled run reads the Library again for the catalogue.
       if (canCrawl(ctx)) await requestModelSync(ctx).catch((error) => log(`Classical model unavailable: ${error.message}`));
-      if (ctx.settings.enableFileWrites !== true || !input.track?.path) return;
+      const fills = fillsAutomatically(ctx.settings);
+      if ((!fills && ctx.settings.enableFileWrites !== true) || !input.track?.path) return;
       await enqueue(ctx, [input.track.path], { source: input.source });
-      // Queued either way, so it's tagged once the settings are fixed.
-      if (!ctx.settingsProblem) tagInBackground(ctx);
+      // Queued either way, so it's tagged once the settings are fixed. The
+      // artist tag's settings don't matter to filling in, which never writes it.
+      if (fills || !ctx.settingsProblem) tagInBackground(ctx);
     },
   },
 
@@ -395,9 +415,16 @@ export default {
     // scans, the library crawl when one is due, MusicBrainz lookups. Its
     // failures never stop tagging or the download source.
     const model = modelJobs(ctx, { until: Date.now() + workMs }).catch((error) => log(`Classical model unavailable: ${error.message}`));
-    if (ctx.settingsProblem) log(`Scheduled tagging waits: ${ctx.settingsProblem}`);
+    // One pass at a time: a run that comes while one still works waits on it.
+    if (fillsAutomatically(ctx.settings)) {
+      scheduledPass ??= fillLibrary(ctx, workMs)
+        .then((filled) => filled && log(`Scheduled fill in: ${filled}`))
+        .catch((error) => console.warn(`Scheduled fill in stopped: ${error.message}`))
+        .finally(() => {
+          scheduledPass = null;
+        });
+    } else if (ctx.settingsProblem) log(`Scheduled tagging waits: ${ctx.settingsProblem}`);
     else if (ctx.settings.enableFileWrites === true) {
-      // One pass at a time: a run that comes while one still works waits on it.
       scheduledPass ??= runScheduled(ctx, workMs)
         .then((stats) => stats && log(`Scheduled tagging: ${describeStats(stats)}`))
         .catch((error) => console.warn(`Scheduled tagging stopped: ${error.message}`))

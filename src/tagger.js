@@ -46,6 +46,10 @@ function olderAlbumArtistSpaced(real, original) {
   const written = now.albumArtistSpaced.length && sameValues(now.albumArtistSpaced, now.albumArtist) && "albumArtist" in original && !sameValues(original.albumArtist, now.albumArtist);
   return written ? original.albumArtist : now.albumArtistSpaced;
 }
+// Automatic fill-in (src/auto-fill.js): the files it has looked at, and the
+// recordings whose filled-in tags an admin undid, which it leaves alone.
+const fillCheckedFile = (ctx) => path.join(ctx.dataFolder, "fill-checked.json");
+const fillExcludedFile = (ctx) => path.join(ctx.dataFolder, "fill-excluded.json");
 const lockDir = (ctx) => path.join(ctx.dataFolder, "tagging.lock");
 // Left by an admin action waiting for the lock: background work stops at the
 // next file and picks up later.
@@ -87,11 +91,11 @@ export async function allowedPath(ctx, filePath) {
   return null;
 }
 
-const statKey = (stat) => ({ mtimeMs: Math.round(stat.mtimeMs), size: stat.size });
+export const statKey = (stat) => ({ mtimeMs: Math.round(stat.mtimeMs), size: stat.size });
 const AMBIGUOUS_BACKUP = Symbol("multiple saved tag backups match this file");
 const UNVERIFIED_BACKUP = Symbol("could not verify the saved tag backup after the file moved");
 const backupProblem = (match) => typeof match === "symbol" ? match.description : null;
-const sameStat = (record, stat) => record && record.mtimeMs === Math.round(stat.mtimeMs) && record.size === stat.size;
+export const sameStat = (record, stat) => record && record.mtimeMs === Math.round(stat.mtimeMs) && record.size === stat.size;
 
 function indexEntry(tags, stat) {
   return {
@@ -137,6 +141,8 @@ class State {
     this.excluded = await readJson(excludedFile(this.ctx), {});
     // What Fill in classical tags wrote (src/fill-tags.js, which saves it).
     this.fills = await readJson(path.join(this.ctx.dataFolder, "fills.json"), {});
+    this.fillChecked = await readJson(fillCheckedFile(this.ctx), {});
+    this.fillExcluded = await readJson(fillExcludedFile(this.ctx), {});
   }
 
   keepOriginal(file, backup) {
@@ -163,6 +169,8 @@ class State {
     await writeJson(indexFile(this.ctx), this.index);
     await writeJson(originalsFile(this.ctx), this.originals);
     await writeJson(excludedFile(this.ctx), this.excluded);
+    await writeJson(fillCheckedFile(this.ctx), this.fillChecked);
+    await writeJson(fillExcludedFile(this.ctx), this.fillExcluded);
     await this.lock.touch();
   }
 
@@ -556,7 +564,9 @@ class Session {
     return group?.["artist-credit"] || [];
   }
 
-  async drainQueue(until, onlyIds = null) {
+  // `handle` works one queued job: false when the run should stop, "later"
+  // to leave this job queued and go on.
+  async drainQueue(until, onlyIds = null, handle = (job) => this.processFile(job.path, { force: job.force, queuedAt: job.at })) {
     for (const entry of await queuedEntries(this.ctx)) {
       if (Date.now() > until || (await this.shouldYield())) return false;
       if (onlyIds && !onlyIds.has(entry.name.replace(/\.json$/, ""))) continue;
@@ -568,8 +578,9 @@ class Session {
         // An admin action tags the files it queued itself.
         if (!this.priority && job?.source === "action" && Date.now() - (job.at || 0) < ACTION_CLAIM_MS) continue;
         if (job?.path) {
-          const reachable = await this.processFile(job.path, { force: job.force, queuedAt: job.at });
-          if (!reachable) return false;
+          const result = await handle(job);
+          if (!result) return false;
+          if (result === "later") continue;
         }
         await fs.rm(entry.file, { force: true });
       } finally {
@@ -583,7 +594,8 @@ class Session {
   // Walks the Library, refreshing the index, and returns files that have a
   // recording ID and were never processed (or changed since). Stops at
   // `until`; unchanged files cost only a stat, so the next run gets further.
-  async scan(until) {
+  // `done` says whether a file needs no work.
+  async scan(until, done = (file, stat) => sameStat(this.processed[file], stat) && !outdated(this.processed[file], this.format)) {
     const root = this.ctx.libraryFolder;
     const pending = [];
     const seen = new Set();
@@ -616,7 +628,7 @@ class Session {
             this.dirty++;
             await this.save();
           }
-          if (this.index[full].recordingMbid && (!sameStat(this.processed[full], stat) || outdated(this.processed[full], this.format))) pending.push(full);
+          if (this.index[full].recordingMbid && !done(full, stat)) pending.push(full);
         }
       }
     };

@@ -6,7 +6,7 @@ and downloads classical albums from Soulseek through your slskd.
 
 - **Tagging**: artist tags like `Ludwig van Beethoven — Berlin Philharmonic — Herbert von Karajan`, plus composer and work, from MusicBrainz.
 - **Tag as classical / Remove classical tags**: menu items to tag an album or artist, and to undo it.
-- **Fill in classical tags**: a menu item that adds the classical tags an album lacks and changes none it has.
+- **Fill in classical tags**: adds the classical tags your files lack and changes none they have, an album at a time or automatically.
 - **By work**: a tab on classical albums that heads each work with its composer and lists its movements.
 - **Work pages**: a page for each work, with every recording of it in your Library, your favourites and your recording of each.
 - **Home page**: **Classical** in your Library, with your favourites, what was added last, every composer, conductor, orchestra and soloist, and every form.
@@ -32,7 +32,8 @@ refuses to load a plugin that declares any. On 3.4.x, stay on Aurral Classical 3
 
 | Setting | |
 | --- | --- |
-| Tag new downloads automatically | Off by default. Tags new downloads and works through the Library in the background. |
+| Tag new downloads automatically | Off by default. Tags new downloads and works through the Library in the background, writing over what's there. |
+| Fill in missing tags automatically | Off by default. Does the same runs, but fills in blank classical tags only and changes none that have a value. Used instead of the setting above when both are on. See [Filling in tags](#filling-in-tags). |
 | MusicBrainz mirror | Optional, e.g. `http://musicbrainz.lan:5000`. musicbrainz.org allows 1 request a second; a mirror has no limit. |
 | slskd URL, API key | Your slskd, e.g. `http://slskd:5030`. Needed only for downloads. |
 | slskd download folder | slskd's completed-downloads folder, as Aurral's container sees it. |
@@ -130,8 +131,24 @@ A large album takes a while at one request a second: the page says how far it is
 
 **Undo filled-in tags** keeps any you've changed since. It needs the plugin's own record
 of what it wrote, which uninstalling deletes. **By work** doesn't count filled-in
-values as evidence, so a wrong match can't confirm itself. With automatic tagging on, the
-Library pass still writes its own tags over new and changed files.
+values as evidence, so a wrong match can't confirm itself.
+
+**Fill in missing tags automatically**, in the settings, does this for new downloads and,
+every 15 minutes, for files in Aurral's Library folder it hasn't checked yet. With no
+preview to look at, it leaves more alone than the menu item does:
+
+- music that nothing on MusicBrainz shows to be classical, or whose own genres say it isn't;
+- files whose length is more than 5 seconds off the recording's on MusicBrainz, or whose
+  recording has no length there;
+- files MusicBrainz didn't fully answer for, until a later run;
+- a filled-in tag you've since cleared, and recordings you've used **Undo filled-in tags**
+  or **Remove classical tags** on.
+
+**Undo filled-in tags** on an album clears automatic ones too, and automatic runs leave that
+album alone from then on, unless you use **Fill in classical tags** on it. To clear every
+album at once, turn the setting off and choose **Undo all** on the [admin page](#admin-page).
+With only **Tag new downloads automatically** on, the Library pass writes its own tags over
+new and changed files, filled in or not.
 
 ## By work
 
@@ -513,6 +530,7 @@ look at, and override, only if you want to.
 - **Catalogue**: albums read, classical albums (and those only partly classical),
   works, recordings, performers, when an album was last read, and what the
   background worker still has to do or failed to.
+- **Filled-in tags**: how many the plugin [filled in](#filling-in-tags), with **Undo all**.
 - **Tracks the rules couldn't decide**: albums with tracks left out of the classical
   views, with **All classical** and **Not classical** for the whole album.
 - **Classical tracks in no work**, by album, most first: **Rescan** reads the album

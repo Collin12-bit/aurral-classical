@@ -17,6 +17,7 @@ import { resolvedName } from "./auto-match.js";
 import { conductorConflicts } from "./contributors.js";
 import { albumListing, readCatalogue } from "./manual-works.js";
 import { IDENTIFY, RULES } from "./identify-queue.js";
+import { fillTotals } from "../fill-tags.js";
 import { clip } from "./presentation.js";
 import { hostHas, workPageKey } from "./page-keys.js";
 import { ALBUM_STATES } from "./admin-changes.js";
@@ -257,6 +258,22 @@ export function buildAdminPage(data, { actions = new Set() } = {}) {
 
   const sections = [{ type: "text", id: "catalogue", title: "Catalogue", items: facts }];
 
+  if (data.filled?.tracks)
+    sections.push({
+      type: "links",
+      id: "filled",
+      title: "Filled-in tags",
+      detail: "Blank tags the plugin filled in, from an album's menu or automatically. Undo filled-in tags in an album's menu clears that album's.",
+      items: [
+        compact({
+          id: "filled-all",
+          title: `${plural(data.filled.tags, "tag")} on ${plural(data.filled.tracks, "track")}`,
+          detail: "Undo all clears them on every album and keeps any changed since.",
+          actions: can("classical-fill-step") ? [{ id: "classical-fill-step", label: "Undo all", payload: { undoAll: true } }] : undefined,
+        }),
+      ],
+    });
+
   if (data.undecided.length) {
     const shown = data.undecided.slice(0, LIMITS.items);
     sections.push(
@@ -412,6 +429,7 @@ export async function adminPage(input, { declared = [] } = {}) {
   } finally {
     c.close();
   }
+  data.filled = await fillTotals(input);
   return buildAdminPage(data, { actions: pageActions(input, declared) });
 }
 

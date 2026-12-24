@@ -27,7 +27,8 @@ export const ADMIN_PAGE_ACTIONS = [
 ];
 
 // The page of blanks to fill in (src/fill-page.js), named by its page key.
-// It writes only for the button whose payload says to.
+// It writes only for the button whose payload says to. The admin page's Undo
+// all is the same action.
 export const FILL_PAGE_ACTIONS = [
   { id: "classical-fill-step", label: "Write these tags", target: "page", admin: true, background: true },
   { id: "classical-fill-discard", label: "Discard", target: "page", admin: true },

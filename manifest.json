@@ -16,7 +16,13 @@
       "key": "enableFileWrites",
       "label": "Tag new downloads automatically",
       "type": "boolean",
-      "help": "Off by default. When on, new downloads and the 15-minute Library pass write classical tags. The menu items write when chosen, whatever this says."
+      "help": "Off by default. When on, new downloads and the 15-minute Library pass write classical tags over what's there. The menu items write when chosen, whatever this says."
+    },
+    {
+      "key": "fillMissingTags",
+      "label": "Fill in missing tags automatically",
+      "type": "boolean",
+      "help": "Off by default. When on, those runs fill in blank classical tags and change none that have a value. Used instead of the setting above when both are on."
     },
     {
       "key": "mbMirror",
