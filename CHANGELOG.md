@@ -87,6 +87,7 @@
 - **Names** is a setting: tags have names in English, as before, or as MusicBrainz lists them ("Berliner Philharmoniker", "Wiener Philharmoniker"). Names in other alphabets are written in Latin letters either way. Files aren't tagged again unless it is changed, and **By work** and searches go by English names whichever is chosen.
 - **Set classical work…** keeps to what was chosen. A name with no form or number in it ("Encores") was passed over for the work the titles name, and a single track of a work went back to the others at the album's next scan. The choice now follows files that are renamed or moved, and an album that is added again under new IDs, and clearing it brings back the works the tracks were in.
 - **Picks** follow an album that is taken out of the Library and added again: your recording, and the household's, were lost with the old copy.
+- **While MusicBrainz is down**, the lookup of names in English stops after three works without an answer and waits an hour, as the other background lookups do. It started over with every run.
 - The README says how to go back to an older version, with the copy of the catalogue the plugin makes before each upgrade.
 - The **admin page** opens before there is a catalogue, and says what it waits for. When the background work stops with an error (a full disk, a catalogue that can't be opened), the page and **Test** say so until a run ends well.
 - A search, **Set classical work…**'s suggestions and an album someone tags or fills in go ahead of the background lookups at MusicBrainz's one request a second.

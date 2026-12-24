@@ -5,15 +5,13 @@
 // with the ID it was asked for, so it is asked again only when the ID (or
 // DATES_VERSION) changes.
 import { answered } from "../mb.js";
-import { ModelJobs } from "./jobs.js";
+import { enqueueLookup, runLookup } from "./background-lookup.js";
 import { OWNED_WORKS } from "./composers.js";
 import { findComposer, giveArtistId, markNamed, unidentifiedComposers } from "./composer-ids.js";
 import { latinName } from "./contributors.js";
 
 export const DATES = "composer_dates";
 export const DATES_VERSION = "d1";
-const DATES_PRIORITY = -1;
-const RETRY_MS = 60 * 60 * 1000;
 
 const UNCHECKED = `SELECT e.id AS composer,a.record_id AS mbid FROM entity e
   JOIN external_identity a ON a.entity_id=e.id AND a.provider='musicbrainz' AND a.record_kind='artist' AND a.state='active'
@@ -24,17 +22,9 @@ const UNCHECKED = `SELECT e.id AS composer,a.record_id AS mbid FROM entity e
 
 export const undatedComposers = (catalogue) => catalogue.db.prepare(`${UNCHECKED} ORDER BY e.id`).all(DATES_VERSION);
 
-// Queued when no other job waits and a composer is left to ask about.
-export function enqueueDatesIfIdle(catalogue, { search = false } = {}) {
-  const db = catalogue.db;
-  if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
-  // Composers MusicBrainz didn't answer for are asked again an hour later.
-  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(DATES, Date.now() - RETRY_MS)) return false;
-  if (!db.prepare(`${UNCHECKED} LIMIT 1`).get(DATES_VERSION) && !(search && unidentifiedComposers(catalogue).length)) return false;
-  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(DATES);
-  new ModelJobs(catalogue).enqueue(DATES, `${DATES}:${DATES_VERSION}:${Date.now()}`, { priority: DATES_PRIORITY }, { maxAttempts: 5 });
-  return true;
-}
+// `search`: composers without an ID count as well, as they are looked for.
+export const enqueueDatesIfIdle = (catalogue, { search = false } = {}) =>
+  enqueueLookup(catalogue, DATES, DATES_VERSION, () => catalogue.db.prepare(`${UNCHECKED} LIMIT 1`).get(DATES_VERSION) || (search && unidentifiedComposers(catalogue).length));
 
 const year = (date) => String(date || "").match(/^\d{4}(?!\d)/)?.[0] || null;
 // A person's years, from their MusicBrainz artist. A group's (the Strauss
@@ -53,59 +43,38 @@ export function lifeText(life) {
   return life?.died ? `died ${life.died}` : "";
 }
 
-export async function runComposerDates(ctx, catalogue, jobs, job, deadline, interrupt) {
-  try {
-    const save = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.life',json(?)) WHERE id=?");
-    const progress = { asked: 0, unanswered: 0, ...job.progress };
-    let failures = 0;
+export const runComposerDates = (ctx, catalogue, jobs, job, deadline, interrupt) =>
+  runLookup(ctx, jobs, job, { label: "Composer dates", progress: { asked: 0 }, deadline, interrupt }, async (run) => {
+    const { progress } = run;
     // First who they are, for those no work's entry named: then they have
     // dates to ask for.
     for (const { id, name } of typeof ctx.mb?.query === "function" ? unidentifiedComposers(catalogue) : []) {
-      if (Date.now() >= deadline || (await interrupt())) {
-        jobs.checkpoint(job, progress, { leaseMs: 60_000 });
-        jobs.yield(job);
-        return;
-      }
+      await run.next();
       const mbid = await findComposer(ctx.mb, name);
-      if (mbid !== undefined) {
-        markNamed(catalogue, id, name);
-        if (mbid && giveArtistId(catalogue, id, mbid, "model-names", { source: "name" })) progress.named = (progress.named || 0) + 1;
-        failures = 0;
-      } else {
-        progress.unanswered++;
-        if (++failures >= 3) break;
+      if (mbid === undefined) {
+        run.failed(`MusicBrainz didn't answer for ${name}`);
+        continue;
       }
-      jobs.checkpoint(job, progress, { leaseMs: 60_000, advanced: !failures });
+      markNamed(catalogue, id, name);
+      if (mbid && giveArtistId(catalogue, id, mbid, "model-names", { source: "name" })) progress.named = (progress.named || 0) + 1;
+      run.answered();
     }
-    // Those already answered have left the list, so a run that was stopped
-    // goes on from here.
-    for (const { composer, mbid } of failures >= 3 ? [] : undatedComposers(catalogue)) {
-      if (Date.now() >= deadline || (await interrupt())) {
-        jobs.checkpoint(job, progress, { leaseMs: 60_000 });
-        jobs.yield(job);
-        return;
-      }
+    const save = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.life',json(?)) WHERE id=?");
+    for (const { composer, mbid } of undatedComposers(catalogue)) {
+      await run.next();
       const { value, whole } = await answered(ctx.mb, async () => {
         const artist = await ctx.resolver.getArtist(mbid);
         const missing = !artist && ctx.mb.lastResult === "missing";
         return { artist, missing, person: artist && (await ctx.resolver.person?.(artist)) };
       });
       const { artist, missing, person } = value;
-      if (whole && (artist || missing)) {
-        if (person?.name) latinName(catalogue, composer, person.name);
-        save.run(JSON.stringify({ checked: `${DATES_VERSION}:${mbid}`, ...lifeOf(artist) }), composer);
-        progress.asked++;
-        failures = 0;
-      } else {
-        progress.unanswered++;
-        ctx.log(`Composer dates skipped: MusicBrainz didn't answer for artist ${mbid}`);
-        if (++failures >= 3) break;
+      if (!whole || !(artist || missing)) {
+        run.failed(`MusicBrainz didn't answer for artist ${mbid}`);
+        continue;
       }
-      jobs.checkpoint(job, progress, { leaseMs: 60_000, advanced: !failures });
+      if (person?.name) latinName(catalogue, composer, person.name);
+      save.run(JSON.stringify({ checked: `${DATES_VERSION}:${mbid}`, ...lifeOf(artist) }), composer);
+      progress.asked++;
+      run.answered();
     }
-    jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 60_000 });
-  } catch (error) {
-    jobs.fail(job, error.message);
-    ctx.log(`Composer dates failed: ${error.message}`);
-  }
-}
+  });

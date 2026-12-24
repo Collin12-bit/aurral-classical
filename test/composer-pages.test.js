@@ -459,7 +459,7 @@ test("a composer MusicBrainz didn't answer for is asked again an hour later", as
   assert.equal(asked.length, 1, "not within the hour");
   await model((c) => {
     assert.equal(undatedComposers(c).length, 1);
-    c.db.prepare("UPDATE model_job SET created_at=created_at-3600001 WHERE type='composer_dates'").run();
+    c.db.prepare("UPDATE model_job SET lease_until=lease_until-3600001 WHERE type='composer_dates'").run();
   });
   await runModelJobs(ctx, { budgetMs: 60_000 });
   assert.equal(asked.length, 2);

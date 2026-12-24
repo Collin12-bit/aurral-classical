@@ -44612,11 +44612,69 @@ var ModelJobs = class _ModelJobs {
   }
 };
 
+// src/model/background-lookup.js
+var LOOKUP_PRIORITY = -1;
+var RETRY_MS = 60 * 60 * 1e3;
+var LEASE_MS = 6e4;
+var FAILURES = 3;
+function enqueueLookup(catalogue, type, version2, left) {
+  const db = catalogue.db;
+  if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
+  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND lease_until>? LIMIT 1").get(type, Date.now() + LEASE_MS - RETRY_MS)) return false;
+  if (!left()) return false;
+  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(type);
+  new ModelJobs(catalogue).enqueue(type, `${type}:${version2}:${Date.now()}`, { priority: LOOKUP_PRIORITY }, { maxAttempts: 5 });
+  return true;
+}
+var PAUSED = Symbol("paused");
+var STOPPED = Symbol("stopped");
+async function runLookup(ctx, jobs, job, { label, progress: start = {}, deadline, interrupt, finish = () => {
+} }, ask) {
+  const progress = { ...start, ...job.progress };
+  let row3 = 0;
+  let advanced = false;
+  const save3 = (extra = {}) => {
+    jobs.checkpoint(job, progress, { leaseMs: LEASE_MS, advanced, ...extra });
+    advanced = false;
+  };
+  const run = {
+    progress,
+    async next() {
+      save3();
+      if (Date.now() < deadline && !await interrupt()) return;
+      jobs.yield(job);
+      throw PAUSED;
+    },
+    answered() {
+      row3 = 0;
+      advanced = true;
+    },
+    failed(why, count2 = 1) {
+      progress.unanswered = (progress.unanswered || 0) + count2;
+      ctx.log(`${label} skipped: ${why}`);
+      row3 += count2;
+      if (row3 >= FAILURES) throw STOPPED;
+    }
+  };
+  try {
+    try {
+      await ask(run);
+    } catch (end) {
+      if (end === PAUSED) return;
+      if (end !== STOPPED) throw end;
+    }
+    finish(progress);
+    if (progress.unanswered) progress.stopped = `${progress.unanswered} unanswered`;
+    save3({ done: true });
+  } catch (error) {
+    jobs.fail(job, error.message);
+    ctx.log(`${label} failed: ${error.message}`);
+  }
+}
+
 // src/model/performer-lookup.js
 var PERFORMERS = "performer_lookup";
 var LOOKUP_VERSION = "p4";
-var PERFORMERS_PRIORITY = -1;
-var RETRY_MS = 60 * 60 * 1e3;
 var UNCHECKED = `WITH first AS (
   SELECT p.id AS performance,p.data AS data,
     (SELECT json_extract(t.evidence,'$.hints.recordingMbid') FROM relation pw
@@ -44630,15 +44688,7 @@ WHERE recording IS NOT NULL AND coalesce(json_extract(data,'$.performersChecked'
 function uncheckedPerformances(catalogue) {
   return catalogue.db.prepare(`${UNCHECKED} ORDER BY performance`).all(LOOKUP_VERSION);
 }
-function enqueuePerformersIfIdle(catalogue) {
-  const db = catalogue.db;
-  if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
-  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(PERFORMERS, Date.now() - RETRY_MS)) return false;
-  if (!db.prepare(`${UNCHECKED} LIMIT 1`).get(LOOKUP_VERSION)) return false;
-  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(PERFORMERS);
-  new ModelJobs(catalogue).enqueue(PERFORMERS, `${PERFORMERS}:${LOOKUP_VERSION}:${Date.now()}`, { priority: PERFORMERS_PRIORITY }, { maxAttempts: 5 });
-  return true;
-}
+var enqueuePerformersIfIdle = (catalogue) => enqueueLookup(catalogue, PERFORMERS, LOOKUP_VERSION, () => catalogue.db.prepare(`${UNCHECKED} LIMIT 1`).get(LOOKUP_VERSION));
 var NOT_INSTRUMENTS = /* @__PURE__ */ new Set(["solo", "guest", "additional", "co", "assistant", "executive", "minor", "task"]);
 var capital = (value) => value ? value[0].toUpperCase() + value.slice(1) : value;
 var kindOf = (artist) => {
@@ -44799,46 +44849,35 @@ async function askWhoPlays(ctx, catalogue, performance2, recording) {
   }
   return { found, performers, writers: found ? await whoWrote(ctx, tracksOf(catalogue, performance2), found, performers) : null };
 }
-async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt) {
-  try {
-    const progress = { cursor: 0, credited: 0, after: "", ...job.progress };
-    const pending2 = uncheckedPerformances(catalogue).filter(({ performance: performance2 }) => performance2 > progress.after);
-    progress.total = progress.cursor + pending2.length;
-    let index = null;
-    let failures = 0;
-    for (const { performance: performance2, recording } of pending2) {
-      if (Date.now() >= deadline || await interrupt()) {
-        jobs.checkpoint(job, progress, { leaseMs: 6e4 });
-        jobs.yield(job);
-        return;
-      }
-      try {
-        const { value, whole: whole2 } = await answered(ctx.mb, () => askWhoPlays(ctx, catalogue, performance2, recording));
-        if (!whole2) throw new Error(`MusicBrainz didn't answer for all of recording ${recording}`);
-        const { found, performers, writers } = value;
-        index ??= contributorIndex(catalogue);
-        if (writers) keepWriters(catalogue, performance2, writers, { index });
-        progress.credited += replacePerformers(catalogue, performance2, performers, { index });
-        markChecked(catalogue, performance2, recording, found?.["first-release-date"]);
-        failures = 0;
-      } catch (error) {
-        progress.unanswered = (progress.unanswered || 0) + 1;
-        ctx.log(`Performer lookup skipped: ${error.message}`);
-        if (++failures >= 3) {
-          jobs.checkpoint(job, { ...progress, stopped: error.message }, { done: true, leaseMs: 6e4 });
-          return;
-        }
-      }
-      progress.cursor++;
-      progress.after = performance2;
-      jobs.checkpoint(job, progress, { leaseMs: 6e4, advanced: true });
+var runPerformerLookup = (ctx, catalogue, jobs, job, deadline, interrupt) => runLookup(ctx, jobs, job, { label: "Performer lookup", progress: { cursor: 0, credited: 0, after: "" }, deadline, interrupt }, async (run) => {
+  const { progress } = run;
+  const pending2 = uncheckedPerformances(catalogue).filter(({ performance: performance2 }) => performance2 > progress.after);
+  progress.total = progress.cursor + pending2.length;
+  let index = null;
+  for (const { performance: performance2, recording } of pending2) {
+    await run.next();
+    progress.cursor++;
+    progress.after = performance2;
+    let answer = null;
+    let why = `MusicBrainz didn't answer for all of recording ${recording}`;
+    try {
+      const { value, whole: whole2 } = await answered(ctx.mb, () => askWhoPlays(ctx, catalogue, performance2, recording));
+      if (whole2) answer = value;
+    } catch (error) {
+      why = error.message;
     }
-    jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 6e4 });
-  } catch (error) {
-    jobs.fail(job, error.message);
-    ctx.log(`Performer lookup failed: ${error.message}`);
+    if (!answer) {
+      run.failed(why);
+      continue;
+    }
+    const { found, performers, writers } = answer;
+    index ??= contributorIndex(catalogue);
+    if (writers) keepWriters(catalogue, performance2, writers, { index });
+    progress.credited += replacePerformers(catalogue, performance2, performers, { index });
+    markChecked(catalogue, performance2, recording, found?.["first-release-date"]);
+    run.answered();
   }
-}
+});
 
 // src/tagger.js
 import { randomUUID as randomUUID8 } from "node:crypto";
@@ -49847,8 +49886,6 @@ function recordingsOf2(c, performer, composer, from, to) {
 var INTRODUCTIONS = "work_introductions";
 var INTRODUCTIONS_VERSION = "i1";
 var LICENCE = "CC BY-SA 4.0";
-var INTRODUCTIONS_PRIORITY = -1;
-var RETRY_MS2 = 60 * 60 * 1e3;
 var REFRESH_MS = 180 * 24 * 60 * 60 * 1e3;
 var BATCH = 50;
 function introductionOf(c, workId) {
@@ -49863,15 +49900,7 @@ function worksToIntroduce(catalogue, now = Date.now()) {
        WHERE e.id IN (SELECT w.id FROM ${OWNED_WORKS}) ORDER BY e.id`
   ).all().map(({ id, title, asked, at, mbid }) => ({ id, title: String(title || ""), mbid, asked, at, key: `${INTRODUCTIONS_VERSION}:${mbid || ""}:${title}` })).filter(({ asked, at, key }) => asked !== key || !(now - at < REFRESH_MS));
 }
-function enqueueIntroductionsIfIdle(catalogue) {
-  const db = catalogue.db;
-  if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
-  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(INTRODUCTIONS, Date.now() - RETRY_MS2)) return false;
-  if (!worksToIntroduce(catalogue).length) return false;
-  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(INTRODUCTIONS);
-  new ModelJobs(catalogue).enqueue(INTRODUCTIONS, `${INTRODUCTIONS}:${INTRODUCTIONS_VERSION}:${Date.now()}`, { priority: INTRODUCTIONS_PRIORITY }, { maxAttempts: 5 });
-  return true;
-}
+var enqueueIntroductionsIfIdle = (catalogue) => enqueueLookup(catalogue, INTRODUCTIONS, INTRODUCTIONS_VERSION, () => worksToIntroduce(catalogue).length);
 var composersOf2 = (catalogue, work) => catalogue.db.prepare(
   `SELECT json_extract(a.value,'$') AS name,
          (SELECT record_id FROM external_identity x WHERE x.entity_id=k.contributor_id AND x.provider='musicbrainz' AND x.record_kind='artist' AND x.state='active' LIMIT 1) AS mbid
@@ -49906,84 +49935,64 @@ function byComposer(composers, wikidata, opening) {
     return surname2 && text6.includes(` ${surname2} `);
   });
 }
-async function runIntroductions(ctx, catalogue, jobs, job, deadline, interrupt, { entryFor }) {
-  try {
-    const progress = { asked: 0, found: 0, unanswered: 0, ...job.progress };
-    const save3 = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.introduction',json(?)) WHERE id=?");
-    const keep = (work, opening = null) => {
-      save3.run(JSON.stringify({ key: work.key, at: Date.now(), ...opening && { text: opening.text, title: opening.title, url: opening.url } }), work.id);
-      progress.asked++;
-      if (opening) progress.found++;
-    };
-    let asked = progress.asked;
-    const paused = async () => {
-      jobs.checkpoint(job, progress, { leaseMs: 6e4, advanced: progress.asked > asked });
-      asked = progress.asked;
-      if (Date.now() < deadline && !await interrupt()) return false;
-      jobs.yield(job);
-      return true;
-    };
-    const works = worksToIntroduce(catalogue);
-    let failures = 0;
-    const failed = (message) => {
-      progress.unanswered++;
-      ctx.log(`Introduction skipped: ${message}`);
-      return ++failures >= 3;
-    };
-    let down = false;
-    for (let start = 0; start < works.length && !down; start += BATCH) {
-      const asking = [];
-      for (const work of works.slice(start, start + BATCH)) {
-        if (await paused()) return;
-        const composers = composersOf2(catalogue, work.id);
-        let { mbid } = work;
-        if (ARRANGEMENT.test(work.title)) mbid = null;
-        else if (!mbid) {
-          const { value, whole: whole2 } = await answered(ctx.mb, () => entryFor(ctx, catalogue, work.id));
-          const { entry } = value;
-          if (!whole2 || !entry && ctx.mb?.lastResult === "failed") {
-            if (down = failed("MusicBrainz didn't answer")) break;
-            continue;
-          }
-          failures = 0;
-          if (entry && sameWork(entry, work.title, composers)) mbid = wholeWorkId(entry, work.title);
-        }
-        if (mbid) asking.push({ ...work, composers, mbid: mbid.toLowerCase() });
-        else keep(work);
-      }
-      if (down || !asking.length) continue;
-      if (await paused()) return;
-      let articles;
-      try {
-        articles = await ctx.wikimedia.articlesFor(asking.map(({ mbid }) => mbid));
-      } catch (error) {
-        progress.unanswered += asking.length;
-        ctx.log(`Introductions stopped: ${error.message}`);
-        break;
-      }
-      for (const work of asking) {
-        const [article, another] = articles.get(work.mbid) || [];
-        if (!article || another) {
-          keep(work);
+var runIntroductions = (ctx, catalogue, jobs, job, deadline, interrupt, { entryFor }) => runLookup(ctx, jobs, job, { label: "Introduction", progress: { asked: 0, found: 0 }, deadline, interrupt }, async (run) => {
+  const { progress } = run;
+  const save3 = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.introduction',json(?)) WHERE id=?");
+  const keep = (work, opening = null) => {
+    save3.run(JSON.stringify({ key: work.key, at: Date.now(), ...opening && { text: opening.text, title: opening.title, url: opening.url } }), work.id);
+    progress.asked++;
+    if (opening) progress.found++;
+    run.answered();
+  };
+  const works = worksToIntroduce(catalogue);
+  for (let start = 0; start < works.length; start += BATCH) {
+    const asking = [];
+    for (const work of works.slice(start, start + BATCH)) {
+      await run.next();
+      const composers = composersOf2(catalogue, work.id);
+      let { mbid } = work;
+      if (ARRANGEMENT.test(work.title)) mbid = null;
+      else if (!mbid) {
+        const { value, whole: whole2 } = await answered(ctx.mb, () => entryFor(ctx, catalogue, work.id));
+        const { entry } = value;
+        if (!whole2 || !entry && ctx.mb?.lastResult === "failed") {
+          run.failed("MusicBrainz didn't answer");
           continue;
         }
-        if (await paused()) return;
-        try {
-          const opening = await ctx.wikimedia.opening(article.article);
-          const fits = opening?.item === article.item && !isPieceOf(work.title, opening.title) && byComposer(work.composers, article.composers, opening);
-          keep(work, fits ? opening : null);
-          failures = 0;
-        } catch (error) {
-          if (down = failed(error.message)) break;
-        }
+        run.answered();
+        if (entry && sameWork(entry, work.title, composers)) mbid = wholeWorkId(entry, work.title);
       }
+      if (mbid) asking.push({ ...work, composers, mbid: mbid.toLowerCase() });
+      else keep(work);
     }
-    jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 6e4 });
-  } catch (error) {
-    jobs.fail(job, error.message);
-    ctx.log(`Introductions failed: ${error.message}`);
+    if (!asking.length) continue;
+    await run.next();
+    let articles;
+    try {
+      articles = await ctx.wikimedia.articlesFor(asking.map(({ mbid }) => mbid));
+    } catch (error) {
+      run.failed(error.message, asking.length);
+      return;
+    }
+    for (const work of asking) {
+      const [article, another] = articles.get(work.mbid) || [];
+      if (!article || another) {
+        keep(work);
+        continue;
+      }
+      await run.next();
+      let opening;
+      try {
+        opening = await ctx.wikimedia.opening(article.article);
+      } catch (error) {
+        run.failed(error.message);
+        continue;
+      }
+      const fits = opening?.item === article.item && !isPieceOf(work.title, opening.title) && byComposer(work.composers, article.composers, opening);
+      keep(work, fits ? opening : null);
+    }
   }
-}
+});
 
 // src/model/work-pages.js
 var LIMITS = {
@@ -51859,8 +51868,6 @@ async function findComposer(mb, name) {
 // src/model/composer-dates.js
 var DATES = "composer_dates";
 var DATES_VERSION = "d1";
-var DATES_PRIORITY = -1;
-var RETRY_MS3 = 60 * 60 * 1e3;
 var UNCHECKED2 = `SELECT e.id AS composer,a.record_id AS mbid FROM entity e
   JOIN external_identity a ON a.entity_id=e.id AND a.provider='musicbrainz' AND a.record_kind='artist' AND a.state='active'
   WHERE e.kind IN ('person','ensemble') AND e.deleted_at IS NULL
@@ -51868,15 +51875,7 @@ var UNCHECKED2 = `SELECT e.id AS composer,a.record_id AS mbid FROM entity e
     AND e.id IN (SELECT x.contributor_id FROM ${OWNED_WORKS})
   GROUP BY e.id`;
 var undatedComposers = (catalogue) => catalogue.db.prepare(`${UNCHECKED2} ORDER BY e.id`).all(DATES_VERSION);
-function enqueueDatesIfIdle(catalogue, { search = false } = {}) {
-  const db = catalogue.db;
-  if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
-  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(DATES, Date.now() - RETRY_MS3)) return false;
-  if (!db.prepare(`${UNCHECKED2} LIMIT 1`).get(DATES_VERSION) && !(search && unidentifiedComposers(catalogue).length)) return false;
-  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(DATES);
-  new ModelJobs(catalogue).enqueue(DATES, `${DATES}:${DATES_VERSION}:${Date.now()}`, { priority: DATES_PRIORITY }, { maxAttempts: 5 });
-  return true;
-}
+var enqueueDatesIfIdle = (catalogue, { search = false } = {}) => enqueueLookup(catalogue, DATES, DATES_VERSION, () => catalogue.db.prepare(`${UNCHECKED2} LIMIT 1`).get(DATES_VERSION) || search && unidentifiedComposers(catalogue).length);
 var year = (date) => String(date || "").match(/^\d{4}(?!\d)/)?.[0] || null;
 function lifeOf(artist) {
   if (artist?.type !== "Person") return {};
@@ -51888,58 +51887,38 @@ function lifeText(life) {
   if (life?.born) return `born ${life.born}`;
   return life?.died ? `died ${life.died}` : "";
 }
-async function runComposerDates(ctx, catalogue, jobs, job, deadline, interrupt) {
-  try {
-    const save3 = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.life',json(?)) WHERE id=?");
-    const progress = { asked: 0, unanswered: 0, ...job.progress };
-    let failures = 0;
-    for (const { id, name } of typeof ctx.mb?.query === "function" ? unidentifiedComposers(catalogue) : []) {
-      if (Date.now() >= deadline || await interrupt()) {
-        jobs.checkpoint(job, progress, { leaseMs: 6e4 });
-        jobs.yield(job);
-        return;
-      }
-      const mbid = await findComposer(ctx.mb, name);
-      if (mbid !== void 0) {
-        markNamed(catalogue, id, name);
-        if (mbid && giveArtistId(catalogue, id, mbid, "model-names", { source: "name" })) progress.named = (progress.named || 0) + 1;
-        failures = 0;
-      } else {
-        progress.unanswered++;
-        if (++failures >= 3) break;
-      }
-      jobs.checkpoint(job, progress, { leaseMs: 6e4, advanced: !failures });
+var runComposerDates = (ctx, catalogue, jobs, job, deadline, interrupt) => runLookup(ctx, jobs, job, { label: "Composer dates", progress: { asked: 0 }, deadline, interrupt }, async (run) => {
+  const { progress } = run;
+  for (const { id, name } of typeof ctx.mb?.query === "function" ? unidentifiedComposers(catalogue) : []) {
+    await run.next();
+    const mbid = await findComposer(ctx.mb, name);
+    if (mbid === void 0) {
+      run.failed(`MusicBrainz didn't answer for ${name}`);
+      continue;
     }
-    for (const { composer, mbid } of failures >= 3 ? [] : undatedComposers(catalogue)) {
-      if (Date.now() >= deadline || await interrupt()) {
-        jobs.checkpoint(job, progress, { leaseMs: 6e4 });
-        jobs.yield(job);
-        return;
-      }
-      const { value, whole: whole2 } = await answered(ctx.mb, async () => {
-        const artist2 = await ctx.resolver.getArtist(mbid);
-        const missing2 = !artist2 && ctx.mb.lastResult === "missing";
-        return { artist: artist2, missing: missing2, person: artist2 && await ctx.resolver.person?.(artist2) };
-      });
-      const { artist, missing, person } = value;
-      if (whole2 && (artist || missing)) {
-        if (person?.name) latinName(catalogue, composer, person.name);
-        save3.run(JSON.stringify({ checked: `${DATES_VERSION}:${mbid}`, ...lifeOf(artist) }), composer);
-        progress.asked++;
-        failures = 0;
-      } else {
-        progress.unanswered++;
-        ctx.log(`Composer dates skipped: MusicBrainz didn't answer for artist ${mbid}`);
-        if (++failures >= 3) break;
-      }
-      jobs.checkpoint(job, progress, { leaseMs: 6e4, advanced: !failures });
-    }
-    jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 6e4 });
-  } catch (error) {
-    jobs.fail(job, error.message);
-    ctx.log(`Composer dates failed: ${error.message}`);
+    markNamed(catalogue, id, name);
+    if (mbid && giveArtistId(catalogue, id, mbid, "model-names", { source: "name" })) progress.named = (progress.named || 0) + 1;
+    run.answered();
   }
-}
+  const save3 = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.life',json(?)) WHERE id=?");
+  for (const { composer, mbid } of undatedComposers(catalogue)) {
+    await run.next();
+    const { value, whole: whole2 } = await answered(ctx.mb, async () => {
+      const artist2 = await ctx.resolver.getArtist(mbid);
+      const missing2 = !artist2 && ctx.mb.lastResult === "missing";
+      return { artist: artist2, missing: missing2, person: artist2 && await ctx.resolver.person?.(artist2) };
+    });
+    const { artist, missing, person } = value;
+    if (!whole2 || !(artist || missing)) {
+      run.failed(`MusicBrainz didn't answer for artist ${mbid}`);
+      continue;
+    }
+    if (person?.name) latinName(catalogue, composer, person.name);
+    save3.run(JSON.stringify({ checked: `${DATES_VERSION}:${mbid}`, ...lifeOf(artist) }), composer);
+    progress.asked++;
+    run.answered();
+  }
+});
 
 // src/model/composer-pages.js
 var PER_PAGE = LIMITS.items;
@@ -52825,15 +52804,7 @@ var ENGLISH_VERSION = "v5";
 var UNCHECKED_WORKS = `SELECT e.id FROM entity e JOIN metadata_target m ON m.entity_id=e.id JOIN field_resolution f ON f.target_id=m.id AND f.field='title'
   JOIN assertion a ON a.id=f.assertion_id AND a.source='derived'
   WHERE e.kind='work' AND e.deleted_at IS NULL AND coalesce(json_extract(e.data,'$.englishChecked'),'')!=?`;
-var ENGLISH_PRIORITY = -1;
-function enqueueEnglishNamesIfIdle(catalogue) {
-  const db = catalogue.db;
-  if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
-  if (!db.prepare(`${UNCHECKED_WORKS} LIMIT 1`).get(ENGLISH_VERSION)) return false;
-  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(ENGLISH);
-  new ModelJobs(catalogue).enqueue(ENGLISH, `${ENGLISH}:${ENGLISH_VERSION}:${Date.now()}`, { priority: ENGLISH_PRIORITY }, { maxAttempts: 5 });
-  return true;
-}
+var enqueueEnglishNamesIfIdle = (catalogue) => enqueueLookup(catalogue, ENGLISH, ENGLISH_VERSION, () => catalogue.db.prepare(`${UNCHECKED_WORKS} LIMIT 1`).get(ENGLISH_VERSION));
 async function englishEntryFor(ctx, catalogue, work) {
   const inc = "aliases+artist-rels+work-rels";
   const known2 = catalogue.db.prepare("SELECT record_id FROM external_identity WHERE entity_id=? AND provider='musicbrainz' AND record_kind='work' AND state='active'").get(work)?.record_id;
@@ -52911,38 +52882,44 @@ async function nameInEnglish(ctx, catalogue, work, metadata, progress) {
     }
   }
 }
-async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
-  try {
-    const progress = { cursor: 0, renamed: 0, after: "", ...job.progress };
-    const works = catalogue.db.prepare(`${UNCHECKED_WORKS} AND e.id>? ORDER BY e.id`).all(ENGLISH_VERSION, progress.after).map((row3) => row3.id);
+var runEnglishNames = (ctx, catalogue, jobs, job, deadline, interrupt) => runLookup(
+  ctx,
+  jobs,
+  job,
+  {
+    label: "English work name",
+    progress: { cursor: 0, renamed: 0, after: "" },
+    deadline,
+    interrupt,
+    // Works only another entry's identity kept apart join their originals.
+    finish: (progress) => progress.retired && mergeDuplicateAutoWorks(catalogue, { actor: "model-english" })
+  },
+  async (run) => {
+    const { progress } = run;
+    const works = catalogue.db.prepare(`${UNCHECKED_WORKS} AND e.id>? ORDER BY e.id`).all(ENGLISH_VERSION, progress.after);
     progress.total = progress.cursor + works.length;
     const checked = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.englishChecked',?) WHERE id=?");
     const metadata = new Metadata(catalogue);
-    for (const work of works) {
-      if (ctx.mb.disabled) break;
-      if (Date.now() >= deadline || await interrupt()) {
-        jobs.checkpoint(job, progress, { leaseMs: 6e4 });
-        jobs.yield(job);
-        return;
-      }
+    for (const { id: work } of works) {
+      await run.next();
+      progress.cursor++;
+      progress.after = work;
       let whole2 = false;
+      let why = "MusicBrainz didn't answer for all of it";
       try {
         ({ whole: whole2 } = await answered(ctx.mb, () => nameInEnglish(ctx, catalogue, work, metadata, progress)));
       } catch (error) {
-        ctx.log(`English work name skipped: ${error.message}`);
+        why = error.message;
       }
-      if (whole2) checked.run(ENGLISH_VERSION, work);
-      progress.cursor++;
-      progress.after = work;
-      jobs.checkpoint(job, progress, { leaseMs: 6e4, advanced: true });
+      if (!whole2) {
+        run.failed(why);
+        continue;
+      }
+      checked.run(ENGLISH_VERSION, work);
+      run.answered();
     }
-    if (progress.retired) mergeDuplicateAutoWorks(catalogue, { actor: "model-english" });
-    jobs.checkpoint(job, progress, { done: true, leaseMs: 6e4 });
-  } catch (error) {
-    jobs.fail(job, error.message);
-    ctx.log(`English work names failed: ${error.message}`);
   }
-}
+);
 var MATCH_LEASE_MS = 10 * 6e4;
 var MB_WAIT_MS = 15 * 6e4;
 var MAX_WAITS = 8;
@@ -53062,6 +53039,21 @@ function refreshDerived(ctx, catalogue) {
     return false;
   }
 }
+var LOOKUPS = [
+  { type: ENGLISH, can: () => true, enqueue: enqueueEnglishNamesIfIdle, run: runEnglishNames },
+  // When each composer lived.
+  {
+    type: DATES,
+    can: (ctx) => typeof ctx.resolver?.getArtist === "function",
+    enqueue: (catalogue, ctx) => enqueueDatesIfIdle(catalogue, { search: typeof ctx.mb?.query === "function" }),
+    run: runComposerDates
+  },
+  // Who plays each recording, as MusicBrainz credits it.
+  { type: PERFORMERS, can: (ctx) => typeof ctx.resolver?.getRecording === "function", enqueue: enqueuePerformersIfIdle, run: runPerformerLookup },
+  // An introduction for each work that Wikipedia has an article on.
+  { type: INTRODUCTIONS, can: (ctx) => ctx.wikimedia, enqueue: enqueueIntroductionsIfIdle, run: (...args) => runIntroductions(...args, { entryFor: englishEntryFor }) }
+];
+var lookupOf = (job) => LOOKUPS.find((lookup) => lookup.type === job.type);
 async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = true, batchSize = 200, checkpointMs = 1e4, sliceMs = SLICE_MS } = {}) {
   useOwnCredit(ctx.settings);
   if (ctx.resolver?.localNames) ctx = { ...ctx, resolver: ctx.resolver.inEnglish() };
@@ -53069,14 +53061,12 @@ async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = t
   catalogue.db.exec("PRAGMA busy_timeout=60000");
   const jobs = new ModelJobs(catalogue), owner = randomUUID17(), deadline = Date.now() + budgetMs;
   let roots = null;
-  let english = crawl && minPriority == null;
-  let dates = english;
-  let performers = english;
-  let introductions = english;
-  let index = english;
+  const background2 = crawl && minPriority == null;
+  const lookups = background2 ? LOOKUPS.filter((lookup) => lookup.can(ctx)) : [];
+  let index = background2;
   try {
     await verifyDaily(ctx, catalogue);
-    if (crawl && minPriority == null) {
+    if (background2) {
       jobs.forgetFailures();
       queueUnanswered(catalogue);
       await queueBackOnline(catalogue);
@@ -53087,10 +53077,8 @@ async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = t
       await applyQueuedMutations(ctx, catalogue);
       if (crawl) await queueCrawlIfDue(ctx, catalogue);
       if (index) index = refreshDerived(ctx, catalogue);
-      if (english && enqueueEnglishNamesIfIdle(catalogue)) english = false;
-      if (dates && typeof ctx.resolver?.getArtist === "function" && enqueueDatesIfIdle(catalogue, { search: typeof ctx.mb?.query === "function" })) dates = false;
-      if (performers && typeof ctx.resolver?.getRecording === "function" && enqueuePerformersIfIdle(catalogue)) performers = false;
-      if (introductions && ctx.wikimedia && enqueueIntroductionsIfIdle(catalogue)) introductions = false;
+      const next = lookups.findIndex((lookup) => lookup.enqueue(catalogue, ctx));
+      if (next >= 0) lookups.splice(next, 1);
       const job = jobs.claim(owner, { leaseMs: 6e4, minPriority });
       const started = Date.now();
       const interrupt = async () => Date.now() - started >= sliceMs && await pendingRequests(ctx);
@@ -53105,10 +53093,7 @@ async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = t
         } else if (job.type === CRAWL) await runCrawl(ctx, catalogue, jobs, job, deadline);
         else if (job.type === ALBUM_LIST) await runAlbumList(ctx, catalogue, jobs, job, deadline);
         else if (job.type === IDENTIFY) await runIdentification(ctx, catalogue, jobs, job, deadline, interrupt);
-        else if (job.type === ENGLISH) await runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt);
-        else if (job.type === DATES) await runComposerDates(ctx, catalogue, jobs, job, deadline, interrupt);
-        else if (job.type === PERFORMERS) await runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt);
-        else if (job.type === INTRODUCTIONS) await runIntroductions(ctx, catalogue, jobs, job, deadline, interrupt, { entryFor: englishEntryFor });
+        else if (lookupOf(job)) await lookupOf(job).run(ctx, catalogue, jobs, job, deadline, interrupt);
         else jobs.fail(job, "Unknown model job type");
       } catch (error) {
         if (error.message === "Stale job lease") return;

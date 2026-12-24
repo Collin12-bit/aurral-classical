@@ -17,7 +17,7 @@
 // (composer-dates.js), and kept on the work with the title and ID it was
 // asked for. Text an editor wrote as the work's description comes first.
 import { answered } from "../mb.js";
-import { ModelJobs } from "./jobs.js";
+import { enqueueLookup, runLookup } from "./background-lookup.js";
 import { ARRANGEMENT, catalogueSubject, spellingsAgree } from "./auto-match.js";
 import { OWNED_WORKS } from "./composers.js";
 import { fold } from "../search/normalize.js";
@@ -25,8 +25,6 @@ import { fold } from "../search/normalize.js";
 export const INTRODUCTIONS = "work_introductions";
 export const INTRODUCTIONS_VERSION = "i1";
 export const LICENCE = "CC BY-SA 4.0";
-const INTRODUCTIONS_PRIORITY = -1;
-const RETRY_MS = 60 * 60 * 1000;
 // Articles are corrected and new ones written: each is asked for again.
 const REFRESH_MS = 180 * 24 * 60 * 60 * 1000;
 // Works asked about in one Wikidata request.
@@ -53,17 +51,7 @@ export function worksToIntroduce(catalogue, now = Date.now()) {
     .filter(({ asked, at, key }) => asked !== key || !(now - at < REFRESH_MS));
 }
 
-// Queued when no other job waits and a work is left to ask about.
-export function enqueueIntroductionsIfIdle(catalogue) {
-  const db = catalogue.db;
-  if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
-  // A run that got no answer is tried again an hour later.
-  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(INTRODUCTIONS, Date.now() - RETRY_MS)) return false;
-  if (!worksToIntroduce(catalogue).length) return false;
-  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(INTRODUCTIONS);
-  new ModelJobs(catalogue).enqueue(INTRODUCTIONS, `${INTRODUCTIONS}:${INTRODUCTIONS_VERSION}:${Date.now()}`, { priority: INTRODUCTIONS_PRIORITY }, { maxAttempts: 5 });
-  return true;
-}
+export const enqueueIntroductionsIfIdle = (catalogue) => enqueueLookup(catalogue, INTRODUCTIONS, INTRODUCTIONS_VERSION, () => worksToIntroduce(catalogue).length);
 
 // The work's composers: [{ name, mbid }].
 const composersOf = (catalogue, work) =>
@@ -120,37 +108,21 @@ export function byComposer(composers, wikidata, opening) {
 
 // `entryFor(ctx, catalogue, work)` finds a work's MusicBrainz entry through
 // its tracks' tags, as English names do.
-export async function runIntroductions(ctx, catalogue, jobs, job, deadline, interrupt, { entryFor }) {
-  try {
-    const progress = { asked: 0, found: 0, unanswered: 0, ...job.progress };
+export const runIntroductions = (ctx, catalogue, jobs, job, deadline, interrupt, { entryFor }) =>
+  runLookup(ctx, jobs, job, { label: "Introduction", progress: { asked: 0, found: 0 }, deadline, interrupt }, async (run) => {
+    const { progress } = run;
     const save = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.introduction',json(?)) WHERE id=?");
     const keep = (work, opening = null) => {
       save.run(JSON.stringify({ key: work.key, at: Date.now(), ...(opening && { text: opening.text, title: opening.title, url: opening.url }) }), work.id);
       progress.asked++;
       if (opening) progress.found++;
-    };
-    // Works already answered have left the list, so a run that was stopped
-    // goes on from here; what MusicBrainz said meanwhile is in its cache.
-    let asked = progress.asked;
-    const paused = async () => {
-      jobs.checkpoint(job, progress, { leaseMs: 60_000, advanced: progress.asked > asked });
-      asked = progress.asked;
-      if (Date.now() < deadline && !(await interrupt())) return false;
-      jobs.yield(job);
-      return true;
+      run.answered();
     };
     const works = worksToIntroduce(catalogue);
-    let failures = 0;
-    const failed = (message) => {
-      progress.unanswered++;
-      ctx.log(`Introduction skipped: ${message}`);
-      return ++failures >= 3;
-    };
-    let down = false;
-    for (let start = 0; start < works.length && !down; start += BATCH) {
+    for (let start = 0; start < works.length; start += BATCH) {
       const asking = [];
       for (const work of works.slice(start, start + BATCH)) {
-        if (await paused()) return;
+        await run.next();
         const composers = composersOf(catalogue, work.id);
         let { mbid } = work;
         if (ARRANGEMENT.test(work.title)) mbid = null;
@@ -158,24 +130,23 @@ export async function runIntroductions(ctx, catalogue, jobs, job, deadline, inte
           const { value, whole } = await answered(ctx.mb, () => entryFor(ctx, catalogue, work.id));
           const { entry } = value;
           if (!whole || (!entry && ctx.mb?.lastResult === "failed")) {
-            if ((down = failed("MusicBrainz didn't answer"))) break;
+            run.failed("MusicBrainz didn't answer");
             continue;
           }
-          failures = 0;
+          run.answered();
           if (entry && sameWork(entry, work.title, composers)) mbid = wholeWorkId(entry, work.title);
         }
         if (mbid) asking.push({ ...work, composers, mbid: mbid.toLowerCase() });
         else keep(work);
       }
-      if (down || !asking.length) continue;
-      if (await paused()) return;
+      if (!asking.length) continue;
+      await run.next();
       let articles;
       try {
         articles = await ctx.wikimedia.articlesFor(asking.map(({ mbid }) => mbid));
       } catch (error) {
-        progress.unanswered += asking.length;
-        ctx.log(`Introductions stopped: ${error.message}`);
-        break;
+        run.failed(error.message, asking.length);
+        return;
       }
       for (const work of asking) {
         const [article, another] = articles.get(work.mbid) || [];
@@ -183,21 +154,16 @@ export async function runIntroductions(ctx, catalogue, jobs, job, deadline, inte
           keep(work);
           continue;
         }
-        if (await paused()) return;
+        await run.next();
+        let opening;
         try {
-          const opening = await ctx.wikimedia.opening(article.article);
-          const fits = opening?.item === article.item && !isPieceOf(work.title, opening.title) && byComposer(work.composers, article.composers, opening);
-          keep(work, fits ? opening : null);
-          failures = 0;
+          opening = await ctx.wikimedia.opening(article.article);
         } catch (error) {
-          if ((down = failed(error.message))) break;
+          run.failed(error.message);
+          continue;
         }
+        const fits = opening?.item === article.item && !isPieceOf(work.title, opening.title) && byComposer(work.composers, article.composers, opening);
+        keep(work, fits ? opening : null);
       }
     }
-    // Those that got no answer are asked again in an hour.
-    jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 60_000 });
-  } catch (error) {
-    jobs.fail(job, error.message);
-    ctx.log(`Introductions failed: ${error.message}`);
-  }
-}
+  });

@@ -84,7 +84,14 @@ test("a work MusicBrainz didn't answer for is asked about again on a later run",
   assert.ok(Date.now() - started < 10_000, "the run doesn't ask again until its budget is spent");
   assert.deepEqual(await titles(), [GERMAN]);
   assert.equal((await modelStatus(ctx)).englishUnchecked, 1, "not marked as looked at");
+  // Not at once: MusicBrainz is left alone for an hour.
   mb.down = false;
+  const asked = mb.calls.length;
+  await runModelJobs(ctx, { budgetMs: 60_000 });
+  assert.equal(mb.calls.length, asked);
+  const c = await openCatalogue(path.join(ctx.dataFolder, "model"));
+  c.db.prepare("UPDATE model_job SET lease_until=lease_until-3700000 WHERE type='work_english'").run();
+  c.close();
   await runModelJobs(ctx, { budgetMs: 60_000 });
   assert.deepEqual(await titles(), [ENGLISH]);
 });

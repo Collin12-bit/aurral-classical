@@ -13,7 +13,7 @@
 // goes through the shared throttle and disk cache.
 import { answered } from "../mb.js";
 import { transaction } from "./database.js";
-import { ModelJobs } from "./jobs.js";
+import { enqueueLookup, runLookup } from "./background-lookup.js";
 import { Metadata } from "./metadata.js";
 import { PERFORMING_ROLES, contributorFor, contributorIndex, contributorKey, ensembleRole as roleByName, performerNames } from "./contributors.js";
 import { ENSEMBLE } from "./credits.js";
@@ -24,9 +24,6 @@ export const PERFORMERS = "performer_lookup";
 // arranged the music, of the people the artist tag names. p4: choirs named
 // for their orchestra are choirs.
 export const LOOKUP_VERSION = "p4";
-export const PERFORMERS_PRIORITY = -1;
-const RETRY_MS = 60 * 60 * 1000;
-
 
 // Each performance's first recording ID (its first realization's first track
 // that has one), where it was never asked about.
@@ -45,17 +42,8 @@ export function uncheckedPerformances(catalogue) {
   return catalogue.db.prepare(`${UNCHECKED} ORDER BY performance`).all(LOOKUP_VERSION);
 }
 
-// Queued when no other job waits and something is left to ask.
-export function enqueuePerformersIfIdle(catalogue) {
-  const db = catalogue.db;
-  if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
-  // A run MusicBrainz stopped is tried again an hour later.
-  if (db.prepare("SELECT 1 FROM model_job WHERE type=? AND json_extract(progress,'$.stopped') IS NOT NULL AND created_at>? LIMIT 1").get(PERFORMERS, Date.now() - RETRY_MS)) return false;
-  if (!db.prepare(`${UNCHECKED} LIMIT 1`).get(LOOKUP_VERSION)) return false;
-  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(PERFORMERS);
-  new ModelJobs(catalogue).enqueue(PERFORMERS, `${PERFORMERS}:${LOOKUP_VERSION}:${Date.now()}`, { priority: PERFORMERS_PRIORITY }, { maxAttempts: 5 });
-  return true;
-}
+export const enqueuePerformersIfIdle = (catalogue) =>
+  enqueueLookup(catalogue, PERFORMERS, LOOKUP_VERSION, () => catalogue.db.prepare(`${UNCHECKED} LIMIT 1`).get(LOOKUP_VERSION));
 
 // Attributes that say how someone played, not what.
 const NOT_INSTRUMENTS = new Set(["solo", "guest", "additional", "co", "assistant", "executive", "minor", "task"]);
@@ -261,49 +249,35 @@ async function askWhoPlays(ctx, catalogue, performance, recording) {
 }
 
 // Works the job: every unchecked performance, one MusicBrainz recording at a
-// time, progress saved after each. A recording MusicBrainz didn't answer for
-// stays unchecked for a later run.
-export async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt) {
-  try {
-    // Those a stopped run already checked have left the list: it goes on
-    // after the last one it asked about.
-    const progress = { cursor: 0, credited: 0, after: "", ...job.progress };
+// time.
+export const runPerformerLookup = (ctx, catalogue, jobs, job, deadline, interrupt) =>
+  runLookup(ctx, jobs, job, { label: "Performer lookup", progress: { cursor: 0, credited: 0, after: "" }, deadline, interrupt }, async (run) => {
+    const { progress } = run;
+    // It goes on after the last one it asked about, answered or not.
     const pending = uncheckedPerformances(catalogue).filter(({ performance }) => performance > progress.after);
     progress.total = progress.cursor + pending.length;
     let index = null;
-    let failures = 0;
     for (const { performance, recording } of pending) {
-      if (Date.now() >= deadline || (await interrupt())) {
-        jobs.checkpoint(job, progress, { leaseMs: 60_000 });
-        jobs.yield(job);
-        return;
-      }
-      try {
-        const { value, whole } = await answered(ctx.mb, () => askWhoPlays(ctx, catalogue, performance, recording));
-        if (!whole) throw new Error(`MusicBrainz didn't answer for all of recording ${recording}`);
-        const { found, performers, writers } = value;
-        index ??= contributorIndex(catalogue);
-        if (writers) keepWriters(catalogue, performance, writers, { index });
-        progress.credited += replacePerformers(catalogue, performance, performers, { index });
-        markChecked(catalogue, performance, recording, found?.["first-release-date"]);
-        failures = 0;
-      } catch (error) {
-        progress.unanswered = (progress.unanswered || 0) + 1;
-        ctx.log(`Performer lookup skipped: ${error.message}`);
-        // MusicBrainz down: stop, and start again in an hour.
-        if (++failures >= 3) {
-          jobs.checkpoint(job, { ...progress, stopped: error.message }, { done: true, leaseMs: 60_000 });
-          return;
-        }
-      }
+      await run.next();
       progress.cursor++;
       progress.after = performance;
-      jobs.checkpoint(job, progress, { leaseMs: 60_000, advanced: true });
+      let answer = null;
+      let why = `MusicBrainz didn't answer for all of recording ${recording}`;
+      try {
+        const { value, whole } = await answered(ctx.mb, () => askWhoPlays(ctx, catalogue, performance, recording));
+        if (whole) answer = value;
+      } catch (error) {
+        why = error.message;
+      }
+      if (!answer) {
+        run.failed(why);
+        continue;
+      }
+      const { found, performers, writers } = answer;
+      index ??= contributorIndex(catalogue);
+      if (writers) keepWriters(catalogue, performance, writers, { index });
+      progress.credited += replacePerformers(catalogue, performance, performers, { index });
+      markChecked(catalogue, performance, recording, found?.["first-release-date"]);
+      run.answered();
     }
-    // Those MusicBrainz didn't answer for are asked again in an hour.
-    jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 60_000 });
-  } catch (error) {
-    jobs.fail(job, error.message);
-    ctx.log(`Performer lookup failed: ${error.message}`);
-  }
-}
+  });

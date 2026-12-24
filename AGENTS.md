@@ -30,6 +30,7 @@ rules a change must keep.
 | `src/model/library-summary.js` | What the home page and its lists show, worked out by the background worker after the catalogue changes and kept in `library_summary`, since a page has 5 seconds. Raise its `VERSION` when a rule or the shape changes |
 | `src/model/work-facts.js` | A work's catalogue numbers, key, nickname and form, read from its title when shown unless the catalogue has its own |
 | `src/model/search.js`, `src/search/engine.js`, `src/search/normalize.js` | Aurral's search (`search`): works and composers from an index the model worker rebuilds; a search only reads it, and reads what a result says from the catalogue |
+| `src/model/background-lookup.js` | What the background's own lookups share: when one starts, pauses, stops and is tried again. The worker's list of them is in `src/model/runtime.js` |
 | `src/model/composer-dates.js` | The background lookup of when each composer lived |
 | `src/model/introductions.js`, `src/wikimedia.js` | The background lookup of each work's introduction, and its client for Wikidata and Wikipedia |
 | `src/model/admin-page.js`, `src/model/admin-changes.js` | The admin page (`page: "admin"`, admins only) and the changes its buttons make |

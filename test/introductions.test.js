@@ -147,7 +147,7 @@ test("no answer: the work waits for a later run, and nothing is kept", async (t)
   const asked = net.calls.length;
   await run();
   assert.equal(net.calls.length, asked);
-  await open((c) => c.db.prepare("UPDATE model_job SET created_at=created_at-3700000 WHERE type='work_introductions'").run());
+  await open((c) => c.db.prepare("UPDATE model_job SET lease_until=lease_until-3700000 WHERE type='work_introductions'").run());
   await run();
   assert.equal((await about()).body, TEXT);
 });

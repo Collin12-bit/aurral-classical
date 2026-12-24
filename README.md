@@ -205,7 +205,8 @@ files works under their book (The Well-Tempered Clavier, Book I). Each work is
 looked up once, at one request a second, in the background; works MusicBrainz
 matched get their English names with the album's own lookup. A single piece titled
 as its whole set (an alternative version, "Bunte Reihe, S484", whose MusicBrainz entry
-is No. 19bis) takes the piece's own name.
+is No. 19bis) takes the piece's own name. After three in a row without an answer it
+leaves MusicBrainz alone for an hour.
 
 Admins also get **Rescan classical works** in the album menu: it reads the album's files
 again now and looks its unplaced classical tracks up on MusicBrainz.

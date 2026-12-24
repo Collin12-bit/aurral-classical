@@ -18,6 +18,7 @@ import { ensureSearchIndex } from "../search/engine.js";
 import { ensureSummary } from "./library-summary.js";
 import { formOf } from "./forms.js";
 import { identifyComposers } from "./composer-ids.js";
+import { enqueueLookup, runLookup } from "./background-lookup.js";
 import { DATES, enqueueDatesIfIdle, runComposerDates } from "./composer-dates.js";
 import { PERFORMERS, enqueuePerformersIfIdle, runPerformerLookup } from "./performer-lookup.js";
 import { INTRODUCTIONS, enqueueIntroductionsIfIdle, runIntroductions } from "./introductions.js";
@@ -204,17 +205,8 @@ const ENGLISH_VERSION = "v5";
 const UNCHECKED_WORKS = `SELECT e.id FROM entity e JOIN metadata_target m ON m.entity_id=e.id JOIN field_resolution f ON f.target_id=m.id AND f.field='title'
   JOIN assertion a ON a.id=f.assertion_id AND a.source='derived'
   WHERE e.kind='work' AND e.deleted_at IS NULL AND coalesce(json_extract(e.data,'$.englishChecked'),'')!=?`;
-// Below every other job, and queued only when none waits: no crawl, scan
-// or lookup, so it never holds up a page or the Library's read.
-export const ENGLISH_PRIORITY = -1;
-export function enqueueEnglishNamesIfIdle(catalogue) {
-  const db = catalogue.db;
-  if (db.prepare("SELECT 1 FROM model_job WHERE state IN ('queued','running','retry') AND type NOT IN ('scan_chunk','tag_write') LIMIT 1").get()) return false;
-  if (!db.prepare(`${UNCHECKED_WORKS} LIMIT 1`).get(ENGLISH_VERSION)) return false;
-  db.prepare("DELETE FROM model_job WHERE type=? AND state IN ('done','cancelled','failed')").run(ENGLISH);
-  new ModelJobs(catalogue).enqueue(ENGLISH, `${ENGLISH}:${ENGLISH_VERSION}:${Date.now()}`, { priority: ENGLISH_PRIORITY }, { maxAttempts: 5 });
-  return true;
-}
+export const enqueueEnglishNamesIfIdle = (catalogue) =>
+  enqueueLookup(catalogue, ENGLISH, ENGLISH_VERSION, () => catalogue.db.prepare(`${UNCHECKED_WORKS} LIMIT 1`).get(ENGLISH_VERSION));
 async function englishEntryFor(ctx, catalogue, work) {
   const inc = "aliases+artist-rels+work-rels";
   const known = catalogue.db.prepare("SELECT record_id FROM external_identity WHERE entity_id=? AND provider='musicbrainz' AND record_kind='work' AND state='active'").get(work)?.record_id;
@@ -315,46 +307,46 @@ async function nameInEnglish(ctx, catalogue, work, metadata, progress) {
   }
 }
 
-async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
-  try {
-    // Those a stopped run already checked have left the list: it goes on
-    // after the last one it asked about.
-    const progress = { cursor: 0, renamed: 0, after: "", ...job.progress };
-    const works = catalogue.db
-      .prepare(`${UNCHECKED_WORKS} AND e.id>? ORDER BY e.id`)
-      .all(ENGLISH_VERSION, progress.after)
-      .map((row) => row.id);
-    progress.total = progress.cursor + works.length;
-    const checked = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.englishChecked',?) WHERE id=?");
-    const metadata = new Metadata(catalogue);
-    for (const work of works) {
-      // MusicBrainz down: the rest are asked on a later run.
-      if (ctx.mb.disabled) break;
-      if (Date.now() >= deadline || (await interrupt())) {
-        jobs.checkpoint(job, progress, { leaseMs: 60_000 });
-        jobs.yield(job);
-        return;
+const runEnglishNames = (ctx, catalogue, jobs, job, deadline, interrupt) =>
+  runLookup(
+    ctx,
+    jobs,
+    job,
+    {
+      label: "English work name",
+      progress: { cursor: 0, renamed: 0, after: "" },
+      deadline,
+      interrupt,
+      // Works only another entry's identity kept apart join their originals.
+      finish: (progress) => progress.retired && mergeDuplicateAutoWorks(catalogue, { actor: "model-english" }),
+    },
+    async (run) => {
+      const { progress } = run;
+      // It goes on after the last one it asked about, answered or not.
+      const works = catalogue.db.prepare(`${UNCHECKED_WORKS} AND e.id>? ORDER BY e.id`).all(ENGLISH_VERSION, progress.after);
+      progress.total = progress.cursor + works.length;
+      const checked = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.englishChecked',?) WHERE id=?");
+      const metadata = new Metadata(catalogue);
+      for (const { id: work } of works) {
+        await run.next();
+        progress.cursor++;
+        progress.after = work;
+        let whole = false;
+        let why = "MusicBrainz didn't answer for all of it";
+        try {
+          ({ whole } = await answered(ctx.mb, () => nameInEnglish(ctx, catalogue, work, metadata, progress)));
+        } catch (error) {
+          why = error.message;
+        }
+        if (!whole) {
+          run.failed(why);
+          continue;
+        }
+        checked.run(ENGLISH_VERSION, work);
+        run.answered();
       }
-      // Asked again on a later run when MusicBrainz didn't answer.
-      let whole = false;
-      try {
-        ({ whole } = await answered(ctx.mb, () => nameInEnglish(ctx, catalogue, work, metadata, progress)));
-      } catch (error) {
-        ctx.log(`English work name skipped: ${error.message}`);
-      }
-      if (whole) checked.run(ENGLISH_VERSION, work);
-      progress.cursor++;
-      progress.after = work;
-      jobs.checkpoint(job, progress, { leaseMs: 60_000, advanced: true });
-    }
-    // Works only another entry's identity kept apart join their originals.
-    if (progress.retired) mergeDuplicateAutoWorks(catalogue, { actor: "model-english" });
-    jobs.checkpoint(job, progress, { done: true, leaseMs: 60_000 });
-  } catch (error) {
-    jobs.fail(job, error.message);
-    ctx.log(`English work names failed: ${error.message}`);
-  }
-}
+    },
+  );
 
 // Matching a box set of 1,460 tracks can take over a minute on a slow server, and
 // nothing can renew the job's lease meanwhile: one that ran out threw the
@@ -516,6 +508,24 @@ function refreshDerived(ctx, catalogue) {
   }
 }
 
+// The background's own lookups, in the order they are made: each starts once
+// nothing else waits. `can`: whether this run has what it asks with.
+const LOOKUPS = [
+  { type: ENGLISH, can: () => true, enqueue: enqueueEnglishNamesIfIdle, run: runEnglishNames },
+  // When each composer lived.
+  {
+    type: DATES,
+    can: (ctx) => typeof ctx.resolver?.getArtist === "function",
+    enqueue: (catalogue, ctx) => enqueueDatesIfIdle(catalogue, { search: typeof ctx.mb?.query === "function" }),
+    run: runComposerDates,
+  },
+  // Who plays each recording, as MusicBrainz credits it.
+  { type: PERFORMERS, can: (ctx) => typeof ctx.resolver?.getRecording === "function", enqueue: enqueuePerformersIfIdle, run: runPerformerLookup },
+  // An introduction for each work that Wikipedia has an article on.
+  { type: INTRODUCTIONS, can: (ctx) => ctx.wikimedia, enqueue: enqueueIntroductionsIfIdle, run: (...args) => runIntroductions(...args, { entryFor: englishEntryFor }) },
+];
+const lookupOf = (job) => LOOKUPS.find((lookup) => lookup.type === job.type);
+
 export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, crawl = true, batchSize = 200, checkpointMs = 10_000, sliceMs = SLICE_MS } = {}) {
   useOwnCredit(ctx.settings);
   // The catalogue's names are in English, whatever the Names setting says.
@@ -528,14 +538,14 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
     owner = randomUUID(),
     deadline = Date.now() + budgetMs;
   let roots = null;
-  let english = crawl && minPriority == null;
-  let dates = english;
-  let performers = english;
-  let introductions = english;
-  let index = english;
+  // The background run is the one that crawls. Each lookup starts once a run
+  // at most, so what got no answer waits rather than spins this one.
+  const background = crawl && minPriority == null;
+  const lookups = background ? LOOKUPS.filter((lookup) => lookup.can(ctx)) : [];
+  let index = background;
   try {
     await verifyDaily(ctx, catalogue);
-    if (crawl && minPriority == null) {
+    if (background) {
       jobs.forgetFailures();
       queueUnanswered(catalogue);
       await queueBackOnline(catalogue);
@@ -546,16 +556,8 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
       await applyQueuedMutations(ctx, catalogue);
       if (crawl) await queueCrawlIfDue(ctx, catalogue);
       if (index) index = refreshDerived(ctx, catalogue);
-      // The background run (the one that crawls) also looks up English
-      // work names, once nothing else waits: once a run, so works MusicBrainz
-      // didn't answer for wait for the next run rather than spin this one.
-      if (english && enqueueEnglishNamesIfIdle(catalogue)) english = false;
-      // Then when each composer lived: one request each.
-      if (dates && typeof ctx.resolver?.getArtist === "function" && enqueueDatesIfIdle(catalogue, { search: typeof ctx.mb?.query === "function" })) dates = false;
-      // Then who plays each recording, as MusicBrainz credits it.
-      if (performers && typeof ctx.resolver?.getRecording === "function" && enqueuePerformersIfIdle(catalogue)) performers = false;
-      // Last, an introduction for each work that Wikipedia has an article on.
-      if (introductions && ctx.wikimedia && enqueueIntroductionsIfIdle(catalogue)) introductions = false;
+      const next = lookups.findIndex((lookup) => lookup.enqueue(catalogue, ctx));
+      if (next >= 0) lookups.splice(next, 1);
       const job = jobs.claim(owner, { leaseMs: 60_000, minPriority });
       const started = Date.now();
       const interrupt = async () => Date.now() - started >= sliceMs && (await pendingRequests(ctx));
@@ -573,10 +575,7 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
         else if (job.type === CRAWL) await runCrawl(ctx, catalogue, jobs, job, deadline);
         else if (job.type === ALBUM_LIST) await runAlbumList(ctx, catalogue, jobs, job, deadline);
         else if (job.type === IDENTIFY) await runIdentification(ctx, catalogue, jobs, job, deadline, interrupt);
-        else if (job.type === ENGLISH) await runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt);
-        else if (job.type === DATES) await runComposerDates(ctx, catalogue, jobs, job, deadline, interrupt);
-        else if (job.type === PERFORMERS) await runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt);
-        else if (job.type === INTRODUCTIONS) await runIntroductions(ctx, catalogue, jobs, job, deadline, interrupt, { entryFor: englishEntryFor });
+        else if (lookupOf(job)) await lookupOf(job).run(ctx, catalogue, jobs, job, deadline, interrupt);
         else jobs.fail(job, "Unknown model job type");
       } catch (error) {
         // A lost lease means another run took the job over; this one stops.
