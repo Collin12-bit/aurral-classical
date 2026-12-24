@@ -259,9 +259,9 @@ export function reissueState(c) {
   return { linked, unlinked };
 }
 
-// Realizations grouped into recordings: [{ key, realizations: [...] }]. With
-// the stored `state`, a link joins and an admin's unlink keeps apart; the
-// rule decides only pairs with neither.
+// Realizations grouped into recordings, each of one work: [{ key,
+// realizations: [...] }]. With the stored `state`, a link joins and an admin's
+// unlink keeps apart; the rule decides only pairs with neither.
 export function groupRecordings(recordings, state = null) {
   const same = (a, b) => {
     if (state && a.performanceId && b.performanceId && a.performanceId !== b.performanceId) {
@@ -272,10 +272,16 @@ export function groupRecordings(recordings, state = null) {
     return sameRecording(a, b);
   };
   const groups = [];
+  const ofWork = new Map();
   for (const recording of recordings) {
-    const group = groups.find((g) => g.realizations.some((other) => same(recording, other)));
+    if (!ofWork.has(recording.workId)) ofWork.set(recording.workId, []);
+    const group = ofWork.get(recording.workId).find((g) => g.realizations.some((other) => same(recording, other)));
     if (group) group.realizations.push(recording);
-    else groups.push({ key: recording.id, realizations: [recording] });
+    else {
+      const alone = { key: recording.id, realizations: [recording] };
+      groups.push(alone);
+      ofWork.get(recording.workId).push(alone);
+    }
   }
   // The release with most of it speaks for the recording, not an excerpt.
   for (const group of groups) {

@@ -7,7 +7,7 @@ import { tempFolders } from "./helpers.js";
 import { pageProblems } from "./page-schema.js";
 import { library } from "./search-library.js";
 import plugin from "../src/index.js";
-import { sortName } from "../src/model/home-pages.js";
+import { sortName } from "../src/model/library-summary.js";
 import { parsePageKey } from "../src/model/page-keys.js";
 
 const manifest = JSON.parse(await fs.readFile(new URL("../manifest.json", import.meta.url), "utf8"));

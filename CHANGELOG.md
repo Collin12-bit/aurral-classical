@@ -83,6 +83,9 @@
 - Trip hop, synthpop, electropop and Britpop count as not classical.
 - **Related works** list works of the same form by other composers, as they were meant to: the form was never kept, so most works had none to go by. A work's **More** page gives its catalogue numbers, key and form, and a search for the name a title has in quotes ("Moonlight") puts that work first.
 - A key followed by a movement's number ("Symphony No. 104 in D: 2. Andante") isn't taken for one of Schubert's D. numbers.
+- **Large Libraries**: the home page and its lists open in a fraction of the time, since the background worker now works them out once after the catalogue changes instead of at each visit. In a Library of several hundred classical albums they can be a few minutes behind while albums are being read. The search index is rebuilt about three times as fast there, and an album is matched in half the time.
+- **A smaller data folder**: the plugin copies its catalogue before each upgrade and now keeps the latest two copies, where it kept them all. History nothing used, a line for every file at every scan, is dropped, and the room given back.
+- **Background work that failed** has a list of its own on the admin page, with the reason, the day and **Rescan**, where it was a count that never went away.
 
 ## 3.0.1 (2026-12-13)
 

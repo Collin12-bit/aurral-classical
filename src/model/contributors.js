@@ -6,7 +6,7 @@
 import { ENSEMBLE, LIST } from "./credits.js";
 import { creditParts } from "./own-credit.js";
 import { catalogueOwner } from "../works.js";
-import { mergeContributor, resolvedName } from "./auto-match.js";
+import { mergeContributor, namesOfAll, resolvedName } from "./auto-match.js";
 import { Metadata } from "./metadata.js";
 
 const words = (value) =>
@@ -230,11 +230,11 @@ export function joinTwinNames(c, actor) {
   const people = c.db
     .prepare("SELECT id,kind FROM entity WHERE kind IN ('person','ensemble') AND deleted_at IS NULL ORDER BY created_at,id")
     .all()
-    .map((row) => ({ ...row, name: String(resolvedName(c, row.id, "name") ?? "") }));
+    .map((row) => ({ ...row, name: String(namesOfAll(c, row.kind, "name").get(row.id) ?? "") }));
   const edited = c.db.prepare("SELECT 1 FROM audit_event WHERE target_id=? AND (action='metadata.manual' OR action LIKE 'editor.%') LIMIT 1");
   const metadata = new Metadata(c);
   let joined = 0;
-  for (const person of people) if (latinName(c, person.id)) person.name = String(resolvedName(c, person.id, "name"));
+  for (const person of people) if (NOT_LATIN.test(person.name) && latinName(c, person.id)) person.name = String(resolvedName(c, person.id, "name"));
   for (const person of people) if (unbracketed(person.name) !== person.name && !edited.get(person.id)) metadata.derived(person.id, "name", unbracketed(person.name));
   for (const twins of Map.groupBy(people, (person) => contributorKey(person.name)).values()) {
     if (twins.length < 2 || !twins.some((twin) => twin.kind === "ensemble") || !contributorKey(twins[0].name)) continue;

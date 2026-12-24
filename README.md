@@ -536,7 +536,7 @@ look at, and override, only if you want to.
 
 - **Catalogue**: albums read, classical albums (and those only partly classical),
   works, recordings, performers, when an album was last read, and what the
-  background worker still has to do or failed to.
+  background worker still has to do.
 - **Records that can't be read**: shown only when one of the plugin's own files is
   damaged ([Data folder](#data-folder)).
 - **Filled-in tags**: how many the plugin [filled in](#filling-in-tags), with **Undo all**.
@@ -547,6 +547,8 @@ look at, and override, only if you want to.
   work by hand.
 - **Conductor differs from the tags**: a conductor set by hand where every track's
   tags name someone else, with **Use the tags**.
+- **Background work that failed**, with the reason and the day. **Rescan** tries an
+  album again. Each goes from the list once it works, or after a month.
 - **Albums an admin decided**, with **Let the rules decide**.
 - **Decided lately**: the last 20 things the rules settled on their own (works merged
   as one, records of one person joined, a MusicBrainz ID not taken) and the admins'
@@ -618,7 +620,9 @@ without it the download stops, or the file goes to Aurral untagged.
 The plugin keeps its queue, the files it has processed, the original tags of files it
 changed, the tags it filled in, recent searches and a MusicBrainz cache in its Aurral
 data folder. The By work catalogue is `model/classical.sqlite` there; deleting the
-`model` folder makes the plugin read the Library again from the start.
+`model` folder makes the plugin read the Library again from the start. Before an update
+changes the catalogue's format, the plugin copies it to `model/backups`, where it keeps
+the latest two copies.
 
 If a file nothing else could make again is damaged (`originals.json`, `fills.json`,
 `excluded.json`, `fill-excluded.json`, `model/manual-works.json`), the plugin leaves it

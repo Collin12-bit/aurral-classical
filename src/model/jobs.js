@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { transaction } from "./database.js";
 
+const FAILURE_KEPT_MS = 30 * 24 * 60 * 60_000;
+
 // Leases use a generation fence, not a process-local mutex or expiring directory.
 export class ModelJobs {
   constructor(catalogue) {
@@ -192,6 +194,23 @@ export class ModelJobs {
         job.generation,
         now,
       );
+  }
+  // Failures that no longer say anything are forgotten: the same work was done
+  // since, or it was a month ago. A failure's time is the last of its times.
+  forgetFailures({ now = Date.now() } = {}) {
+    const gone = this.db
+      .prepare(
+        `SELECT f.id FROM (SELECT id,type,created_at,json_extract(input,'$.albumId') AS album,max(created_at,lease_until,next_run_at) AS at FROM model_job WHERE state='failed') f
+         WHERE f.at<? OR EXISTS (SELECT 1 FROM model_job n WHERE n.type=f.type AND n.state='done' AND n.created_at>f.created_at AND json_extract(n.input,'$.albumId') IS f.album)
+           OR (f.type IN ('album_list','album_scan') AND EXISTS (SELECT 1 FROM album_source s WHERE s.album_id=CAST(f.album AS TEXT) AND s.scanned_at>f.at))`,
+      )
+      .all(now - FAILURE_KEPT_MS);
+    for (const { id } of gone)
+      transaction(this.db, () => {
+        this.db.prepare("DELETE FROM model_job WHERE key=?").run(ModelJobs.chunkKey(id));
+        this.db.prepare("DELETE FROM model_job WHERE id=?").run(id);
+      });
+    return gone.length;
   }
   cancel(id) {
     this.db

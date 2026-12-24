@@ -337,4 +337,20 @@ DELETE FROM model_job WHERE key='library_crawl' AND state='done' AND EXISTS(SELE
 DROP TABLE rescan;
 `,
   },
+  // Reads of every live work or person use an index: each album's match makes
+  // several. What the home page shows is worked out once, after the catalogue
+  // changes, and kept here. And history nothing reads goes: what each file's
+  // tags were at every scan, and a line for each record made. What was merged,
+  // joined, split or decided stays, since matching goes by it.
+  {
+    version: 12,
+    sql: `
+CREATE INDEX entity_live ON entity(kind,created_at,id) WHERE deleted_at IS NULL;
+CREATE TABLE library_summary (
+ id INTEGER PRIMARY KEY CHECK(id=1), stamp TEXT NOT NULL, built_at INTEGER NOT NULL, ms INTEGER NOT NULL, data TEXT NOT NULL CHECK(json_valid(data))
+);
+DROP TABLE track_evidence;
+DELETE FROM audit_event WHERE action IN ('entity.create','relation.create','track.create','track.reconcile');
+`,
+  },
 ];

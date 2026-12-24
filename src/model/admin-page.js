@@ -148,9 +148,15 @@ export function readAdmin(c) {
         .map((row) => [row.state, row.n]),
     ),
     jobs: c.db
-      .prepare("SELECT type, state, count(*) AS n FROM model_job WHERE state IN ('queued','running','retry','failed') GROUP BY type, state")
+      .prepare("SELECT type, count(*) AS n FROM model_job WHERE state IN ('queued','running','retry') GROUP BY type")
       .all(),
   };
+  const failed = c.db
+    .prepare(
+      `SELECT id,type,error,CAST(json_extract(input,'$.albumId') AS TEXT) AS albumId,max(created_at,lease_until,next_run_at) AS at
+       FROM model_job WHERE state='failed' ORDER BY at DESC,rowid DESC`,
+    )
+    .all();
 
   // Albums with tracks the rules couldn't call.
   const undecided = albumStates(c, "k.pinned=0 AND k.state='unsure'")
@@ -198,6 +204,7 @@ export function readAdmin(c) {
     ...pinned.map((a) => a.albumId),
     ...unplaced.slice(0, LIMITS.items).map((a) => a.albumId),
     ...audit.filter((row) => row.action.startsWith("classification.")).map((row) => String(JSON.parse(row.data).albumId)),
+    ...failed.slice(0, LIMITS.items).map((job) => job.albumId).filter(Boolean),
   ]);
   // An album none of whose tracks is in the Library now is left out.
   const listed = (album) => albums.has(album.albumId);
@@ -206,7 +213,7 @@ export function readAdmin(c) {
     .filter((change) => change.title)
     .slice(0, RECENT);
 
-  return { status, undecided: undecided.filter(listed), pinned: pinned.filter(listed), unplaced, conductors, recent, albums };
+  return { status, undecided: undecided.filter(listed), pinned: pinned.filter(listed), unplaced, conductors, recent, failed, albums };
 }
 
 const JOBS = {
@@ -215,11 +222,15 @@ const JOBS = {
   album_identify_baseline: "First MusicBrainz lookups",
   library_scan: "Library reads",
   library_crawl: "Library listings",
+  album_list: "Albums to list again",
   work_english: "English work names",
   composer_dates: "Composer dates",
   performer_lookup: "Performer lookups",
   work_introductions: "Work introductions",
 };
+
+// Why a job gave up, in words. Its own message where it has one.
+const failure = (error) => (!error || error === "ATTEMPTS_EXHAUSTED" ? "It was cut off each time at the same place, by the plugin being turned off or restarted or by an error." : `It stopped with: ${error}`);
 
 const albumDestination = (id) => (Number.isSafeInteger(Number(id)) && Number(id) > 0 ? { type: "album", albumId: Number(id) } : undefined);
 
@@ -242,10 +253,6 @@ export function buildAdminPage(data, { actions = new Set() } = {}) {
   const { status } = data;
   const classical = status.states.classical || 0;
   const mixed = status.states.unsure || 0;
-  const waiting = status.jobs.filter((job) => job.state !== "failed");
-  const failed = status.jobs.filter((job) => job.state === "failed");
-  const sum = (jobs, type) => jobs.filter((job) => job.type === type).reduce((n, job) => n + job.n, 0);
-  const types = [...new Set(status.jobs.map((job) => job.type))];
   const facts = [
     { label: "Albums read", value: String(status.albums) },
     { label: "Classical albums", value: `${classical}${mixed ? `, and ${mixed} partly classical` : ""}` },
@@ -253,8 +260,7 @@ export function buildAdminPage(data, { actions = new Set() } = {}) {
     { label: "Recordings", value: String(status.recordings) },
     { label: "Performers", value: String(status.people) },
     status.lastRead && { label: "Last album read", value: day(status.lastRead) },
-    ...types.filter((type) => sum(waiting, type)).map((type) => ({ label: JOBS[type] || type, value: `${sum(waiting, type)} waiting` })),
-    ...types.filter((type) => sum(failed, type)).map((type) => ({ label: JOBS[type] || type, value: `${sum(failed, type)} failed` })),
+    ...status.jobs.map(({ type, n }) => ({ label: JOBS[type] || type, value: `${n} waiting` })),
   ].filter(Boolean);
 
   const sections = [{ type: "text", id: "catalogue", title: "Catalogue", items: facts }];
@@ -366,6 +372,25 @@ export function buildAdminPage(data, { actions = new Set() } = {}) {
               : undefined,
           }),
         ),
+      }),
+    );
+  }
+
+  if (data.failed?.length) {
+    const shown = data.failed.slice(0, LIMITS.items);
+    sections.push(
+      compact({
+        type: "links",
+        id: "failed",
+        title: "Background work that failed",
+        detail: fit(
+          ["Rescan tries an album again. Each goes from here once it works, or after a month.", more(data.failed.length, shown.length, "failures")].filter(Boolean).join(" "),
+          300,
+        ),
+        items: shown.map((job) => {
+          const item = job.albumId ? albumItem(data, job, failure(job.error), can("classical-album-rescan") ? [{ id: "classical-album-rescan", label: "Rescan", payload: { album: job.albumId } }] : []) : { title: JOBS[job.type] || job.type, detail: fit(failure(job.error), 300) };
+          return compact({ ...item, id: `failed-${job.id}`, label: job.albumId ? fit(JOBS[job.type] || job.type, 120) : undefined, meta: day(job.at) });
+        }),
       }),
     );
   }

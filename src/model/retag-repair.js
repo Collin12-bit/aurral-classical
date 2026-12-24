@@ -161,7 +161,6 @@ export function repairRetaggedLinks(c, snapshot) {
       for (const table of ['field_resolution','pinned_override','provider_record','classification']) db.prepare(`DELETE FROM ${table} WHERE target_id=?`).run(newer.id);
       db.prepare("DELETE FROM assertion WHERE target_id=?").run(newer.id);
       db.prepare("DELETE FROM metadata_target WHERE track_link_id=?").run(newer.id);
-      db.prepare("DELETE FROM track_evidence WHERE track_link_id=?").run(newer.id);
       db.prepare("UPDATE review_item SET status='resolved' WHERE target_id=? AND status='open'").run(newer.id);
       db.prepare("DELETE FROM track_link WHERE id=?").run(newer.id);
       c.audit("track.repair_retag", old.id, { removed: newer.id, generation: snapshot.generation });

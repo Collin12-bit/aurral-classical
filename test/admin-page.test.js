@@ -11,6 +11,7 @@ import { PAGE_ACTIONS } from "../src/page-actions.js";
 import { pageProblems } from "./page-schema.js";
 import { LIMITS, workPageKey } from "../src/model/work-pages.js";
 import { buildAdminPage } from "../src/model/admin-page.js";
+import { ModelJobs } from "../src/model/jobs.js";
 
 const FEATURES = ["pages", "actionResults", "sections", "homePages"];
 const ADMIN = { id: 1, username: "admin", role: "admin" };
@@ -194,14 +195,44 @@ test("a conductor set by hand that every track's tags contradict, with Use the t
   assert.equal(sectionOf(after, "recent").items[0].detail, "An admin let the tags name the conductor");
 });
 
+test("background work that failed is listed with its reason, and forgotten once it is done or a month old", async (t) => {
+  const { page, db } = await setup(t);
+  const open = db();
+  const DAY = 86_400_000;
+  const fail = (id, type, album, error, daysAgo) =>
+    open
+      .prepare("INSERT INTO model_job(id,type,key,input,state,error,attempt,max_attempts,next_run_at,created_at) VALUES (?,?,?,?,'failed',?,3,3,?,?)")
+      .run(id, type, `${type}:${id}`, JSON.stringify(album ? { albumId: album } : {}), error, Date.now() - daysAgo * DAY, Date.now() - daysAgo * DAY);
+  fail("cut", "album_identify", "801", "ATTEMPTS_EXHAUSTED", 1);
+  fail("crawl", "library_crawl", null, "Aurral answered 500", 2);
+  // Listed before the album was read, long ago, and done again since.
+  fail("listed", "album_list", "801", "No answer", 3);
+  fail("old", "composer_dates", null, "No answer", 40);
+  fail("redone", "work_english", null, "No answer", 5);
+  open.prepare("INSERT INTO model_job(id,type,key,input,state,max_attempts,created_at) VALUES ('again','work_english','x','{}','done',3,?)").run(Date.now() - DAY);
+  assert.equal(new ModelJobs({ db: open }).forgetFailures(), 3);
+  open.close();
+  const { items } = sectionOf(await plugin.page(page()), "failed");
+  assert.deepEqual(
+    items.map((item) => [item.title, item.label, item.detail]),
+    [
+      [items[0].title, "Albums to look up on MusicBrainz", "It was cut off each time at the same place, by the plugin being turned off or restarted or by an error."],
+      ["Library listings", undefined, "It stopped with: Aurral answered 500"],
+    ],
+  );
+  assert.deepEqual(items[0].actions, [{ id: "classical-album-rescan", label: "Rescan", payload: { album: "801" } }]);
+  assert.match(items[0].meta, /^\d{4}-\d{2}-\d{2}$/);
+});
+
 test("the admin page fits upstream's limits however much there is", () => {
   const many = (n, make) => Array.from({ length: n }, (_, i) => make(i));
   const data = {
-    status: { works: 9, recordings: 9, people: 9, albums: 120, lastRead: Date.now(), states: { classical: 60, unsure: 60 }, jobs: [{ type: "album_scan", state: "queued", n: 3 }, { type: "album_identify", state: "failed", n: 1 }] },
+    status: { works: 9, recordings: 9, people: 9, albums: 120, lastRead: Date.now(), states: { classical: 60, unsure: 60 }, jobs: [{ type: "album_scan", n: 3 }] },
     undecided: many(80, (i) => ({ albumId: String(i + 1), unsure: 1, trackStates: ["unsure"] })),
     unplaced: many(70, (i) => ({ albumId: String(i + 1), n: 2 })),
     pinned: many(60, (i) => ({ albumId: String(i + 1), state: "classical" })),
     conductors: many(55, (i) => ({ performance: `p${i}`, work: null, title: "x".repeat(400), tagged: "y".repeat(400), credited: ["z"] })),
+    failed: many(70, (i) => ({ id: `j${i}`, type: "album_identify", error: "e".repeat(500), albumId: String(i + 1), at: Date.now() })),
     recent: many(20, (i) => ({ id: i, title: "Work", detail: "Merged", at: Date.now() })),
     albums: new Map(many(80, (i) => [String(i + 1), { title: "t".repeat(300), artist: "a".repeat(200) }])),
   };
@@ -219,7 +250,6 @@ test("the admin page fits upstream's limits however much there is", () => {
   assert.match(sectionOf(page, "undecided").detail, /The first 50 of 80 albums\./);
   const facts = Object.fromEntries(sectionOf(page, "catalogue").items.map((item) => [item.label, item.value]));
   assert.equal(facts["Albums to read"], "3 waiting");
-  assert.equal(facts["Albums to look up on MusicBrainz"], "1 failed");
   assert.equal(facts["Classical albums"], "60, and 60 partly classical");
   // Without the host's buttons, no buttons.
   assert.ok(buildAdminPage(data).sections.every((section) => (section.items || []).every((item) => !item.actions)));

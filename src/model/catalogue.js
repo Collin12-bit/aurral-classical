@@ -136,7 +136,6 @@ export class Catalogue {
       this.db
         .prepare("INSERT INTO metadata_target(id,entity_id) VALUES (?,?)")
         .run(id, id);
-      this.audit("entity.create", id, { kind });
       return id;
     });
   }
@@ -176,7 +175,6 @@ export class Catalogue {
       this.db
         .prepare("INSERT INTO relation VALUES (?,?,?,?,?,?,?)")
         .run(id, kind, source, target, position, occurrence, json(data));
-      this.audit("relation.create", id, { kind, source, target });
       return id;
     });
   }

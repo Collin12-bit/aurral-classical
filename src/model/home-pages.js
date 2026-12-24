@@ -8,19 +8,16 @@ import { openForPage } from "./album-groups.js";
 import { modelFolder } from "./album-scan.js";
 import { ADMIN_PAGE } from "./admin-page.js";
 import { lifeText } from "./composer-dates.js";
-import { OWNED_WORKS, byCatalogue, listedAs, withRecordings } from "./composers.js";
+import { byCatalogue, listedAs, withRecordings } from "./composers.js";
 import { artistsNamed, pageOf } from "./composer-pages.js";
 import { readTransaction } from "./database.js";
-import { contributorKey } from "./contributors.js";
-import { formName, formOf } from "./forms.js";
-import { instrumentName, instrumentsOf } from "./instruments.js";
-import { performersByPart } from "./performers.js";
+import { formName } from "./forms.js";
+import { instrumentName } from "./instruments.js";
+import { librarySummary } from "./library-summary.js";
 import { periodKeys, periodName, periodYears, periodsOf } from "./periods.js";
-import { withScoring } from "./scoring.js";
 import { browseComposersPageKey, browseFormPageKey, browseInstrumentPageKey, browsePerformersPageKey, browsePeriodPageKey, composerPageKey, parsePageKey, personPageKey, workPageKey } from "./page-keys.js";
 import { LIMITS, SIZE, compact, fit, leadTrackIds, libraryArtists, listener, pagePictures, plural } from "./work-pages.js";
 import { reissueState } from "../search/engine.js";
-import { fold } from "../search/normalize.js";
 
 const PER_PAGE = LIMITS.items;
 const SHELF = 12;
@@ -36,61 +33,8 @@ const META = 120;
 const SHOWN_OF_ALBUM = 3;
 
 const toPage = (page) => ({ type: "page", page });
-const texts = (values = []) => values.filter((entry) => typeof entry === "string");
-const parsed = (value) => {
-  const text = [].concat(JSON.parse(value) ?? []).find((entry) => typeof entry === "string" && entry.trim());
-  return text ? text.trim() : "";
-};
-
-// "beethoven ludwig van beethoven": a composer's place in A to Z. "II" and
-// "Jr." come after the surname, what follows "von" or "of" a place is no
-// surname on a ruler's name ("Ernst II von Sachsen-Coburg und Gotha"), and
-// "[traditional]" goes by its word. A hyphenated surname is one, whichever
-// hyphen it is written with (Rimsky‐Korsakov).
-const RULER = /^(\p{Lu}\p{L}+)\s+(?=[IVX]+\s+(?:von|of|de|di|van)\s)/u;
-export function sortName(name) {
-  const ruler = String(name).match(RULER)?.[1];
-  const parts = String(name).split(/\s+/).map((part) => fold(part).replaceAll(" ", "")).filter(Boolean);
-  if (ruler) return `${fold(ruler)} ${parts.join(" ")}`;
-  const surname = parts.findLast((part) => !/^(?:i{1,3}|iv|jr|sr|junior|senior)$/.test(part));
-  return `${surname ?? ""} ${parts.join(" ")}`;
-}
 const byName = (a, b) => a.sort.localeCompare(b.sort, "en") || (a.id < b.id ? -1 : 1);
-
-// Every work in the Library with its composers, title and form.
-function readLibrary(c) {
-  const fields = c.db.prepare(
-    `SELECT f.target_id AS id,f.field,a.value FROM json_each(?) j JOIN field_resolution f ON f.target_id=j.value JOIN assertion a ON a.id=f.assertion_id
-     WHERE f.field IN ('title','name','form','nickname','catalogue','instrumentation')`,
-  );
-  const valuesOf = (ids) => {
-    const values = new Map(ids.map((id) => [id, {}]));
-    for (const { id, field, value } of fields.iterate(JSON.stringify(ids))) values.get(id)[field] = ["catalogue", "instrumentation"].includes(field) ? [].concat(JSON.parse(value) ?? []) : parsed(value);
-    return values;
-  };
-  const credits = c.db.prepare(`SELECT w.id AS work,x.contributor_id AS composer FROM ${OWNED_WORKS} ORDER BY x.position,x.id`).all();
-  const composers = new Map();
-  for (const [id, { name }] of valuesOf([...new Set(credits.map((row) => row.composer))])) {
-    const shown = name || "Unknown composer";
-    composers.set(id, { id, name: shown, sort: sortName(shown), works: new Set() });
-  }
-  const works = new Map();
-  for (const [id, values] of valuesOf([...new Set(credits.map((row) => row.work))]))
-    works.set(id, { id, title: values.title || "Untitled work", nickname: values.nickname || "", catalogue: texts(values.catalogue), instrumentation: texts(values.instrumentation), form: formOf(values.title, values.form), composers: [] });
-  for (const { work, composer } of credits) {
-    if (composers.get(composer).works.has(work)) continue;
-    composers.get(composer).works.add(work);
-    works.get(work).composers.push(composers.get(composer));
-  }
-  for (const { id, form } of withScoring(c, [...works.values()])) works.get(id).form = form;
-  return { works, composers: [...composers.values()] };
-}
-
-// The conductors, orchestras and soloists, each with a place in A to Z: an
-// ensemble by its name without "The", a person by surname.
-const readPerformers = (c) =>
-  Object.fromEntries(Object.entries(performersByPart(c)).map(([list, people]) => [list, people.map((person) => ({ ...person, sort: list === "orchestras" ? contributorKey(person.name) : sortName(person.name) }))]));
-const byWorks = (a, b) => b.works.size - a.works.size || byName(a, b);
+const byWorks = (a, b) => b.works - a.works || byName(a, b);
 
 // What a page shows of each of them: { mbid, life }.
 function withDetails(c, composers) {
@@ -112,37 +56,16 @@ const byPeriod = (c, composers) => {
 };
 
 // The works for each instrument that has any: [instrument, works].
-function byInstrument(c, works) {
+function byInstrument(works) {
   const listed = new Map();
-  for (const [id, instruments] of instrumentsOf(c, [...works.values()]))
-    for (const instrument of instruments) listed.set(instrument, [...(listed.get(instrument) || []), works.get(id)]);
+  for (const work of works.values()) for (const instrument of work.instruments) listed.set(instrument, [...(listed.get(instrument) || []), work]);
   return listed;
-}
-
-// The albums each work is on: { album, added }, the newest first. An album
-// Aurral gave no date for comes last.
-function albumsOf(c) {
-  const albums = new Map();
-  for (const { work, album, added } of c.db
-    .prepare(
-      `SELECT DISTINCT r.work_id AS work,CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album,s2.added_at AS added
-       FROM realization r JOIN realization_item i ON i.realization_id=r.id JOIN segment s ON s.id=i.segment_id
-       JOIN track_link t ON t.id=s.track_link_id AND t.state='active' JOIN classification k ON k.target_id=t.id AND k.state='classical'
-       LEFT JOIN album_source s2 ON s2.album_id=CAST(json_extract(t.evidence,'$.albumId') AS TEXT)`,
-    )
-    .all()) {
-    if (!album) continue;
-    if (!albums.has(work)) albums.set(work, []);
-    albums.get(work).push({ album, added: added || 0 });
-  }
-  for (const list of albums.values()) list.sort((a, b) => b.added - a.added || Number(b.album) - Number(a.album));
-  return albums;
 }
 
 // The works last added, a work by its newest album. Works of one album
 // past the first few wait until the other albums have had their turn.
-function recentWorks(works, albums) {
-  const dated = [...albums].filter(([id, [newest]]) => works.has(id) && newest.added).map(([id, [newest]]) => ({ ...works.get(id), ...newest }));
+function recentWorks(works) {
+  const dated = [...works.values()].filter((work) => work.added);
   dated.sort((a, b) => b.added - a.added || Number(b.album) - Number(a.album) || a.title.localeCompare(b.title, "en", { numeric: true }));
   const shown = new Map();
   const first = [];
@@ -172,28 +95,27 @@ function withTracks(c, shelves, user) {
 }
 
 function readHome(c, user) {
-  const { works, composers } = readLibrary(c);
-  const albums = albumsOf(c);
+  const { works, composers, performers } = librarySummary(c);
   const favourites = c.db
     .prepare("SELECT work_id AS id FROM user_work_state WHERE user_id=? AND favourite=1 ORDER BY updated_at DESC,work_id")
     .all(user.id)
     .filter(({ id }) => works.has(id))
     .slice(0, SHELF)
-    .map(({ id }) => ({ ...works.get(id), album: albums.get(id)?.[0].album }));
+    .map(({ id }) => works.get(id));
   const forms = [...Map.groupBy(works.values(), (work) => work.form)]
     .filter(([form]) => form)
     .map(([form, of]) => ({ form, name: formName(form), works: of.length }))
     .sort((a, b) => b.works - a.works || a.name.localeCompare(b.name, "en"));
-  const [favouriteWorks, recent] = withTracks(c, [favourites, recentWorks(works, albums)], user);
+  const [favouriteWorks, recent] = withTracks(c, [favourites, recentWorks(works)], user);
   return {
     works: works.size,
     composerTotal: composers.length,
     favourites: favouriteWorks,
     recent,
     composers: withDetails(c, composers.sort(byWorks).slice(0, PORTRAITS)),
-    performers: Object.entries(readPerformers(c)).map(([list, people]) => ({ list, total: people.length, people: withDetails(c, people.sort(byWorks).slice(0, SHELF)) })),
+    performers: Object.entries(performers).map(([list, people]) => ({ list, total: people.length, people: withDetails(c, people.sort(byWorks).slice(0, SHELF)) })),
     periods: byPeriod(c, composers).map(([period, of]) => ({ period, composers: of.length })),
-    instruments: [...byInstrument(c, works)]
+    instruments: [...byInstrument(works)]
       .map(([instrument, of]) => ({ instrument, name: instrumentName(instrument), works: of.length }))
       .sort((a, b) => b.works - a.works || a.name.localeCompare(b.name, "en")),
     forms,
@@ -204,18 +126,18 @@ function readHome(c, user) {
 // instrument, by composer, then catalogue number; null past the last.
 function readList(c, key) {
   const from = (key.number - 1) * PER_PAGE;
+  const { works, composers, performers } = librarySummary(c);
   if (key.view === "browse-performers") {
-    const people = readPerformers(c)[key.list];
+    const people = performers[key.list];
     const shown = people.sort(byName).slice(from, from + PER_PAGE);
     return shown.length ? { total: people.length, people: withDetails(c, shown) } : null;
   }
-  const { works, composers } = readLibrary(c);
   if (key.view === "browse-composers" || key.period) {
     const everyone = key.period ? byPeriod(c, composers).find(([period]) => period === key.period)?.[1] || [] : composers;
     const shown = everyone.sort(byName).slice(from, from + PER_PAGE);
     return shown.length ? { total: everyone.length, composers: withDetails(c, shown) } : null;
   }
-  const chosen = key.instrument ? byInstrument(c, works).get(key.instrument) || [] : [...works.values()].filter((work) => work.form === key.form);
+  const chosen = key.instrument ? byInstrument(works).get(key.instrument) || [] : [...works.values()].filter((work) => work.form === key.form);
   const theirs = Map.groupBy(chosen, (work) => work.composers[0]);
   const listed = [...theirs].sort(([a], [b]) => byName(a, b)).flatMap(([, of]) => byCatalogue(of));
   const shown = listed.slice(from, from + PER_PAGE);
@@ -243,7 +165,7 @@ const personItem = (person, portrait, detail, pageKey = composerPageKey) =>
     id: person.id,
     title: fit(person.name, SIZE.itemTitle),
     detail: detail || undefined,
-    meta: plural(person.works.size, "work"),
+    meta: plural(person.works, "work"),
     artworkUrl: portrait(person),
     destination: toPage(pageKey(person.id)),
   });

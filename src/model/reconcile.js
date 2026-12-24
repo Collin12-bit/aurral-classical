@@ -260,14 +260,6 @@ function reconcileTracks(catalogue, snapshot, album) {
         db.prepare(
           "UPDATE track_link SET core_id=?,file_id=?,state='active',evidence=?,revision=revision+1,updated_at=? WHERE id=?",
         ).run(item.coreId, item.fileId, json(item), now, old.id);
-        db.prepare(
-          "INSERT INTO track_evidence(track_link_id,generation,evidence,observed_at) VALUES (?,?,?,?)",
-        ).run(old.id, snapshot.generation, json(item), now);
-        catalogue.audit("track.reconcile", old.id, {
-          previous: JSON.parse(old.evidence),
-          next: item,
-          generation: snapshot.generation,
-        });
         rows.push({ ...item, id: old.id });
       } else {
         const reused = tracks.filter(
@@ -322,10 +314,6 @@ function reconcileTracks(catalogue, snapshot, album) {
       db.prepare(
         "INSERT INTO metadata_target(id,track_link_id) VALUES (?,?)",
       ).run(id, id);
-      db.prepare(
-        "INSERT INTO track_evidence(track_link_id,generation,evidence,observed_at) VALUES (?,?,?,?)",
-      ).run(id, snapshot.generation, json(item), now);
-      catalogue.audit("track.create", id, { generation: snapshot.generation });
       rows.push({ ...item, id });
     }
     // A link whose file is gone has nothing left to decide: a question an

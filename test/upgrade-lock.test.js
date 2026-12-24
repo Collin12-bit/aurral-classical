@@ -126,3 +126,45 @@ test("upgrade: every classical album is read again once, and no other", async (t
   assert.deepEqual(upgraded.prepare("SELECT album_id,signature FROM album_source ORDER BY album_id").all().map((row) => [row.album_id, row.signature]), [["1", null], ["2", null], ["3", "s"], ["4", null]]);
   upgraded.close();
 });
+
+test("the copies made before the last two upgrades are kept, and older ones go", async (t) => {
+  const folder = await oldCatalogue(t);
+  const kept = path.join(folder, "backups");
+  await fs.mkdir(kept);
+  for (const [name, days] of [["before-v2-a.sqlite", 30], ["before-v3-b.sqlite", 20], ["before-v4-c.sqlite", 10], ["mine.sqlite", 50]]) {
+    await fs.writeFile(path.join(kept, name), "");
+    await fs.utimes(path.join(kept, name), new Date(), new Date(Date.now() - days * 86_400_000));
+  }
+  (await openDatabase(folder)).db.close();
+  const left = await backups(folder);
+  assert.equal(left.length, 3, left.join(", "));
+  assert.match(left[0], /^before-v4-c/);
+  assert.match(left[1], /^before-v5-/);
+  assert.equal(left[2], "mine.sqlite", "only the plugin's own copies");
+  // A catalogue that needs no upgrade touches none.
+  await fs.writeFile(path.join(kept, "before-v3-d.sqlite"), "");
+  (await openDatabase(folder)).db.close();
+  assert.equal((await backups(folder)).length, 4);
+});
+
+test("upgrade: history nothing reads is dropped and the file shrinks; what matching goes by stays", async (t) => {
+  const folders = await tempFolders();
+  t.after(() => fs.rm(folders.root, { recursive: true, force: true }));
+  const folder = folders.dataFolder;
+  const file = path.join(folder, "classical.sqlite");
+  const { db } = await openDatabase(folder, { migrations: migrations.filter((m) => m.version <= 11), maxVersion: 11 });
+  const add = db.prepare("INSERT INTO audit_event(action,target_id,data,created_at) VALUES (?,'x',?,1)");
+  const long = JSON.stringify({ previous: "x".repeat(20_000) });
+  db.exec("BEGIN");
+  for (let i = 0; i < 1500; i++) add.run("track.reconcile", long);
+  const decisions = ["work.merge", "person.merge", "work.separate_transcriptions", "reissue.unlink", "editor.unassign-album", "metadata.manual", "classification.pin"];
+  for (const action of ["entity.create", "relation.create", "track.create", ...decisions]) add.run(action, "{}");
+  db.exec("COMMIT; PRAGMA wal_checkpoint(TRUNCATE)");
+  db.close();
+  const before = (await fs.stat(file)).size;
+  const { db: upgraded } = await openDatabase(folder);
+  assert.deepEqual(upgraded.prepare("SELECT action FROM audit_event ORDER BY id").all().map((row) => row.action), decisions);
+  assert.equal(upgraded.prepare("SELECT 1 FROM sqlite_master WHERE name='track_evidence'").get(), undefined);
+  upgraded.close();
+  assert.ok(before > 30_000_000 && (await fs.stat(file)).size < 2_000_000, `${before} bytes before`);
+});

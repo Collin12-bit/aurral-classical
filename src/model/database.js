@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { migrations as shippedMigrations } from "./schema.js";
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 export function validateDatabase(db) {
   if (
@@ -204,6 +204,33 @@ async function ensureBackupSpace(db, directory, statfs = fs.statfs) {
     );
 }
 
+// Copies made before upgrades that are kept: the one before this upgrade, and
+// the one before the last. Each is as large as the catalogue.
+const BACKUPS_KEPT = 2;
+async function removeOldBackups(directory) {
+  const copies = [];
+  for (const name of await fs.readdir(directory)) {
+    if (!/^before-v\d+-.*\.sqlite$/.test(name)) continue;
+    copies.push({ name, version: Number(name.match(/\d+/)[0]), at: (await fs.stat(path.join(directory, name))).mtimeMs });
+  }
+  copies.sort((a, b) => b.at - a.at || b.version - a.version);
+  for (const { name } of copies.slice(BACKUPS_KEPT)) await fs.rm(path.join(directory, name), { force: true });
+}
+
+// Gives the disk back what an upgrade deleted, where that is much: SQLite
+// keeps the room for itself, and every copy would carry it. Written anew twice
+// over, once beside the file, so it needs the room for that.
+const WORTH_COMPACTING = 16 * 1024 * 1024;
+async function compact(db, folder, statfs = fs.statfs) {
+  const { page_size: pageSize } = db.prepare("PRAGMA page_size").get();
+  const { page_count: pages } = db.prepare("PRAGMA page_count").get();
+  const { freelist_count: free } = db.prepare("PRAGMA freelist_count").get();
+  if (free * pageSize < WORTH_COMPACTING) return;
+  const disk = await statfs(folder);
+  if (Number(disk.bavail) * Number(disk.bsize) < 2 * (pages - free) * pageSize + BACKUP_HEADROOM) return;
+  db.exec("VACUUM; PRAGMA wal_checkpoint(TRUNCATE)");
+}
+
 export async function openDatabase(
   folder,
   { migrations = shippedMigrations, maxVersion = SCHEMA_VERSION, lockTimeoutMs = 30 * 60 * 1000, statfs } = {},
@@ -266,6 +293,9 @@ export async function openDatabase(
               throw error;
             }
           }
+          // The upgrade is done: neither of these stops it.
+          await removeOldBackups(backups).catch(() => {});
+          await compact(db, folder, statfs).catch(() => {});
         }
       } finally {
         await release();
@@ -293,6 +323,18 @@ export function prepared(db, sql) {
   return statement;
 }
 
+// What `read` gives, kept until this connection writes anything or another
+// one commits: for whole-catalogue reads a pass makes several times over.
+// The value is shared, so callers don't change it.
+const kept = new WeakMap();
+export function untilChanged(db, key, read) {
+  const at = `${prepared(db, "SELECT total_changes() AS n").get().n}|${prepared(db, "PRAGMA data_version").get().data_version}`;
+  let values = kept.get(db);
+  if (values?.at !== at) kept.set(db, (values = { at, by: new Map() }));
+  if (!values.by.has(key)) values.by.set(key, read());
+  return values.by.get(key);
+}
+
 const activeTransactions = new WeakSet();
 export function transaction(db, run) {
   const nested = activeTransactions.has(db);
@@ -306,6 +348,8 @@ export function transaction(db, run) {
     db.exec(nested ? `RELEASE ${savepoint}` : "COMMIT");
     return result;
   } catch (error) {
+    // Undone changes are not counted back.
+    kept.delete(db);
     db.exec(
       nested ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}` : "ROLLBACK",
     );

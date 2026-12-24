@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Metadata } from "./metadata.js";
-import { prepared as prepareOnce, transaction } from "./database.js";
+import { prepared as prepareOnce, transaction, untilChanged } from "./database.js";
 import { catalogueNumber, catalogueOwner, catalogueOwners, cataloguePiece, foldedCatalogue, tidyName, wholeWorkName } from "../works.js";
 import { ENSEMBLE, artistCredits, composersOf } from "./credits.js";
 import { familiarName } from "./work-names.js";
@@ -1381,15 +1381,20 @@ export function similarWorks(catalogue, title, composers = []) {
 }
 
 // One field of every live entity of a kind, by ID.
-const namesOfAll = (catalogue, kind, field) =>
-  new Map(
-    prepareOnce(
-      catalogue.db,
-      `SELECT e.id,a.value FROM entity e JOIN field_resolution f ON f.target_id=e.id AND f.field=? JOIN assertion a ON a.id=f.assertion_id
-       WHERE e.kind=? AND e.deleted_at IS NULL`,
-    )
-      .all(field, kind)
-      .map((row) => [row.id, JSON.parse(row.value)]),
+export const namesOfAll = (catalogue, kind, field) =>
+  untilChanged(
+    catalogue.db,
+    `${kind} ${field}`,
+    () =>
+      new Map(
+        prepareOnce(
+          catalogue.db,
+          `SELECT e.id,a.value FROM entity e JOIN field_resolution f ON f.target_id=e.id AND f.field=? JOIN assertion a ON a.id=f.assertion_id
+           WHERE e.kind=? AND e.deleted_at IS NULL`,
+        )
+          .all(field, kind)
+          .map((row) => [row.id, JSON.parse(row.value)]),
+      ),
   );
 
 // Index existing works and composers once per pass, so manual works the admin
@@ -1399,8 +1404,7 @@ export function catalogueIndex(catalogue) {
     aliases = new Map();
   const titles = namesOfAll(catalogue, "work", "title");
   const otherTitles = namesOfAll(catalogue, "work", "aliases");
-  const names = namesOfAll(catalogue, "person", "name");
-  for (const [id, name] of namesOfAll(catalogue, "ensemble", "name")) names.set(id, name);
+  const names = new Map([...namesOfAll(catalogue, "person", "name"), ...namesOfAll(catalogue, "ensemble", "name")]);
   const wrote = Map.groupBy(
     prepareOnce(
       catalogue.db,
@@ -3663,14 +3667,17 @@ function mergeTwinWorks(catalogue, albumId, actor) {
     // "Pictures at an Exhibition (Orch. M. Ravel)" is the "Pictures at an
     // Exhibition" of a Library where only orchestras play it.
     if (orchestrated(a, b) || orchestrated(b, a)) return true;
+    // Read from the titles, before their movements are compared: most pairs
+    // end here.
+    if (a.key && b.key && a.key.replace(/ major$/, "") !== b.key.replace(/ major$/, "")) return false;
+    const shared = [...a.numbers].filter(([system]) => b.numbers.has(system));
+    if (shared.some(([system, number]) => b.numbers.get(system) !== number)) return false;
+    if (ARRANGEMENT.test(a.title) !== ARRANGEMENT.test(b.title) || !sameArranger(a.title, b.title)) return false;
     const lines = aligned(a, b);
     // "Préludes" with Book 1's twelve, by name, is Book 1.
     const book = lines.all && lines.same && lines.own > 2;
     const parts = (work) => (book ? work.parts.replace(/\b(?:book|livre|heft|volume|vol)\b/g, "").trim() : work.parts);
-    if (parts(a) !== parts(b) || ARRANGEMENT.test(a.title) !== ARRANGEMENT.test(b.title) || !sameArranger(a.title, b.title)) return false;
-    if (a.key && b.key && a.key.replace(/ major$/, "") !== b.key.replace(/ major$/, "")) return false;
-    const shared = [...a.numbers].filter(([system]) => b.numbers.has(system));
-    if (shared.some(([system, number]) => b.numbers.get(system) !== number)) return false;
+    if (parts(a) !== parts(b)) return false;
     // "The Carnival of the Animals" and "Le Carnaval des animaux".
     if (a.familiar && a.familiar === b.familiar && a.spelled !== b.spelled) return true;
     // "Lincoln Portrait" and "Lincoln Portraits".

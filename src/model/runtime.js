@@ -15,6 +15,7 @@ import { ALBUM_LIST, CRAWL, queueCrawlIfDue, runAlbumList, runCrawl } from "./cr
 import { IDENTIFY, queueUnanswered, RULES } from "./identify-queue.js";
 import { answered } from "../mb.js";
 import { ensureSearchIndex } from "../search/engine.js";
+import { ensureSummary } from "./library-summary.js";
 import { formOf } from "./forms.js";
 import { identifyComposers } from "./composer-ids.js";
 import { DATES, enqueueDatesIfIdle, runComposerDates } from "./composer-dates.js";
@@ -497,12 +498,14 @@ async function verifyDaily(ctx, catalogue) {
   await fs.writeFile(marker, new Date().toISOString());
 }
 
-// The search index follows the catalogue once nothing but background lookups
-// waits. Those change a name at a time for hours, so while they go on it is
-// rebuilt only now and then. False once a rebuild failed: the next run tries
-// again, and searches use the index there is.
-const INDEX_EVERY_MS = 10 * 60_000;
-function refreshSearchIndex(ctx, catalogue) {
+// What the pages and searches read ready-made follows the catalogue: the
+// Library's summary, for the home page and its lists, and the search index.
+// Both are made again once nothing but background lookups waits. Those change
+// a name at a time for hours, so while they go on, only now and then; and the
+// summary, much the cheaper of the two, also while the Library is read. False
+// once either failed: the next run tries again, and pages use what there is.
+const REFRESH_EVERY_MS = 10 * 60_000;
+function refreshDerived(ctx, catalogue) {
   const { db } = catalogue;
   const now = Date.now();
   const waiting = (priority) =>
@@ -512,15 +515,19 @@ function refreshSearchIndex(ctx, catalogue) {
          AND next_run_at<=? AND coalesce(json_extract(input,'$.priority'),0)>=? LIMIT 1`,
       )
       .get(now, priority);
-  if (waiting(0)) return true;
-  const built = db.prepare("SELECT built_at FROM search_state WHERE id=1").get()?.built_at ?? 0;
-  if (waiting(-1) && now - built < INDEX_EVERY_MS) return true;
+  const recent = (table) => now - (db.prepare(`SELECT built_at FROM ${table} WHERE id=1`).get()?.built_at ?? 0) < REFRESH_EVERY_MS;
+  const lookups = Boolean(waiting(-1));
   try {
+    if (!lookups || !recent("library_summary")) {
+      const { rebuilt, ms } = ensureSummary(catalogue);
+      if (rebuilt) ctx.log?.(`Classical home page updated in ${ms} ms`);
+    }
+    if (waiting(0) || (lookups && recent("search_state"))) return true;
     const { rebuilt, docs, ms, lockMs } = ensureSearchIndex(catalogue);
     if (rebuilt) ctx.log?.(`Classical search index rebuilt: ${docs} entries in ${Math.round(ms)} ms, ${Math.round(lockMs)} of them writing`);
     return true;
   } catch (error) {
-    ctx.log?.(`Classical search index not rebuilt: ${error.message}`);
+    ctx.log?.(`Classical home page or search index not updated: ${error.message}`);
     return false;
   }
 }
@@ -543,6 +550,7 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
   try {
     await verifyDaily(ctx, catalogue);
     if (crawl && minPriority == null) {
+      jobs.forgetFailures();
       queueUnanswered(catalogue);
       await queueBackOnline(catalogue);
     }
@@ -551,7 +559,7 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
       await ingestRequests(ctx, catalogue);
       await applyQueuedMutations(ctx, catalogue);
       if (crawl) await queueCrawlIfDue(ctx, catalogue);
-      if (index) index = refreshSearchIndex(ctx, catalogue);
+      if (index) index = refreshDerived(ctx, catalogue);
       // The background run (the one that crawls) also looks up English
       // work names, once nothing else waits: once a run, so works MusicBrainz
       // didn't answer for wait for the next run rather than spin this one.
