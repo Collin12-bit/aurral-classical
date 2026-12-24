@@ -15,6 +15,7 @@ rules a change must keep.
 | `src/tag-requests.js` | Plans what a menu action writes, then writes it |
 | `src/fill-tags.js`, `src/fill-page.js` | **Fill in classical tags**: finds an album's blank tags, writes them once confirmed, undoes them from its own record (`fills.json`); and the page (`fill/…`, admins only) that shows them first |
 | `src/auto-fill.js` | **Fill in missing tags automatically**: the same for new downloads and the Library, with no preview and so stricter checks |
+| `src/text.js` | Small text helpers everything shares: names without accents, Roman numerals, plurals |
 | `src/store.js` | JSON files, locks, the request throttle and the disk cache. `readState` and `Ledger` are for records nothing else could make again: damaged, they stop what would write over them (`src/state-check.js` tells an admin) |
 | `src/tags.js` | Reading and writing tags (node-taglib-sharp) |
 | `src/source.js` | The slskd download source: search ladder, folder matching, downloads, fallback |

@@ -13,6 +13,7 @@ import { clip, renderAlbumPresentation } from "./presentation.js";
 import { useOwnCredit } from "./own-credit.js";
 import { hostHas, workPageKey } from "./page-keys.js";
 import { PRIORITY, albumFiles, albumSignature, modelFolder, requestAlbumScan } from "./album-scan.js";
+import { fromRoman, roman } from "../text.js";
 
 export const TAB = "By work";
 // Upstream's limits, counted after trimming.
@@ -51,20 +52,6 @@ function line(value, max = LINE) {
   return trimmed.length <= max ? trimmed : clip(trimmed, max).trim();
 }
 
-const ROMAN = [
-  [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"],
-  [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"],
-];
-export function roman(number) {
-  let rest = number;
-  let out = "";
-  for (const [value, numeral] of ROMAN)
-    while (rest >= value) {
-      out += numeral;
-      rest -= value;
-    }
-  return out;
-}
 // "I", or "I–III" for a track that holds several movements in turn.
 function movementNumber(numbers) {
   const first = roman(numbers[0]);
@@ -79,19 +66,15 @@ function movementNumber(numbers) {
 // Teil. Ia. Einleitung" Ia, and "II. Allemande / III. Courante" II and III.
 // Null when any part has none ("Corrente", "no. 1 C-dur").
 const TAGGED = /^(?:[^.:/]{1,25}\.\s+)?(?:([IVXLC]+)|(\d{1,2}))([a-z]?)\s*[.:)]\s+(?=\S)/;
-function fromRoman(text) {
-  const values = { I: 1, V: 5, X: 10, L: 50, C: 100 };
-  let total = 0;
-  for (let i = 0; i < text.length; i++) {
-    const value = values[text[i]];
-    total += value < (values[text[i + 1]] || 0) ? -value : value;
-  }
-  return roman(total) === text ? total : 0;
+// Letters that spell a number no other way ("XIV", not "XIIII" or "IC"), or 0.
+function numeral(text) {
+  const n = fromRoman(text);
+  return roman(n) === text ? n : 0;
 }
 function place(text) {
   const match = TAGGED.exec(text.trim());
   if (!match) return null;
-  const n = match[1] ? fromRoman(match[1]) : Number(match[2]);
+  const n = match[1] ? numeral(match[1]) : Number(match[2]);
   return n > 0 && n <= 99 ? { n, part: match[3] } : null;
 }
 // A numbered piece named with its part: "Matthäus‐Passion, BWV 244, part I
@@ -136,7 +119,7 @@ function namedPlaces(title) {
     if (n > 0) return [{ n, part: (match[2] || "").toLowerCase(), piece: true }];
   }
   const variation = (VARIATION.exec(title.trim()) || VARIATION.exec(tail))?.[1];
-  const n = variation && (/^\d/.test(variation) ? Number(variation) : fromRoman(variation.toUpperCase()));
+  const n = variation && (/^\d/.test(variation) ? Number(variation) : numeral(variation.toUpperCase()));
   return n > 0 && n <= 99 ? [{ n, part: "", variation: true }] : null;
 }
 const order = (a, b) => a.n - b.n || (a.part < b.part ? -1 : a.part > b.part ? 1 : 0);

@@ -5,6 +5,7 @@ import { catalogueNumber, foldedCatalogue } from "../works.js";
 import { composersOf } from "./credits.js";
 import { groupRecordings, ownedRecordings, reissueState } from "../search/engine.js";
 import { PERFORMING_ROLES, contributorKey, partsOf, performerNames, whoPlays } from "./contributors.js";
+import { plainWords } from "../text.js";
 
 const text = (value, fallback) =>
   typeof value === "string" && value.trim() ? value.trim() : fallback;
@@ -87,13 +88,11 @@ function realizationRows(c, realizationId = null, workId = null, albumId = null)
     }, []);
 }
 
-const words = (value) =>
-  String(value || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 // "Ludwig van Beethoven — Igor Levit" -> "Igor Levit": the composer already
 // heads the work, so rows name only who plays.
 function performerOf(hints, parts = null) {
   const artist = text(hints?.artist, text(hints?.albumArtist, ""));
-  const performers = performerNames(hints || {}, composersOf(hints || {}), words, parts);
+  const performers = performerNames(hints || {}, composersOf(hints || {}), plainWords, parts);
   // The composer alone, by the name shown for them elsewhere.
   return performers.length ? performers.join(", ") : parts?.composed.get(contributorKey(artist)) || artist;
 }
@@ -175,7 +174,7 @@ const albumPosition = (row) => {
 const ACT = /,\s*(?:act|akt|atto|acte|part|pt\.?|teil|scene|szene)\s*[ivxlc\d]+\b.*$/i;
 // "Tristan und Isolde" and "Tristan und Isolde, WWV 90": the same name before
 // the comma, and only one of them carries a catalogue number.
-const nameBeforeComma = (title) => words(String(title).split(",")[0]);
+const nameBeforeComma = (title) => plainWords(String(title).split(",")[0]);
 function sameNamedWork(a, b) {
   if (a === b) return true;
   const catalogueA = foldedCatalogue(a);
@@ -185,21 +184,21 @@ function sameNamedWork(a, b) {
   // "Études, Book 3" are different books.
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
   const name = nameBeforeComma(long);
-  return name.length >= 4 && words(short) === name && long.includes(",");
+  return name.length >= 4 && plainWords(short) === name && long.includes(",");
 }
 
 // The same people in any order credit the same piece. One catalogue number
 // is one work even when its movements credit different completers, as long
 // as a composer runs through all of them.
 function sameCredits(last, heading, names) {
-  const these = new Set(names.map(words));
+  const these = new Set(names.map(plainWords));
   if (last.names.length === these.size && last.names.every((name) => these.has(name))) return true;
   const shared = last.names.filter((name) => these.has(name));
   const same = shared.length > 0 && Boolean(catalogueNumber(last.title)) && catalogueNumber(last.title) === catalogueNumber(heading);
   // Later movements must share the composer every earlier one named, and
   // the heading names only those.
   if (same) {
-    last.composer = last.credited.filter((name) => shared.includes(words(name))).join(", ");
+    last.composer = last.credited.filter((name) => shared.includes(plainWords(name))).join(", ");
     last.names = shared;
   }
   return same;
@@ -239,7 +238,7 @@ function pieceGroups(c, album, following) {
     const fullHead = work || split.head;
     const ownTail = work ? movementTitle({ title }, work) : split.tail;
     const taggedTail = work ? movementTitle({ title, work: workTag }, work) : ownTail;
-    const fullTail = words(ownTail).endsWith(` ${words(taggedTail)}`) ? taggedTail : ownTail;
+    const fullTail = plainWords(ownTail).endsWith(` ${plainWords(taggedTail)}`) ? taggedTail : ownTail;
     // "24 Préludes, op. 28 no. 6 in B minor" alone is one piece of a set:
     // it heads as the set and reads as "No. 6 in B minor".
     const numbered = fullHead ? null : numberedPiece(fullTail);
@@ -271,7 +270,7 @@ function pieceGroups(c, album, following) {
     if (head && sameWork && sameCredits(last, heading, names) && following.get(last.next) === item.position)
       last.items.push(item);
     else
-      pieces.push({ id: item.id, workId: null, title: heading, composer, names: names.map(words), credited: names, items: [item], missing: [] });
+      pieces.push({ id: item.id, workId: null, title: heading, composer, names: names.map(plainWords), credited: names, items: [item], missing: [] });
     pieces.at(-1).next = item.position;
   }
   return pieces.map(({ next, names, credited, items, ...piece }) => ({
@@ -345,7 +344,7 @@ export function renderAlbumPresentation(c, albumId) {
     const collections = c.db.prepare("SELECT source_id FROM relation WHERE kind='collection_member' AND target_id=?").all(workId);
     const book = collections.length === 1 ? entityValue(metadata, collections[0].source_id, "title", "") : "";
     // Not when the title says it already ("Préludes, Livre I" in "Préludes").
-    const title = book && !` ${words(name)} `.includes(` ${words(book)} `) ? `${name} · “${book}”` : name;
+    const title = book && !` ${plainWords(name)} `.includes(` ${plainWords(book)} `) ? `${name} · “${book}”` : name;
     // Nor is one excerpt (an overture, an aria) a recording of the rest.
     // And one movement alone, on a compilation, is what the album has of it.
     const excerpts =
@@ -508,7 +507,7 @@ function recordingEntry(c, metadata, workId, movements, id, entries, fact, relea
   const album = text(entries[0].realization_label, text(first.hints?.album, ""));
   const artist = performers.length
     ? [...new Set(performers.map((credit) => credit.name))].join(", ")
-    : performerNames(first.hints || {}, composersOf(first.hints || {}), words, parts).join(", ");
+    : performerNames(first.hints || {}, composersOf(first.hints || {}), plainWords, parts).join(", ");
   const items = entries.map((entry) =>
     queueItem(
       metadata,

@@ -18,15 +18,8 @@
 
 import { catalogueKeys } from "../search/normalize.js";
 import { creditParts, creditedComposer } from "./own-credit.js";
+import { clean, plainWords } from "../text.js";
 
-const plain = (value) =>
-  String(value || "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-const clean = (value) => String(value || "").trim().replace(/\s+/g, " ");
 
 const PARTS = /\s*;\s*|\s+\/\s+|\s+[—–-]\s+/;
 // In other alphabets too: 交響楽団, 合唱団, 四重奏団, 교향악단, оркестр, хор.
@@ -44,18 +37,18 @@ const CATALOGUE_OWNERS = {
 
 // "Wolfgang Amadeus Mozart" -> "mozart"; "Bedřich Smetana" -> "smetana";
 // "Josquin des Prez" -> "prez" (the last word is enough to look for).
-export const surnameOf = (name) => plain(name).split(" ").filter(Boolean).at(-1) || "";
-const hasWord = (text, word) => word.length >= 3 && ` ${plain(text)} `.includes(` ${word} `);
+export const surnameOf = (name) => plainWords(name).split(" ").filter(Boolean).at(-1) || "";
+const hasWord = (text, word) => word.length >= 3 && ` ${plainWords(text)} `.includes(` ${word} `);
 
 function performerLike(part, albumArtists) {
-  const words = plain(part);
+  const words = plainWords(part);
   if (!words) return true;
   if (ENSEMBLE.test(part) || LIST.test(part)) return true;
   return albumArtists.some((artist) => artist === words || ` ${artist} `.includes(` ${words} `) || ` ${words} `.includes(` ${artist} `));
 }
 
 // Returns null, or { composers: [name], performers: [parts], confidence,
-// evidence: [what corroborated it] }. `knownComposers` holds plain() names
+// evidence: [what corroborated it] }. `knownComposers` holds plainWords() names
 // of people the library already credits as composers.
 export function artistCredits(hints = {}, { knownComposers = null } = {}) {
   if (Array.isArray(hints.composer) && hints.composer.length) return null;
@@ -64,14 +57,14 @@ export function artistCredits(hints = {}, { knownComposers = null } = {}) {
   if (parts.length < 2) return null;
   const albumArtists = clean(hints.albumArtist)
     .split(/\s*(?:;|,|&|\/|\s+(?:and|und|with)\s+)\s*/i)
-    .map(plain)
+    .map(plainWords)
     .filter((name) => name.length >= 3);
   const candidates = parts
     .filter((part) => !performerLike(part, albumArtists))
     .filter((name) => {
       const words = name.split(/\s+/);
       // The same name twice ("Moriz Rosenthal; Moriz Rosenthal") is a performer.
-      return words.length <= 5 && !/\d|:/.test(name) && NAME.test(name) && parts.filter((part) => plain(part) === plain(name)).length === 1;
+      return words.length <= 5 && !/\d|:/.test(name) && NAME.test(name) && parts.filter((part) => plainWords(part) === plainWords(name)).length === 1;
     })
     .map((name) => ({ name, evidence: corroboration(name, hints, knownComposers) }));
   // One name left is the candidate. Several (a composer beside a soloist):
@@ -93,14 +86,14 @@ function corroboration(name, hints, knownComposers) {
   // The plugin's own credit names the composer at the place its Name order
   // and Separator settings give it.
   const own = creditedComposer(hints.artist);
-  if (own && plain(own) === plain(name)) evidence.push("plugin credit");
+  if (own && plainWords(own) === plainWords(name)) evidence.push("plugin credit");
   if (hasWord(hints.album, surname)) evidence.push("album title");
   // "(Transcr. by Katya Kramer-Lapin)" names who arranged it, not who wrote it.
   const ownTitle = String(hints.title || "").replace(/(?<!\p{L})(?:transcr|arr|orch|ed|version|bearb|played|performed)\p{L}*\.?\s+(?:for\s+[^()[\]]*?\s+)?(?:by|von|par)\s+[^()[\]]*/giu, " ");
   if (hasWord(ownTitle, surname) || hasWord(hints.work, surname)) evidence.push("track title");
   const titled = `${hints.title || ""} ${hints.work || ""}`;
   if (catalogueKeys(titled).some(({ system }) => CATALOGUE_OWNERS[system] === surname)) evidence.push("catalogue number");
-  if (knownComposers?.has(plain(name))) evidence.push("known composer");
+  if (knownComposers?.has(plainWords(name))) evidence.push("known composer");
   return evidence;
 }
 

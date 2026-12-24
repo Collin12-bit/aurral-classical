@@ -3,6 +3,7 @@
 import { FILL_LABELS, fillCounts, isWorking, readFill } from "./fill-tags.js";
 import { clip } from "./model/presentation.js";
 import { LIMITS, listener, pageActions } from "./model/work-pages.js";
+import { plural } from "./text.js";
 
 const PREFIX = "fill/";
 // Sections of tracks; the page's limit leaves room for the rest.
@@ -11,7 +12,6 @@ export const fillPageKey = (id) => `${PREFIX}${id}`;
 export const fillIdOf = (page) => (typeof page === "string" && page.startsWith(PREFIX) ? page.slice(PREFIX.length) : null);
 
 const fit = (text, max) => (text.length <= max ? text : clip(text, max).trim());
-const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 // The work ID says nothing to a person; the counts have it.
 const describe = (values) =>
   Object.entries(FILL_LABELS)

@@ -39,6 +39,7 @@ import {
   workIdOf,
   workPageKey,
 } from "./page-keys.js";
+import { plainWords, plural } from "../text.js";
 
 export { hostHas, parsePageKey, workIdOf, workPageKey } from "./page-keys.js";
 
@@ -99,14 +100,6 @@ export const part = (credit) => {
     ? instrument[0].toUpperCase() + instrument.slice(1)
     : ROLES[credit.role] || "";
 };
-export const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-const words = (value) =>
-  String(value || "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
 
 // A recording's tracks in movement order: by each track's first movement in
 // the work, where every track has one; otherwise as the catalogue lists them.
@@ -692,7 +685,7 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
   const titled = catalogueKeys(work.title).map(({ key }) => key);
   const catalogue = data.catalogue?.find(
     (number) =>
-      !` ${words(work.title)} `.includes(` ${words(number)} `) &&
+      !` ${plainWords(work.title)} `.includes(` ${plainWords(number)} `) &&
       !catalogueKeys(number).some(({ key }) => titled.includes(key)),
   );
   // The (first) composer's page.
@@ -701,7 +694,7 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
     detail: fit(
       [
         work.nickname &&
-          !words(work.title).includes(words(work.nickname)) &&
+          !plainWords(work.title).includes(plainWords(work.nickname)) &&
           `“${work.nickname}”`,
         catalogue,
         ctx.movements > 1 ? plural(ctx.movements, "movement") : null,

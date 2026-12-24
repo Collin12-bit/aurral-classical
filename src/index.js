@@ -30,6 +30,7 @@ import { noteTrouble, readTrouble, unreadableRecords } from "./state-check.js";
 import { IDENTIFY, RULES } from "./model/identify-queue.js";
 import { albumMatchResult, runModelJobs } from "./model/runtime.js";
 import { randomUUID } from "node:crypto";
+import { plural } from "./text.js";
 
 const BACKGROUND_BUDGET_MS = 4 * 60_000; // the process stops 5 idle minutes after a call
 const ACTION_BUDGET_MS = 25 * 60_000; // a background action has 30 minutes
@@ -226,7 +227,6 @@ const searchContext = (input) => {
 
 const workWriter = (input) => ({ startWorker: () => modelInBackground(makeContext(input)) });
 
-const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 function requireAdmin(input) {
   if (input.user?.role !== "admin") throw new Error("Only an admin can do this");
 }

@@ -2,8 +2,8 @@
 // suite that is the piece everyone plays. By composer's surname, each list the
 // names of one work, less its numbers and key. Only famous works with names of
 // their own: what a number or a MusicBrainz ID can join doesn't belong here.
-const fold = (value) =>
-  String(value || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").replace(/^(?:the|a|an|le|la|les|l|der|die|das) (?=\S)/, "").trim();
+import { plainWords } from "../text.js";
+const fold = (value) => plainWords(value).replace(/^(?:the|a|an|le|la|les|l|der|die|das) (?=\S)/, "");
 const NAMES = {
   bach: [
     ["The Art of Fugue", "Die Kunst der Fuge"],

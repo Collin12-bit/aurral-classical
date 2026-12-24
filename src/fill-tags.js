@@ -20,6 +20,7 @@ import { allowedPath, fileGenres, fillsFile, withTagging } from "./tagger.js";
 import { FileChanged, isAudioPath, readTags, readValues, supportedFields, UnsupportedFormat, writeTags } from "./tags.js";
 import { isPlaceholder } from "./resolver.js";
 import { foldedCatalogue } from "./works.js";
+import { fromRoman, plural } from "./text.js";
 
 export const FILL_LABELS = {
   composer: "Composer",
@@ -49,7 +50,6 @@ const SAVE_EVERY_MS = 2_000;
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const countFields = (entries) => entries.reduce((n, entry) => n + Object.keys(entry.values || {}).length, 0);
 
 // -- what MusicBrainz says ------------------------------------------------
@@ -65,10 +65,6 @@ async function lookUp(mb, entity, id, inc) {
 const partOf = (rel, direction) => rel.type === "parts" && rel.direction === direction && rel.work?.id && !(rel.attributes || []).includes("part of collection");
 const orderOf = (rel) => (Number.isSafeInteger(rel["ordering-key"]) && rel["ordering-key"] > 0 ? rel["ordering-key"] : null);
 const ROMAN = /^([IVXLC]+)[.:]\s+(?=\S)/;
-function romanNumber(text) {
-  const values = { I: 1, V: 5, X: 10, L: 50, C: 100 };
-  return [...text].reduce((sum, letter, i) => sum + (values[letter] < (values[text[i + 1]] || 0) ? -values[letter] : values[letter]), 0);
-}
 
 // The work a recorded work belongs to, and which movement of it this is:
 // { parentWork, movementName, movementNumber, movementTotal }, with only
@@ -100,7 +96,7 @@ async function movementValues(mb, inc, work) {
   let number = orderOf(above.rel);
   const numeral = name.match(ROMAN);
   if (numeral) {
-    const said = romanNumber(numeral[1]);
+    const said = fromRoman(numeral[1]);
     if (number === null) number = said;
     if (number === said) name = name.slice(numeral[0].length);
     // The title and the order disagree: neither is a safe number.

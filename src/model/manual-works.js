@@ -12,19 +12,13 @@ import { readManualWorks, updateManualWorks } from "./manual-work-store.js";
 import { readTransaction } from "./database.js";
 import { openForPage } from "./album-groups.js";
 import { modelFolder, PRIORITY, requestScanOf } from "./album-scan.js";
+import { plainWords } from "../text.js";
 
 const SEPARATOR = " — ";
 export const CLEAR = "Clear the work set by hand";
 const MBID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 const MAX_SUGGESTIONS = 10;
 
-const plain = (value) =>
-  String(value || "")
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
 const parse = (value) => {
   try {
     return JSON.parse(value);
@@ -59,7 +53,7 @@ function trackComposers(c, tracks) {
   const names = new Set();
   const statement = c.db.prepare("SELECT json_extract(evidence,'$.hints.composer') AS composer FROM track_link WHERE core_id=? AND state!='missing'");
   for (const track of tracks || [])
-    for (const row of statement.all(String(track.id))) for (const name of parse(row.composer) || []) if (name) names.add(plain(name));
+    for (const row of statement.all(String(track.id))) for (const name of parse(row.composer) || []) if (name) names.add(plainWords(name));
   return names;
 }
 
@@ -79,11 +73,11 @@ export async function suggestWorks(ctx, { tracks, query }) {
   const manual = await readManualWorks(ctx).catch(() => ({}));
   const clear = (tracks || []).some((track) => track.path && manual[track.path]) ? [CLEAR] : [];
   if (MBID.test(query || "")) return [query.trim(), ...clear];
-  const words = plain(query).split(" ").filter(Boolean);
+  const words = plainWords(query).split(" ").filter(Boolean);
   const found = await readCatalogue(ctx, (c) => {
     const composers = trackComposers(c, tracks);
     return catalogueWorks(c)
-      .map((work) => ({ work, text: plain(`${work.title} ${work.composer}`), own: composers.has(plain(work.composer)) }))
+      .map((work) => ({ work, text: plainWords(`${work.title} ${work.composer}`), own: composers.has(plainWords(work.composer)) }))
       .filter(({ text }) => words.every((word) => ` ${text}`.includes(` ${word}`)))
       .sort((a, b) => b.own - a.own || a.work.title.length - b.work.title.length || a.work.title.localeCompare(b.work.title))
       .map(({ work }) => suggestion(work.title, work.composer));

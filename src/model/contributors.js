@@ -8,12 +8,11 @@ import { creditParts } from "./own-credit.js";
 import { catalogueOwner } from "../works.js";
 import { mergeContributor, namesOfAll, resolvedName } from "./auto-match.js";
 import { Metadata } from "./metadata.js";
+import { plainWords } from "../text.js";
 
-const words = (value) =>
-  String(value || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 // One name for "St. Louis" and "Saint Louis", and for "The Philadelphia
 // Orchestra" with and without its article.
-export const contributorKey = (value) => words(value).replace(/\b(?:st|ste)\b/g, "saint").replace(/^the (?=\S+ )/, "");
+export const contributorKey = (value) => plainWords(value).replace(/\b(?:st|ste)\b/g, "saint").replace(/^the (?=\S+ )/, "");
 const text = (value) => (typeof value === "string" ? value.trim() : "");
 const list = (value) => (Array.isArray(value) ? value : value ? [value] : []).map(text).filter(Boolean);
 
@@ -34,7 +33,7 @@ export const PERFORMING_ROLES = new Set(["soloist", "performer", "accompanist", 
 // name ("Johannes Brahms — Mischa Maisky" on a Mendelssohn sonata's movement).
 // `parts` is what the catalogue knows of who plays and who only wrote
 // (partsOf), beside what the title says.
-export function performerNames(hints = {}, composers = list(hints.composer), key = words, parts = null) {
+export function performerNames(hints = {}, composers = list(hints.composer), key = plainWords, parts = null) {
   const skip = new Set([...composers, ...list(hints.tagged?.composer)].map(key));
   const others = (names) => names.filter((name) => !skip.has(key(name)) && !parts?.composed.has(contributorKey(name)));
   let names = others(creditParts(text(hints.artist) || text(hints.albumArtist), GENERIC_PARTS));
@@ -45,14 +44,14 @@ export function performerNames(hints = {}, composers = list(hints.composer), key
   // tells whether it is.
   if (!names.length && text(hints.artist)) {
     names = [...new Set([...list(hints.performers).map((name) => name.match(PLAYER)?.[1] ?? name), text(hints.conductor)].filter(Boolean))];
-    const surnames = [...skip].map((name) => words(name).split(" ").at(-1)).filter(Boolean);
+    const surnames = [...skip].map((name) => plainWords(name).split(" ").at(-1)).filter(Boolean);
     if (!names.length)
-      names = others(creditParts(text(hints.albumArtist), GENERIC_PARTS)).filter((name) => !NO_ARTIST.test(name) && (NOT_LATIN.test(text(hints.artist)) || !NOT_LATIN.test(name)) && !surnames.some((surname) => words(name).split(" ").includes(surname)));
+      names = others(creditParts(text(hints.albumArtist), GENERIC_PARTS)).filter((name) => !NO_ARTIST.test(name) && (NOT_LATIN.test(text(hints.artist)) || !NOT_LATIN.test(name)) && !surnames.some((surname) => plainWords(name).split(" ").includes(surname)));
   }
   // Nor the one whose catalogue numbers the piece: Liszt, beside Howard, on
   // his transcription of a Beethoven symphony (S. 464).
   const owners = catalogueOwner(`${text(hints.title)} ${text(hints.work)}`);
-  const players = owners.length ? names.filter((name) => !owners.includes(words(name).split(" ").at(-1))) : names;
+  const players = owners.length ? names.filter((name) => !owners.includes(plainWords(name).split(" ").at(-1))) : names;
   // Nor an arranger or completer, beside those who do: MusicBrainz's word
   // for it, or the title's ("transcr. by Ferruccio Busoni").
   const noted = arrangersNoted(hints);
@@ -72,11 +71,11 @@ function arrangersNoted(hints) {
   const notes = [text(hints.title), text(hints.work)].flatMap((title) => [
     ...[...title.matchAll(/[([]([^()[\]]*)[)\]]/g)].map((match) => match[1]).filter((note) => ARRANGED.test(note)),
     ...title.replace(/[([][^()[\]]*[)\]]/g, " ").match(ARRANGED_BY) || [],
-  ]).map((note) => ` ${words(note)} `);
+  ]).map((note) => ` ${plainWords(note)} `);
   if (!notes.length) return () => false;
-  const played = ` ${list(hints.performers).map(words).join(" ")} ${words(hints.conductor)} `;
+  const played = ` ${list(hints.performers).map(plainWords).join(" ")} ${plainWords(hints.conductor)} `;
   return (name) => {
-    const surname = words(name).split(" ").at(-1);
+    const surname = plainWords(name).split(" ").at(-1);
     return surname.length > 2 && !isEnsemble(name) && notes.some((note) => note.includes(` ${surname} `)) && !played.includes(` ${surname} `);
   };
 }
@@ -163,7 +162,7 @@ export function ensembleRole(name) {
 export function artistIds(hints) {
   const ids = list(hints.artistMbids);
   const names = creditParts(text(hints.artist) || text(hints.albumArtist), GENERIC_PARTS).flatMap(splitList);
-  return ids.length === 1 && names.length === 1 ? new Map([[words(names[0]), ids[0]]]) : new Map();
+  return ids.length === 1 && names.length === 1 ? new Map([[plainWords(names[0]), ids[0]]]) : new Map();
 }
 
 // The PERFORMER tag's names, unless the artist tag names other people
@@ -175,9 +174,9 @@ function playersTagged(hints) {
   const tagged = list(hints.performers);
   const artists = performerNames(hints).flatMap(splitList);
   if (!tagged.length || !artists.length || artists.some((name) => isEnsemble(name) || !personName(name))) return tagged;
-  const surnames = new Set(artists.map((name) => words(name).split(" ").at(-1)));
+  const surnames = new Set(artists.map((name) => plainWords(name).split(" ").at(-1)));
   const names = [...tagged.map((value) => value.match(PLAYER)?.[1] ?? value), text(hints.conductor)];
-  return tagged.length > artists.length || names.some((name) => isEnsemble(name) || surnames.has(words(name).split(" ").at(-1))) ? tagged : [];
+  return tagged.length > artists.length || names.some((name) => isEnsemble(name) || surnames.has(plainWords(name).split(" ").at(-1))) ? tagged : [];
 }
 
 // The credits one track's tags name: { name, kind, role, instrument, mbid }.
@@ -189,9 +188,9 @@ export function trackCredits(hints = {}) {
   const credits = [];
   const add = (name, instrument = null) => {
     const clean = name.trim();
-    if (!clean || words(clean) === words(conductor) || credits.some((credit) => words(credit.name) === words(clean))) return;
+    if (!clean || plainWords(clean) === plainWords(conductor) || credits.some((credit) => plainWords(credit.name) === plainWords(clean))) return;
     const kind = isEnsemble(clean) ? "ensemble" : "person";
-    credits.push({ name: clean, kind, role: kind === "ensemble" ? ensembleRole(clean) : "performer", instrument, mbid: ids.get(words(clean)) || null });
+    credits.push({ name: clean, kind, role: kind === "ensemble" ? ensembleRole(clean) : "performer", instrument, mbid: ids.get(plainWords(clean)) || null });
   };
   const tagged = playersTagged(hints);
   if (tagged.length)
@@ -200,7 +199,7 @@ export function trackCredits(hints = {}) {
       add(name, instrument?.trim() || null);
     }
   else for (const name of performerNames(hints)) for (const piece of splitList(name)) add(piece);
-  if (conductor && !isEnsemble(conductor)) credits.unshift({ name: conductor, kind: "person", role: "conductor", instrument: null, mbid: ids.get(words(conductor)) || null });
+  if (conductor && !isEnsemble(conductor)) credits.unshift({ name: conductor, kind: "person", role: "conductor", instrument: null, mbid: ids.get(plainWords(conductor)) || null });
   return credits;
 }
 
@@ -351,7 +350,7 @@ export function deriveCredits(c, { albumId = null } = {}) {
     if (credited.get(performance, ...PERFORMING_ROLES)) continue;
     const perTrack = tracksOf.all(performance).map((row) => trackCredits(JSON.parse(row.evidence).hints || {}));
     if (!perTrack.length) continue;
-    const signature = (credit) => `${credit.role}|${credit.kind}|${words(credit.name)}|${credit.instrument || ""}`;
+    const signature = (credit) => `${credit.role}|${credit.kind}|${plainWords(credit.name)}|${credit.instrument || ""}`;
     // An ID counts only when every track gives the same one.
     const shared = perTrack[0]
       .filter((credit) => perTrack.every((credits) => credits.some((other) => signature(other) === signature(credit))))
@@ -398,8 +397,8 @@ export function conductorConflicts(c, { albumId = null } = {}) {
     // Only when every track names the same conductor.
     if (tagged.length !== 1 || !tagged[0]) continue;
     const credited = c.db.prepare("SELECT contributor_id AS id FROM credit WHERE target_id=? AND role='conductor' AND state='active' ORDER BY id").all(performance).map((row) => row.id);
-    const names = credited.flatMap((id) => [resolvedName(c, id, "name"), ...c.db.prepare("SELECT text FROM alias WHERE entity_id=?").all(id).map((row) => row.text)]).map((name) => words(String(name ?? "")));
-    if (names.includes(words(tagged[0]))) continue;
+    const names = credited.flatMap((id) => [resolvedName(c, id, "name"), ...c.db.prepare("SELECT text FROM alias WHERE entity_id=?").all(id).map((row) => row.text)]).map((name) => plainWords(String(name ?? "")));
+    if (names.includes(plainWords(tagged[0]))) continue;
     conflicts.push({ performance, tagged: tagged[0], credited });
   }
   return conflicts;

@@ -83,6 +83,7 @@ const EARLY_SONG_YEAR = 1870;
 export const DEFAULT_COMPOSER_RELATIONS = ["composer", "writer"];
 import { answered } from "./mb.js";
 import { DEFAULT_ORDER } from "./roles.js";
+import { escapeRegex } from "./text.js";
 export { DEFAULT_ORDER, ROLES } from "./roles.js";
 
 const LYRICIST_RELATIONS = new Set(["lyricist", "librettist"]);
@@ -132,7 +133,6 @@ export function genreNames(entity) {
   return names;
 }
 
-const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 function addPerson(people, person) {
   if (person && people.every((p) => p.id !== person.id)) people.push(person);

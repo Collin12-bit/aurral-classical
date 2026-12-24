@@ -13,8 +13,9 @@ import { lifeText } from "./composer-dates.js";
 import { byForm, composerFinder, composerOfArtist, listedAs, mostRecorded, ownedWorks, readComposer, withRecordings, withoutComposers } from "./composers.js";
 import { composerAboutPageKey, composerAlbumsPageKey, composerPageKey, composerWorksPageKey, hostHas, parsePageKey, workPageKey } from "./page-keys.js";
 import { formName } from "./forms.js";
-import { LIMITS, SIZE, compact, excerpt, fit, libraryArtists, listener, pagePictures, plural } from "./work-pages.js";
+import { LIMITS, SIZE, compact, excerpt, fit, libraryArtists, listener, pagePictures } from "./work-pages.js";
 import { fold } from "../search/normalize.js";
+import { plural } from "../text.js";
 
 const PER_PAGE = LIMITS.items;
 const SHORT_LIST = 5;

@@ -7,7 +7,8 @@ import { listedAs } from "./composers.js";
 import { libraryArtist, pageOf, reading, worksSection } from "./composer-pages.js";
 import { performerOfArtist, readPerformer, recordingsOf } from "./performers.js";
 import { hostHas, parsePageKey, personComposerPageKey, personComposersPageKey, personPageKey, recordingPageKey } from "./page-keys.js";
-import { LIMITS, SIZE, compact, fit, pageActions, pagePictures, part, plural } from "./work-pages.js";
+import { LIMITS, SIZE, compact, fit, pageActions, pagePictures, part } from "./work-pages.js";
+import { plural } from "../text.js";
 
 const PER_PAGE = LIMITS.items;
 // Leaves room for "More composers", within Aurral's 12 sections.

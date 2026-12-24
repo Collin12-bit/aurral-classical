@@ -10,6 +10,7 @@ import { creditParts } from "./own-credit.js";
 import { artistIds, contributorIndex, deriveCredits, contributorKey, joinTwinNames, performerNames } from "./contributors.js";
 import { linkReissues } from "./reissues.js";
 import { fold, skeleton } from "../search/normalize.js";
+import { clean, fromRoman, withoutAccents } from "../text.js";
 
 const MULTI_MOVEMENT =
   /\b(symphon(?:y|ie)|sinfonia|sonata|sonatina|concerto|suite|partita|quartet|quintet|sextet|septet|octet|nonet|trio|serenade|divertimento|cassation|mass|missa|requiem|stabat mater|magnificat|te deum|vespers|cantata|oratorio|passion|variations?|ballet)\b/i;
@@ -18,12 +19,7 @@ const COLLECTION_LIKE = /(?<!\p{L})(etudes?|études?|preludes?|préludes?|songs?
 export const isCollectionLike = (value) => COLLECTION_LIKE.test(clean(value));
 // "Di Madridi" and "Mi chiamano Mimì" begin with words, not numerals.
 const MOVEMENT_PREFIX = /^(?:(?:[IVXLCDM]+|\d+)[.)\s:-]|[IVXLCDMivxlcdm]+[.):-])/;
-const clean = (value) => String(value || "").trim().replace(/\s+/g, " ");
-const normalized = (value) =>
-  clean(value)
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase();
+const normalized = (value) => withoutAccents(clean(value)).toLowerCase();
 const sameCatalogue = (a, b) => {
   const number = foldedCatalogue(a);
   return Boolean(number) && number === foldedCatalogue(b);
@@ -1130,18 +1126,10 @@ export const workKey = (title, composers) =>
     arrangedSubject(title, composers) || catalogueSubject(title) || `title:${titleKey(title)}`,
   ]);
 
-const ROMAN = { i: 1, v: 5, x: 10, l: 50, c: 100 };
 function romanValue(value) {
   // Letters that spell no number: "Il segreto" is no forty-ninth movement.
   if (!/^c{0,3}(?:xc|xl|l?x{0,4})(?:ix|iv|v?i{0,4})$/.test(value)) return null;
-  let total = 0;
-  for (let i = 0; i < value.length; i++) {
-    const n = ROMAN[value[i]],
-      next = ROMAN[value[i + 1]] || 0;
-    if (!n) return null;
-    total += n < next ? -n : n;
-  }
-  return total || null;
+  return fromRoman(value) || null;
 }
 const I_AM = /^I(?:['’]|\s+(?:am|was|will|would|have|had|do|did|can|could|shall|should|must|may|know|think|want|love|see|saw|hear|heard|feel|dream|dreamt|dreamed|wish|hope|remember|never|always|only|still|got|said|wonder|wander|wandered|sing|sang|went|stood|told|believe|and)(?!\p{L}))/iu;
 // A movement's number and, in small letters, which version of it: "VIii.".

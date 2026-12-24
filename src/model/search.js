@@ -11,9 +11,10 @@ import { ENSEMBLE } from "./credits.js";
 import { composerPageKey, hostHas, personPageKey, workPageKey } from "./page-keys.js";
 import { partsOf } from "./people-pages.js";
 import { performerFound } from "./performers.js";
-import { SIZE, compact, fit, plural } from "./work-pages.js";
+import { SIZE, compact, fit } from "./work-pages.js";
 import { editDistance, searchCatalogue, slipsIn } from "../search/engine.js";
 import { fold, parseQuery, skeleton, words } from "../search/normalize.js";
+import { plural } from "../text.js";
 
 const RESULTS = 5;
 const LONGEST = 200;

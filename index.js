@@ -35691,6 +35691,43 @@ var Wikimedia = class {
 var DEFAULT_ORDER = ["composers", "arrangers", "soloists", "ensembles", "conductors", "credited"];
 var ROLES = DEFAULT_ORDER;
 
+// src/text.js
+var clean = (value) => String(value || "").trim().replace(/\s+/g, " ");
+var withoutAccents = (value) => String(value || "").normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "");
+var plainWords = (value) => withoutAccents(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+var escapeRegex = (text6) => text6.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+var plural = (count2, word, many = `${word}s`) => `${count2} ${count2 === 1 ? word : many}`;
+var ROMAN = [
+  [1e3, "M"],
+  [900, "CM"],
+  [500, "D"],
+  [400, "CD"],
+  [100, "C"],
+  [90, "XC"],
+  [50, "L"],
+  [40, "XL"],
+  [10, "X"],
+  [9, "IX"],
+  [5, "V"],
+  [4, "IV"],
+  [1, "I"]
+];
+var VALUES = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1e3 };
+function roman(number) {
+  let rest = number;
+  let out = "";
+  for (const [value, numeral2] of ROMAN)
+    while (rest >= value) {
+      out += numeral2;
+      rest -= value;
+    }
+  return out;
+}
+var fromRoman = (text6) => {
+  const values = [...text6.toUpperCase()].map((letter) => VALUES[letter]);
+  return values.reduce((sum, value, i) => sum + (value < (values[i + 1] || 0) ? -value : value), 0);
+};
+
 // src/resolver.js
 var DEFAULT_KNOWN_NAMES = {
   "\u0421\u0435\u0440\u0433\u0435\u0439 \u0421\u0435\u0440\u0433\u0435\u0435\u0432\u0438\u0447 \u041F\u0440\u043E\u043A\u043E\u0444\u044C\u0435\u0432": "Sergei Prokofiev",
@@ -35904,7 +35941,6 @@ function genreNames(entity) {
   names.delete("");
   return names;
 }
-var escapeRegex = (text6) => text6.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function addPerson(people, person) {
   if (person && people.every((p) => p.id !== person.id)) people.push(person);
 }
@@ -38019,8 +38055,8 @@ var SYSTEMS = [
   ["opp", "op"]
 ];
 var PREFIX = SYSTEMS.map(([written]) => written).sort((a, b) => b.length - a.length).join("|");
-var ROMAN = "(?:x{0,3})(?:ix|iv|v?i{0,3})";
-var HOBOKEN = new RegExp(`\\bhob\\.?\\s*(${ROMAN}[a-z]?)\\s*[:/.\\s]\\s*(\\d+[a-z]?)`, "giu");
+var ROMAN2 = "(?:x{0,3})(?:ix|iv|v?i{0,3})";
+var HOBOKEN = new RegExp(`\\bhob\\.?\\s*(${ROMAN2}[a-z]?)\\s*[:/.\\s]\\s*(\\d+[a-z]?)`, "giu");
 var NUMBERED = new RegExp(
   `(?<![\\p{L}\\p{N}])(${PREFIX})\\.?\\s*(\\d+[a-z]?)(?:\\s*(?:,\\s*|\\/|\\s+)(?:(?:no|nr|n\xB0|num|number|#)\\.?\\s*)?(\\d+[a-z]?)(?![\\p{L}\\p{N}]))?`,
   "giu"
@@ -38098,8 +38134,6 @@ function creditedComposer(artist) {
 }
 
 // src/model/credits.js
-var plain = (value) => String(value || "").normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-var clean = (value) => String(value || "").trim().replace(/\s+/g, " ");
 var PARTS = /\s*;\s*|\s+\/\s+|\s+[—–-]\s+/;
 var ENSEMBLE = new RegExp("\\b(orchestr\\w*|orchester|orkest\\w*|philharmoni\\w*|symphon\\w*|sinfoni\\w*|ensemble\\w*|quartet\\w*|quartett\\w*|quatuor|quintet\\w*|trio|choir\\w*|chor\\w*|coro|chorus|consort\\w*|singers|players|soloists|camerata|academy|academie|akademie|band|cappella|capella|kammer\\w*|virtuos\\w*|musici|baroque|collegium|concerto|concert|staatskapelle|gewandhaus\\w*|opera|operas|oper|cellists|brass|strings|voices)\\b|\u697D\u56E3|\u4E50\u56E2|\u6A02\u5718|\u30AA\u30FC\u30B1\u30B9\u30C8\u30E9|\u30D5\u30A3\u30EB\u30CF\u30FC\u30E2\u30CB|\u5408\u5531|\u91CD\u594F[\u56E3\u56E2\u5718]|\u30A2\u30F3\u30B5\u30F3\u30D6\u30EB|\uAD00\uD604\uC545|\uAD50\uD5A5\uC545|\uC545\uB2E8|\uD569\uCC3D|\u043E\u0440\u043A\u0435\u0441\u0442\u0440|\u0444\u0438\u043B\u0430\u0440\u043C\u043E\u043D\u0438|\u0441\u0438\u043C\u0444\u043E\u043D\u0438|\u0430\u043D\u0441\u0430\u043C\u0431\u043B|\u043A\u0432\u0430\u0440\u0442\u0435\u0442|(?<!\\p{L})\u0445\u043E\u0440(?!\\p{L})", "iu");
 var LIST = /[,&、，；]|\s(?:and|und|et|e|y|with|feat\.?|featuring)\s/i;
@@ -38129,22 +38163,22 @@ var CATALOGUE_OWNERS = {
   z: "purcell",
   wq: "bach"
 };
-var surnameOf = (name) => plain(name).split(" ").filter(Boolean).at(-1) || "";
-var hasWord = (text6, word) => word.length >= 3 && ` ${plain(text6)} `.includes(` ${word} `);
+var surnameOf = (name) => plainWords(name).split(" ").filter(Boolean).at(-1) || "";
+var hasWord = (text6, word) => word.length >= 3 && ` ${plainWords(text6)} `.includes(` ${word} `);
 function performerLike(part2, albumArtists) {
-  const words6 = plain(part2);
-  if (!words6) return true;
+  const words3 = plainWords(part2);
+  if (!words3) return true;
   if (ENSEMBLE.test(part2) || LIST.test(part2)) return true;
-  return albumArtists.some((artist) => artist === words6 || ` ${artist} `.includes(` ${words6} `) || ` ${words6} `.includes(` ${artist} `));
+  return albumArtists.some((artist) => artist === words3 || ` ${artist} `.includes(` ${words3} `) || ` ${words3} `.includes(` ${artist} `));
 }
 function artistCredits(hints = {}, { knownComposers = null } = {}) {
   if (Array.isArray(hints.composer) && hints.composer.length) return null;
   const parts = creditParts(hints.artist, PARTS).map((part2) => clean(part2.replace(/\s*[,(]\s*(?:orch|arr)(?:\.|estrated|anged)?\s+(?:by\s+)?\S.*$/i, ""))).filter(Boolean);
   if (parts.length < 2) return null;
-  const albumArtists = clean(hints.albumArtist).split(/\s*(?:;|,|&|\/|\s+(?:and|und|with)\s+)\s*/i).map(plain).filter((name) => name.length >= 3);
+  const albumArtists = clean(hints.albumArtist).split(/\s*(?:;|,|&|\/|\s+(?:and|und|with)\s+)\s*/i).map(plainWords).filter((name) => name.length >= 3);
   const candidates2 = parts.filter((part2) => !performerLike(part2, albumArtists)).filter((name) => {
-    const words6 = name.split(/\s+/);
-    return words6.length <= 5 && !/\d|:/.test(name) && NAME.test(name) && parts.filter((part2) => plain(part2) === plain(name)).length === 1;
+    const words3 = name.split(/\s+/);
+    return words3.length <= 5 && !/\d|:/.test(name) && NAME.test(name) && parts.filter((part2) => plainWords(part2) === plainWords(name)).length === 1;
   }).map((name) => ({ name, evidence: corroboration(name, hints, knownComposers) }));
   const backed = candidates2.filter((candidate) => candidate.evidence.length);
   const chosen = candidates2.length === 1 ? candidates2[0] : backed.length === 1 ? backed[0] : null;
@@ -38160,13 +38194,13 @@ function corroboration(name, hints, knownComposers) {
   const surname2 = surnameOf(name);
   const evidence = [];
   const own = creditedComposer(hints.artist);
-  if (own && plain(own) === plain(name)) evidence.push("plugin credit");
+  if (own && plainWords(own) === plainWords(name)) evidence.push("plugin credit");
   if (hasWord(hints.album, surname2)) evidence.push("album title");
   const ownTitle = String(hints.title || "").replace(new RegExp("(?<!\\p{L})(?:transcr|arr|orch|ed|version|bearb|played|performed)\\p{L}*\\.?\\s+(?:for\\s+[^()[\\]]*?\\s+)?(?:by|von|par)\\s+[^()[\\]]*", "giu"), " ");
   if (hasWord(ownTitle, surname2) || hasWord(hints.work, surname2)) evidence.push("track title");
   const titled = `${hints.title || ""} ${hints.work || ""}`;
   if (catalogueKeys(titled).some(({ system }) => CATALOGUE_OWNERS[system] === surname2)) evidence.push("catalogue number");
-  if (knownComposers?.has(plain(name))) evidence.push("known composer");
+  if (knownComposers?.has(plainWords(name))) evidence.push("known composer");
   return evidence;
 }
 function composersOf(hints = {}, options) {
@@ -38176,7 +38210,7 @@ function composersOf(hints = {}, options) {
 }
 
 // src/model/work-names.js
-var fold2 = (value) => String(value || "").normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").replace(/^(?:the|a|an|le|la|les|l|der|die|das) (?=\S)/, "").trim();
+var fold2 = (value) => plainWords(value).replace(/^(?:the|a|an|le|la|les|l|der|die|das) (?=\S)/, "");
 var NAMES = {
   bach: [
     ["The Art of Fugue", "Die Kunst der Fuge"],
@@ -38330,26 +38364,25 @@ function publishedOrder(work, titles) {
 }
 
 // src/model/contributors.js
-var words2 = (value) => String(value || "").normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-var contributorKey = (value) => words2(value).replace(/\b(?:st|ste)\b/g, "saint").replace(/^the (?=\S+ )/, "");
+var contributorKey = (value) => plainWords(value).replace(/\b(?:st|ste)\b/g, "saint").replace(/^the (?=\S+ )/, "");
 var text = (value) => typeof value === "string" ? value.trim() : "";
 var list = (value) => (Array.isArray(value) ? value : value ? [value] : []).map(text).filter(Boolean);
 var GENERIC_PARTS = /\s+[—–]\s+|\s*;\s*/;
 var PLAYER = /^(.*?)\s*\(([^()]+)\)\s*$/;
 var NO_ARTIST = /^(?:various(?: artists)?|verschiedene(?: interpreten| künstler)?|artistes divers|unknown(?: artist)?|va)$/i;
 var PERFORMING_ROLES = /* @__PURE__ */ new Set(["soloist", "performer", "accompanist", "conductor", "orchestra", "ensemble", "choir"]);
-function performerNames(hints = {}, composers = list(hints.composer), key = words2, parts = null) {
+function performerNames(hints = {}, composers = list(hints.composer), key = plainWords, parts = null) {
   const skip = new Set([...composers, ...list(hints.tagged?.composer)].map(key));
   const others = (names2) => names2.filter((name) => !skip.has(key(name)) && !parts?.composed.has(contributorKey(name)));
   let names = others(creditParts(text(hints.artist) || text(hints.albumArtist), GENERIC_PARTS));
   if (!names.length && text(hints.artist)) {
     names = [...new Set([...list(hints.performers).map((name) => name.match(PLAYER)?.[1] ?? name), text(hints.conductor)].filter(Boolean))];
-    const surnames = [...skip].map((name) => words2(name).split(" ").at(-1)).filter(Boolean);
+    const surnames = [...skip].map((name) => plainWords(name).split(" ").at(-1)).filter(Boolean);
     if (!names.length)
-      names = others(creditParts(text(hints.albumArtist), GENERIC_PARTS)).filter((name) => !NO_ARTIST.test(name) && (NOT_LATIN.test(text(hints.artist)) || !NOT_LATIN.test(name)) && !surnames.some((surname2) => words2(name).split(" ").includes(surname2)));
+      names = others(creditParts(text(hints.albumArtist), GENERIC_PARTS)).filter((name) => !NO_ARTIST.test(name) && (NOT_LATIN.test(text(hints.artist)) || !NOT_LATIN.test(name)) && !surnames.some((surname2) => plainWords(name).split(" ").includes(surname2)));
   }
   const owners = catalogueOwner(`${text(hints.title)} ${text(hints.work)}`);
-  const players = owners.length ? names.filter((name) => !owners.includes(words2(name).split(" ").at(-1))) : names;
+  const players = owners.length ? names.filter((name) => !owners.includes(plainWords(name).split(" ").at(-1))) : names;
   const noted = arrangersNoted(hints);
   const playing = players.filter((name) => {
     const own = contributorKey(name);
@@ -38363,11 +38396,11 @@ function arrangersNoted(hints) {
   const notes = [text(hints.title), text(hints.work)].flatMap((title) => [
     ...[...title.matchAll(/[([]([^()[\]]*)[)\]]/g)].map((match2) => match2[1]).filter((note) => ARRANGED.test(note)),
     ...title.replace(/[([][^()[\]]*[)\]]/g, " ").match(ARRANGED_BY) || []
-  ]).map((note) => ` ${words2(note)} `);
+  ]).map((note) => ` ${plainWords(note)} `);
   if (!notes.length) return () => false;
-  const played = ` ${list(hints.performers).map(words2).join(" ")} ${words2(hints.conductor)} `;
+  const played = ` ${list(hints.performers).map(plainWords).join(" ")} ${plainWords(hints.conductor)} `;
   return (name) => {
-    const surname2 = words2(name).split(" ").at(-1);
+    const surname2 = plainWords(name).split(" ").at(-1);
     return surname2.length > 2 && !isEnsemble(name) && notes.some((note) => note.includes(` ${surname2} `)) && !played.includes(` ${surname2} `);
   };
 }
@@ -38421,25 +38454,25 @@ function ensembleRole(name) {
 function artistIds(hints) {
   const ids = list(hints.artistMbids);
   const names = creditParts(text(hints.artist) || text(hints.albumArtist), GENERIC_PARTS).flatMap(splitList);
-  return ids.length === 1 && names.length === 1 ? /* @__PURE__ */ new Map([[words2(names[0]), ids[0]]]) : /* @__PURE__ */ new Map();
+  return ids.length === 1 && names.length === 1 ? /* @__PURE__ */ new Map([[plainWords(names[0]), ids[0]]]) : /* @__PURE__ */ new Map();
 }
 function playersTagged(hints) {
   const tagged = list(hints.performers);
   const artists2 = performerNames(hints).flatMap(splitList);
   if (!tagged.length || !artists2.length || artists2.some((name) => isEnsemble(name) || !personName(name))) return tagged;
-  const surnames = new Set(artists2.map((name) => words2(name).split(" ").at(-1)));
+  const surnames = new Set(artists2.map((name) => plainWords(name).split(" ").at(-1)));
   const names = [...tagged.map((value) => value.match(PLAYER)?.[1] ?? value), text(hints.conductor)];
-  return tagged.length > artists2.length || names.some((name) => isEnsemble(name) || surnames.has(words2(name).split(" ").at(-1))) ? tagged : [];
+  return tagged.length > artists2.length || names.some((name) => isEnsemble(name) || surnames.has(plainWords(name).split(" ").at(-1))) ? tagged : [];
 }
 function trackCredits(hints = {}) {
   const conductor = text(hints.conductor);
   const ids = artistIds(hints);
   const credits2 = [];
   const add = (name, instrument = null) => {
-    const clean4 = name.trim();
-    if (!clean4 || words2(clean4) === words2(conductor) || credits2.some((credit) => words2(credit.name) === words2(clean4))) return;
-    const kind = isEnsemble(clean4) ? "ensemble" : "person";
-    credits2.push({ name: clean4, kind, role: kind === "ensemble" ? ensembleRole(clean4) : "performer", instrument, mbid: ids.get(words2(clean4)) || null });
+    const clean2 = name.trim();
+    if (!clean2 || plainWords(clean2) === plainWords(conductor) || credits2.some((credit) => plainWords(credit.name) === plainWords(clean2))) return;
+    const kind = isEnsemble(clean2) ? "ensemble" : "person";
+    credits2.push({ name: clean2, kind, role: kind === "ensemble" ? ensembleRole(clean2) : "performer", instrument, mbid: ids.get(plainWords(clean2)) || null });
   };
   const tagged = playersTagged(hints);
   if (tagged.length)
@@ -38448,7 +38481,7 @@ function trackCredits(hints = {}) {
       add(name, instrument?.trim() || null);
     }
   else for (const name of performerNames(hints)) for (const piece of splitList(name)) add(piece);
-  if (conductor && !isEnsemble(conductor)) credits2.unshift({ name: conductor, kind: "person", role: "conductor", instrument: null, mbid: ids.get(words2(conductor)) || null });
+  if (conductor && !isEnsemble(conductor)) credits2.unshift({ name: conductor, kind: "person", role: "conductor", instrument: null, mbid: ids.get(plainWords(conductor)) || null });
   return credits2;
 }
 var unbracketed = (name) => String(name).trim().replace(new RegExp("^\\[(\\p{L})(\\p{L}[^\\]]*)\\]$", "u"), (all, first, rest) => first.toUpperCase() + rest);
@@ -38557,7 +38590,7 @@ function deriveCredits(c, { albumId = null } = {}) {
     if (credited.get(performance2, ...PERFORMING_ROLES)) continue;
     const perTrack = tracksOf2.all(performance2).map((row3) => trackCredits(JSON.parse(row3.evidence).hints || {}));
     if (!perTrack.length) continue;
-    const signature = (credit) => `${credit.role}|${credit.kind}|${words2(credit.name)}|${credit.instrument || ""}`;
+    const signature = (credit) => `${credit.role}|${credit.kind}|${plainWords(credit.name)}|${credit.instrument || ""}`;
     const shared = perTrack[0].filter((credit) => perTrack.every((credits2) => credits2.some((other) => signature(other) === signature(credit)))).map((credit) => {
       const ids = new Set(perTrack.map((credits2) => credits2.find((other) => signature(other) === signature(credit)).mbid));
       return { ...credit, mbid: ids.size === 1 ? [...ids][0] : null };
@@ -38592,8 +38625,8 @@ function conductorConflicts(c, { albumId = null } = {}) {
     const tagged = [...new Set(tracksOf2.all(performance2).map((row3) => text(JSON.parse(row3.evidence).hints?.conductor)))];
     if (tagged.length !== 1 || !tagged[0]) continue;
     const credited = c.db.prepare("SELECT contributor_id AS id FROM credit WHERE target_id=? AND role='conductor' AND state='active' ORDER BY id").all(performance2).map((row3) => row3.id);
-    const names = credited.flatMap((id) => [resolvedName(c, id, "name"), ...c.db.prepare("SELECT text FROM alias WHERE entity_id=?").all(id).map((row3) => row3.text)]).map((name) => words2(String(name ?? "")));
-    if (names.includes(words2(tagged[0]))) continue;
+    const names = credited.flatMap((id) => [resolvedName(c, id, "name"), ...c.db.prepare("SELECT text FROM alias WHERE entity_id=?").all(id).map((row3) => row3.text)]).map((name) => plainWords(String(name ?? "")));
+    if (names.includes(plainWords(tagged[0]))) continue;
     conflicts.push({ performance: performance2, tagged: tagged[0], credited });
   }
   return conflicts;
@@ -38655,7 +38688,7 @@ var FORMS = [
     "Character pieces",
     `(?:${COMPOUND}klavier|orchester|fantasie|phantasie|charakter)?stucke?|(?:lyric |piano |short |easy )?pieces?|morceaux?|berceuses?|cradle songs?|wiegenlied|lullab(?:y|ies)|eleg(?:y|ies|ien?|ia)|barcarolles?|barkarole|romances?|romanzen?|romanza|intermezz[oi]|consolations?|(?:songs?|lieder|romances?) (?:without words|ohne worte|sans paroles)|humores(?:que|ke)s?|arabes(?:que|ke)s?|moments? musica(?:l|ux)|novelett(?:e|es|en)|legendes?|apparitions?|aquarell(?:e|en)|marchenbilder`
   ]
-].map(([key, name, words6]) => ({ key, name, words: new RegExp(`(?<![a-z])(?:${words6})(?![a-z])`, "g") }));
+].map(([key, name, words3]) => ({ key, name, words: new RegExp(`(?<![a-z])(?:${words3})(?![a-z])`, "g") }));
 var BROAD = [
   ["stage-works", "Stage works"],
   ["orchestral-works", "Orchestral works"],
@@ -38682,7 +38715,7 @@ function formIn(text6) {
 function formInPart(text6) {
   const folded = fold(text6.replaceAll("&", " and "));
   const end = folded.search(ABOUT);
-  const named = FORMS.flatMap(({ key, words: words6 }) => [...folded.matchAll(words6)].map((match2) => ({ key, start: match2.index, end: match2.index + match2[0].length }))).filter((match2) => end < 0 || match2.start < end).sort((a, b) => a.start - b.start || b.end - a.end);
+  const named = FORMS.flatMap(({ key, words: words3 }) => [...folded.matchAll(words3)].map((match2) => ({ key, start: match2.index, end: match2.index + match2[0].length }))).filter((match2) => end < 0 || match2.start < end).sort((a, b) => a.start - b.start || b.end - a.end);
   let found = named[0];
   for (const next of named) if (found && next.start === found.end + 1) found = next;
   return found?.key || "";
@@ -39486,10 +39519,9 @@ function linkReissues(c, { albumId = null } = {}) {
 // src/model/auto-match.js
 var MULTI_MOVEMENT = /\b(symphon(?:y|ie)|sinfonia|sonata|sonatina|concerto|suite|partita|quartet|quintet|sextet|septet|octet|nonet|trio|serenade|divertimento|cassation|mass|missa|requiem|stabat mater|magnificat|te deum|vespers|cantata|oratorio|passion|variations?|ballet)\b/i;
 var COLLECTION_LIKE = new RegExp("(?<!\\p{L})(etudes?|\xE9tudes?|preludes?|pr\xE9ludes?|songs?|lieder)(?!\\p{L})", "iu");
-var isCollectionLike = (value) => COLLECTION_LIKE.test(clean2(value));
+var isCollectionLike = (value) => COLLECTION_LIKE.test(clean(value));
 var MOVEMENT_PREFIX = /^(?:(?:[IVXLCDM]+|\d+)[.)\s:-]|[IVXLCDMivxlcdm]+[.):-])/;
-var clean2 = (value) => String(value || "").trim().replace(/\s+/g, " ");
-var normalized = (value) => clean2(value).normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase();
+var normalized = (value) => withoutAccents(clean(value)).toLowerCase();
 var sameCatalogue = (a, b) => {
   const number = foldedCatalogue(a);
   return Boolean(number) && number === foldedCatalogue(b);
@@ -39497,7 +39529,7 @@ var sameCatalogue = (a, b) => {
 var identity = (...values) => createHash2("sha256").update(JSON.stringify(values)).digest("hex");
 var NUMBERED_SET = new RegExp("(?<!\\p{L})(pr[e\xE9]ludes|[e\xE9]tudes|nocturnes|mazurkas|waltzes|valses|impromptus|ballades|polonaises|bagatelles|intermezzi|consolations|po[e\xE8]mes|morceaux|songs without words|lieder ohne worte)(?!\\p{L})", "iu");
 function withoutComposer(title, composers = []) {
-  const text6 = clean2(title);
+  const text6 = clean(title);
   const isComposer2 = (part2) => {
     const prefix = nameKey(part2);
     return (Array.isArray(composers) ? composers : [composers]).some((name) => {
@@ -39513,7 +39545,7 @@ function withoutComposer(title, composers = []) {
   const from = parts.slice(0, parts.length - own.length + (twice ? 1 : 0));
   let rest = text6;
   for (const part2 of from) rest = rest.slice(rest.indexOf(part2) + part2.length).replace(/^\s*:\s+/, "");
-  return clean2(rest);
+  return clean(rest);
 }
 function nameKey(name) {
   return normalized(name).replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/ts?ch/g, "ch").replace(/ff\b/g, "v").replace(/w/g, "v").replace(/[yj]/g, "i").replace(/kh/g, "h");
@@ -39522,19 +39554,19 @@ var WORK_HEAD = /^(.+?)(?:\s*[:;]\s+|\s+[–—-]\s+|:(?=["“„'‘])|:(?=(?:N
 var titleHead = (title) => splitTitle(title).head;
 var COMMA_MOVEMENT = /^(.{4,}?),\s+((?:[IVXLC]+|\d{1,2})\.\s+(?!\d)\S.*)$/;
 function splitTitle(title) {
-  const text6 = clean2(title);
+  const text6 = clean(title);
   const match2 = text6.match(WORK_HEAD);
   const comma = text6.match(COMMA_MOVEMENT);
   if (comma && (!match2 || comma[1].length < match2[1].length) && (catalogueNumber(comma[1]) || MULTI_MOVEMENT.test(comma[1])))
-    return { head: clean2(comma[1]), tail: clean2(comma[2]) };
-  return match2 ? { head: clean2(match2[1]), tail: clean2(match2[2]) } : { head: "", tail: text6 };
+    return { head: clean(comma[1]), tail: clean(comma[2]) };
+  return match2 ? { head: clean(match2[1]), tail: clean(match2[2]) } : { head: "", tail: text6 };
 }
 function standalonePiece(hints, workTitle2, tag = hints.work) {
-  const tagged = clean2(tag);
-  const title = clean2(hints.title);
+  const tagged = clean(tag);
+  const title = clean(hints.title);
   if (!tagged || tagged.includes(":") || isCollectionLike(tagged) || title.includes(":")) return false;
-  const head = words3(workTitle2);
-  const text6 = words3(title);
+  const head = words2(workTitle2);
+  const text6 = words2(title);
   return text6 === head || text6.startsWith(`${head} `) && splitTitle(title).head === "" && !MOVEMENT_PREFIX.test(stripWorkPrefix(title, workTitle2));
 }
 var isCatalogueRange = (text6) => /\d+[a-z]?\s*[-–—]\s*\d+/i.test(text6) || [...String(text6).matchAll(/\b(\d+)\s*\/\s*(\d+)\b(?![a-z])/gi)].some(([, a, b]) => Number(b) > Number(a));
@@ -39546,7 +39578,7 @@ var readsAsWork = (text6) => Boolean(text6) && (!isCollectionLike(text6) && (MUL
 var BOOK_IN_BRACKETS = /\s*\(([^()]*?(?:book|livre|teil|heft|vol\.?|volume)\s+(?:[ivx]+|\d+))(?:[^()]*)\)/iu;
 function withBook(title) {
   const book = title.match(BOOK_IN_BRACKETS);
-  return book ? { title: clean2(title.replace(BOOK_IN_BRACKETS, "")), collection: clean2(book[1]) } : { title };
+  return book ? { title: clean(title.replace(BOOK_IN_BRACKETS, "")), collection: clean(book[1]) } : { title };
 }
 function numberedPiece(title) {
   const match2 = String(title).match(/^(.+?)[,\s]+(no\.?\s*\d+\b.*)$/i);
@@ -39555,22 +39587,22 @@ function numberedPiece(title) {
 }
 var wholePiece = (title) => !splitTitle(title).head && !MOVEMENT_PREFIX.test(title) && !NUMBERED_SET.test(title) && catalogued(title) && !/ no /.test(catalogueNumber(title)) && !/\d+\s*\/\s*\d+/.test(title) && !new RegExp("(?<!\\p{L})(?:from|aus|extrait)(?!\\p{L})", "iu").test(title);
 function groupingWork(grouping, title) {
-  const parent = clean2(clean2(grouping).split(/\s*:\s*/, 1)[0]);
+  const parent = clean(clean(grouping).split(/\s*:\s*/, 1)[0]);
   if (!readsAsWork(parent)) return null;
   if (catalogueNumber(parent) && !isCatalogueRange(parent)) return parent;
-  const named = words3(parent);
-  const head = words3(titleHead(title) || title);
+  const named = words2(parent);
+  const head = words2(titleHead(title) || title);
   return head === named || head.startsWith(`${named} `) || named.startsWith(`${head} `) ? parent : null;
 }
 var catalogueText = (number) => number.replace(/^([A-Z])\s/, "$1. ");
 var PART_IN_HEAD = /,\s*(?:part|pt\.?|teil|act|akt|atto|acte)\s+[ivxlc\d]+\b(?:,?\s*no\.?\s*\d+[a-z]?)?$/i;
 var REPEATED_NUMBER = /(,\s*([^,]*\d[^,]*?))(?:\s*,\s*\2)+(?=\s*$|\s*,)/u;
-var onceEach = (head) => head ? clean2(head.replace(REPEATED_NUMBER, "$1")) : head;
-var withoutPart = (head) => head && catalogueNumber(head) ? onceEach(clean2(head.replace(PART_IN_HEAD, ""))) : onceEach(head);
+var onceEach = (head) => head ? clean(head.replace(REPEATED_NUMBER, "$1")) : head;
+var withoutPart = (head) => head && catalogueNumber(head) ? onceEach(clean(head.replace(PART_IN_HEAD, ""))) : onceEach(head);
 function proposedWork({ work, grouping, title }, { titles = true } = {}) {
-  let tagged = clean2(work);
+  let tagged = clean(work);
   let collection = null;
-  if (tagged && CATALOGUE_RANGE.test(clean2(tagged.split(/\s*:\s*/, 1)[0]))) {
+  if (tagged && CATALOGUE_RANGE.test(clean(tagged.split(/\s*:\s*/, 1)[0]))) {
     const parts = tagged.split(/\s*:\s*/);
     const at = parts.findIndex((part2, i) => i > 0 && i < parts.length - 1 && catalogued(part2) && !CATALOGUE_RANGE.test(part2));
     if (at > 0) {
@@ -39578,8 +39610,8 @@ function proposedWork({ work, grouping, title }, { titles = true } = {}) {
       collection = collectionTitle(parts.slice(0, at).map(collectionTitle).filter(Boolean).join(", ")) || null;
     }
   }
-  if (tagged && (!isCollectionLike(tagged) || catalogueSet(clean2(tagged.split(/\s*:\s*/, 1)[0])) || catalogued(clean2(tagged.split(/\s*:\s*/, 1)[0])))) {
-    const parent = onceEach(clean2(tagged.split(/\s*:\s*/, 1)[0]));
+  if (tagged && (!isCollectionLike(tagged) || catalogueSet(clean(tagged.split(/\s*:\s*/, 1)[0])) || catalogued(clean(tagged.split(/\s*:\s*/, 1)[0])))) {
+    const parent = onceEach(clean(tagged.split(/\s*:\s*/, 1)[0]));
     if (MULTI_MOVEMENT.test(parent) || catalogueNumber(parent))
       return { title: parent, evidence: "work-tag", ...collection && { collection } };
     const head = titleHead(title) || title;
@@ -39602,9 +39634,9 @@ function proposedWork({ work, grouping, title }, { titles = true } = {}) {
     const number = catalogueNumber(next);
     return number && !catalogueNumber(candidate) && !isCollectionLike(candidate) && !isCatalogueRange(next) && !MULTI_MOVEMENT.test(next) ? { title: candidate, evidence: "structured-title", catalogue: catalogueText(number) } : null;
   }
-  const set = numberedPiece(clean2(title));
+  const set = numberedPiece(clean(title));
   if (set) return catalogueSet(set.set) ? { title: set.set, evidence: "structured-title" } : null;
-  return wholePiece(clean2(title)) ? { title: clean2(title), evidence: "structured-title", standalone: true } : null;
+  return wholePiece(clean(title)) ? { title: clean(title), evidence: "structured-title", standalone: true } : null;
 }
 var LOOSE_HEAD = /^(?:motets?|motett[ei]n?|chansons?|madrigals?|madrigali|canzonas?|canzoni|songs?|lieder|dances?|airs?|ayres|carols?|hymns?|anthems?|psalms?|villancicos?)$/iu;
 var MUSIC_FOR = /^(?:music|works|pieces)\s+for\s+\S/iu;
@@ -39617,42 +39649,42 @@ var NUMBERED_PART = /^(?:[IVXLC]+|\d+|(?:no|nr)\.?\s*\d+)(?:[.):\s]|$)/i;
 function headingWork(title, known2 = () => false) {
   const { head, tail } = splitTitle(title);
   if (!head || !balanced(head)) return null;
-  let work = clean2(head.replace(EXCERPTS, ""));
-  while (PLACE.test(work)) work = clean2(work.replace(PLACE, ""));
-  const dashed = work === clean2(head.replace(EXCERPTS, "")) && /^\s+[–—-]/.test(clean2(title).slice(head.length)) && !NUMBERED_PART.test(tail);
+  let work = clean(head.replace(EXCERPTS, ""));
+  while (PLACE.test(work)) work = clean(work.replace(PLACE, ""));
+  const dashed = work === clean(head.replace(EXCERPTS, "")) && /^\s+[–—-]/.test(clean(title).slice(head.length)) && !NUMBERED_PART.test(tail);
   if (known2(work)) return { work, tail, dashed: false };
   if (namesCatalogueRange(work) || GATHERS.test(work) && !catalogueNumber(work) || looseHead(work) || looseHead(splitTitle(tail).head || "")) return null;
-  return work && new RegExp("\\p{L}{2}", "u").test(work) ? { work: clean2(work), tail, dashed } : null;
+  return work && new RegExp("\\p{L}{2}", "u").test(work) ? { work: clean(work), tail, dashed } : null;
 }
 var balanced = (text6) => (text6.match(/[([]/g) || []).length === (text6.match(/[)\]]/g) || []).length && (text6.match(/"/g) || []).length % 2 === 0 && (text6.match(/“/g) || []).length === (text6.match(/”/g) || []).length;
 var LOOSE_WORD = new RegExp("^(?:in|and|und|et|e|con|ma|non|di|del|della|a|al|alla|the|il|la|le|un|poco|piu|molto|assai|troppo|quasi|sempre|tempo|moto|brio|fuoco|spirito|grazia|giusto|primo|first|second|third|no|nr|op|posth|[a-h]|flat|sharp|major|minor|dur|moll|es|as|cis|fis|is|\\d+|[ivxlc]+|allegr\\p{L}*|andant\\p{L}*|adagi\\p{L}*|larg\\p{L}*|lent\\p{L}*|prest\\p{L}*|viva\\p{L}*|vivo|modera\\p{L}*|grave|maestoso|agitato|cantabile|sostenuto|animato|tranquillo|scherz\\p{L}*|men[ue]\\p{L}*|minuet\\p{L}*|finale?|intro\\p{L}*|theme|tema|coda|trio|aria|arie|recitativ\\p{L}*|chorus|coro|chorale|choral|interlude|interludio|intermezz\\p{L}*|entr|acte|entracte|promenade|overture|ouverture|sinfonia|prologue?|epilogue?|prelud\\p{L}*|praelud\\p{L}*|pr\xE4ludium|fug\\p{L}*|etude|\xE9tude|study|nocturne|notturno|waltz|valse|walzer|mazurka|polonaise|ballade|impromptu|rondo|romance|romanza|romanze|bagatelle|capriccio|caprice|toccata|gavotte|polka|galop|galopp|cs\xE1rd\xE1s|csardas|tarantell\\p{L}*|barcarolle|hymn|hymne|elegy|\xE9l\xE9gie|elegie|humoresque|humoreske|pastorale?|fanfare|l\xE4ndler|bolero|tango|habanera|vocalise|bourr\\p{L}*|gigue|sarabande|courante|allemande|march|marche|marsch|marcia|dance|danse|tanz|song|lied|lullaby|berceuse|serenade|melody|m\xE9lodie|melodie|sonata|sonate|symphony|concerto|suite|quartet|quintet|variations?|var|movement|mvt|part|act|scene|kyrie|gloria|credo|sanctus|benedictus|agnus|dei|applause|encore|bonus|track|untitled|speech|introduction|tuning|interview|ave|maria|pie|jesu|salve|regina)$", "u");
-var namesNothing = (title) => !catalogueNumber(title) && words3(clean2(title).replace(/\([^()]*\)/g, " ")).split(" ").filter(Boolean).every((word) => LOOSE_WORD.test(word));
+var namesNothing = (title) => !catalogueNumber(title) && words2(clean(title).replace(/\([^()]*\)/g, " ")).split(" ").filter(Boolean).every((word) => LOOSE_WORD.test(word));
 var NTH_MOVEMENT = /^(.+?)[,\s]*["”]?[,\s]+(?:mvt|movement|mov|satz)\.?\s*(?:[ivx]+|\d+)\b.*$/i;
 var YEAR_AFTER = /\s*\((?:1[6-9]|20)\d\d\)$/;
 var GENRE_BOOK = new RegExp("(?<!\\p{L})(?:(?:libro|book|livre)\\s.*(?<!\\p{L})(?:madrigal\\p{L}*|motet\\p{L}*|chansons?)|motetti\\s+(?:de|del|della)\\s.*|suite of dances)(?!\\p{L})", "iu");
 function gatheredPiece(title, composers) {
-  const parts = clean2(title).split(/:\s+/);
-  const at = parts.slice(0, -1).findLastIndex((part2) => looseHead(clean2(part2), composers) || GENRE_BOOK.test(part2) && !catalogueNumber(part2));
+  const parts = clean(title).split(/:\s+/);
+  const at = parts.slice(0, -1).findLastIndex((part2) => looseHead(clean(part2), composers) || GENRE_BOOK.test(part2) && !catalogueNumber(part2));
   if (at < 0) return null;
-  const piece = clean2(parts.slice(at + 1).join(": ").replace(/^(?:\d+|[IVXLC]+)\.\s+/, ""));
+  const piece = clean(parts.slice(at + 1).join(": ").replace(/^(?:\d+|[IVXLC]+)\.\s+/, ""));
   return new RegExp("\\p{L}{2}", "u").test(piece) && !namesNothing(piece) && balanced(piece) ? piece : null;
 }
 function lastWord(title, tag = "", known2 = () => false, { composers = null, styled = false } = {}) {
-  const text6 = clean2(clean2(title).replace(YEAR_AFTER, "").replace(new RegExp("\\s*\\([^()]*(?<!\\p{L})(?:from|aus|after|d'apr\xE8s|nach)(?!\\p{L})[^()]*\\)", "iu"), (bracket) => catalogueNumber(bracket) ? "" : bracket));
+  const text6 = clean(clean(title).replace(YEAR_AFTER, "").replace(new RegExp("\\s*\\([^()]*(?<!\\p{L})(?:from|aus|after|d'apr\xE8s|nach)(?!\\p{L})[^()]*\\)", "iu"), (bracket) => catalogueNumber(bracket) ? "" : bracket));
   if (!new RegExp("\\p{L}{3}", "u").test(text6) || /^(?:[IVXLC]+|\d{1,2})[.):\s-]/i.test(text6) || /^[[(]/.test(text6)) return null;
-  if (words3(tag) && words3(tag) === words3(text6)) return { title: text6, evidence: "last-word", standalone: true };
-  if (words3(tag) && words3(tag) === words3(text6.replace(/\s*\([^()]*\)$/, ""))) return { title: clean2(tag), evidence: "last-word", standalone: true };
-  if (words3(tag) && words3(tag) !== words3(splitTitle(text6).tail.replace(/\s*\([^()]*\)$/, ""))) return null;
+  if (words2(tag) && words2(tag) === words2(text6)) return { title: text6, evidence: "last-word", standalone: true };
+  if (words2(tag) && words2(tag) === words2(text6.replace(/\s*\([^()]*\)$/, ""))) return { title: clean(tag), evidence: "last-word", standalone: true };
+  if (words2(tag) && words2(tag) !== words2(splitTitle(text6).tail.replace(/\s*\([^()]*\)$/, ""))) return null;
   if (/^improvis/i.test(text6)) return { title: text6, evidence: "last-word", standalone: true };
   const piece = gatheredPiece(text6, composers);
   if (piece) return { title: piece, evidence: "last-word", standalone: true };
   if (numberedPiece(text6) && !catalogueOwners(text6).length) return null;
   const nth = text6.match(NTH_MOVEMENT);
-  if (nth) return namesNothing(nth[1]) && !/\d/.test(nth[1]) ? null : { title: clean2(nth[1].replace(/["“]([^"”]*)$/, "\u201C$1\u201D")), evidence: "last-word" };
+  if (nth) return namesNothing(nth[1]) && !/\d/.test(nth[1]) ? null : { title: clean(nth[1].replace(/["“]([^"”]*)$/, "\u201C$1\u201D")), evidence: "last-word" };
   const heading = headingWork(text6, known2);
   if (heading && !wholeInTwo(text6) && !heading.dashed) {
     if (namesNothing(heading.work)) return null;
-    const surely = catalogueNumber(heading.work) || PLACE.test(splitTitle(text6).head) || NUMBERED_PART.test(heading.tail) || NUMBERED_WORK.test(heading.work) || namesNothing(heading.tail) || known2(heading.work) || styled || Boolean(words3(tag));
+    const surely = catalogueNumber(heading.work) || PLACE.test(splitTitle(text6).head) || NUMBERED_PART.test(heading.tail) || NUMBERED_WORK.test(heading.work) || namesNothing(heading.tail) || known2(heading.work) || styled || Boolean(words2(tag));
     return surely ? { title: heading.work, evidence: "last-word" } : null;
   }
   if (!heading && !wholeInTwo(text6) && splitTitle(text6).head && balanced(splitTitle(text6).head)) return null;
@@ -39663,10 +39695,10 @@ var wholeInTwo = (title) => {
   return Boolean(head) && !catalogueNumber(head) && Boolean(catalogueNumber(tail)) && !splitTitle(tail).head && balanced(head);
 };
 function albumComposer(album, people) {
-  const best = clean2(album).match(/\b(?:best|music|works|masterpieces) of ([^:–—(]{3,60})$/i)?.[1];
+  const best = clean(album).match(/\b(?:best|music|works|masterpieces) of ([^:–—(]{3,60})$/i)?.[1];
   const whole2 = best && people.filter((name) => nameKey(name) === nameKey(best));
   if (whole2?.length === 1) return whole2[0];
-  const prefix = clean2(album).match(/^([^:–—]{3,60}?)\s*(?::|\s[–—-]\s)/)?.[1];
+  const prefix = clean(album).match(/^([^:–—]{3,60}?)\s*(?::|\s[–—-]\s)/)?.[1];
   if (!prefix) return null;
   const wanted = nameKey(prefix);
   const found = people.filter((name) => {
@@ -39687,13 +39719,13 @@ function saidAgain(tracks) {
   });
 }
 var UNNAMED = /^\[?(?:unknown|anonymous|anon\.?)\]?$/i;
-var surnameOf2 = (name) => words3(name).split(" ").at(-1) || "";
+var surnameOf2 = (name) => words2(name).split(" ").at(-1) || "";
 function catalogueOwnerCredit(title, hints, composers) {
   const all = [catalogueOwner(title), ...catalogueOwners(title)].filter((owners) => owners.length && !composers.some((name) => owners.includes(surnameOf2(name))));
   if (!all.length && /\btranscription\b/i.test(hints?.title || "") && !composers.some((name) => surnameOf2(name) === "liszt"))
-    return clean2(hints?.albumArtist).split(/\s*;\s*/).find((name) => surnameOf2(name) === "liszt") || null;
+    return clean(hints?.albumArtist).split(/\s*;\s*/).find((name) => surnameOf2(name) === "liszt") || null;
   if (!all.length) return null;
-  const credited = [hints?.artist, hints?.albumArtist, ...Array.isArray(hints?.artists) ? hints.artists : []].filter((value) => typeof value === "string").flatMap((value) => value.split(/\s+[—–-]\s+|\s*[;\/&]\s*|,\s+/)).map(clean2).filter(Boolean);
+  const credited = [hints?.artist, hints?.albumArtist, ...Array.isArray(hints?.artists) ? hints.artists : []].filter((value) => typeof value === "string").flatMap((value) => value.split(/\s+[—–-]\s+|\s*[;\/&]\s*|,\s+/)).map(clean).filter(Boolean);
   return all.map((owners) => credited.find((name) => owners.includes(surnameOf2(name)))).find(Boolean) || null;
 }
 function transcribed(hints, workTitle2, workComposers = []) {
@@ -39713,7 +39745,7 @@ function creditedNames(hints, composers) {
   return [
     ...composers,
     ...[hints?.artist, hints?.albumArtist, ...Array.isArray(hints?.artists) ? hints.artists : []].filter((value) => typeof value === "string").flatMap((value) => value.split(/\s+[—–-]\s+|\s*[;\/&]\s*|,\s+/))
-  ].map(clean2).filter(Boolean);
+  ].map(clean).filter(Boolean);
 }
 var ownedNumberKey = (row3, title) => catalogueOwner(title).length && foldedCatalogue(title) ? `${row3.instance_id}\0${row3.evidence.albumId}\0${foldedCatalogue(title)}` : null;
 function ownedCatalogueOwners(prepared2) {
@@ -39724,7 +39756,7 @@ function ownedCatalogueOwners(prepared2) {
     const owners = catalogueOwner(proposal.title);
     const entry = counts.get(key) || { tracks: 0, crediting: 0, tagged: 0, names: /* @__PURE__ */ new Map() };
     entry.tracks++;
-    if (rawComposers.some((value) => owners.includes(surnameOf2(value)) || words3(value).split(" ").some((word) => owners.includes(word)))) entry.tagged++;
+    if (rawComposers.some((value) => owners.includes(surnameOf2(value)) || words2(value).split(" ").some((word) => owners.includes(word)))) entry.tagged++;
     const name = creditedNames(hints, rawComposers).find((value) => owners.includes(surnameOf2(value)));
     if (name) {
       entry.crediting++;
@@ -39758,18 +39790,18 @@ function candidates(catalogue, albumId, providerMatches, settled) {
   const composerIndex = { people: composerPeople(catalogue) };
   const knownComposers = rows.length ? knownComposerNames(catalogue) : /* @__PURE__ */ new Set();
   const numbered = numberedRuns(rows);
-  const workHead = (hints) => clean2(String(hints?.work || "").split(/\s*:\s*/, 1)[0]);
+  const workHead = (hints) => clean(String(hints?.work || "").split(/\s*:\s*/, 1)[0]);
   const sharedHeads = /* @__PURE__ */ new Map();
   for (const row3 of rows) {
     const head = workHead(row3.evidence.hints);
     if (!head) continue;
-    const key = `${row3.evidence.albumId}\0${words3(head)}`;
+    const key = `${row3.evidence.albumId}\0${words2(head)}`;
     sharedHeads.set(key, (sharedHeads.get(key) || 0) + 1);
   }
   const namesComposer = (head, composers) => {
-    const heading = words3(head).split(" ").filter(Boolean);
+    const heading = words2(head).split(" ").filter(Boolean);
     return composers.some((name) => {
-      const own = words3(name).split(" ").filter(Boolean);
+      const own = words2(name).split(" ").filter(Boolean);
       return heading.length && heading.every((word) => own.includes(word)) || heading.includes(own.at(-1));
     });
   };
@@ -39777,8 +39809,8 @@ function candidates(catalogue, albumId, providerMatches, settled) {
     const head = workHead(hints);
     if (!head || !hints.composer?.length || namesComposer(head, hints.composer)) return null;
     const count2 = Number(head.match(new RegExp("^(\\d+)\\s+\\p{L}", "u"))?.[1]);
-    if (isCollectionLike(head) && !(count2 > 1 && isSettled(row3) && sharedHeads.get(`${row3.evidence.albumId}\0${words3(head)}`) === count2)) return null;
-    return (sharedHeads.get(`${row3.evidence.albumId}\0${words3(head)}`) || 0) >= 2 ? { title: head, evidence: "work-tag" } : null;
+    if (isCollectionLike(head) && !(count2 > 1 && isSettled(row3) && sharedHeads.get(`${row3.evidence.albumId}\0${words2(head)}`) === count2)) return null;
+    return (sharedHeads.get(`${row3.evidence.albumId}\0${words2(head)}`) || 0) >= 2 ? { title: head, evidence: "work-tag" } : null;
   };
   const isSettled = (row3) => settled || !(row3.evidence.hints?.workId || row3.evidence.hints?.recordingMbid);
   let composerPeopleNames = null;
@@ -39822,12 +39854,12 @@ function candidates(catalogue, albumId, providerMatches, settled) {
     const hints = row3.evidence.hints || {};
     const named = composerOf(hints, row3.evidence.albumId);
     const composer = named?.length ? named : composersOf(hints, { knownComposers });
-    if (!composer?.length || clean2(hints.work)) return null;
+    if (!composer?.length || clean(hints.work)) return null;
     const title = withoutComposer(hints.title, composer);
     if (gatheredPiece(title, hints.composer || [])) return null;
     const found = headingWork(title, (work) => knownWork(work, composer));
     if (!found || namesComposer(found.work, composer) || namesNothing(found.work)) return null;
-    return isCollectionLike(found.work) && !catalogued(found.work) ? null : { ...found, title, composer, key: JSON.stringify([row3.evidence.albumId, words3(found.work), composer.map(words3).sort()]) };
+    return isCollectionLike(found.work) && !catalogued(found.work) ? null : { ...found, title, composer, key: JSON.stringify([row3.evidence.albumId, words2(found.work), composer.map(words2).sort()]) };
   };
   const headings = /* @__PURE__ */ new Map();
   const waiting = new Set(rows.filter((row3) => !row3.attached && isSettled(row3)).map((row3) => String(row3.evidence.albumId)));
@@ -39835,20 +39867,20 @@ function candidates(catalogue, albumId, providerMatches, settled) {
     const heading = waiting.has(String(row3.evidence.albumId)) ? headingOf(row3) : null;
     if (!heading) continue;
     const tails = headings.get(heading.key) || headings.set(heading.key, /* @__PURE__ */ new Set()).get(heading.key);
-    tails.add(words3(heading.tail));
+    tails.add(words2(heading.tail));
   }
   const isWork = (heading, row3) => {
     const { hints } = row3.evidence;
-    return Boolean(catalogueNumber(heading.work)) || PLACE.test(splitTitle(heading.title).head || "") || NUMBERED_PART.test(heading.tail) || ` ${words3(hints.album)} `.includes(` ${words3(heading.work)} `) || headings.get(heading.key).size > 2 || knownWork(heading.work, heading.composer);
+    return Boolean(catalogueNumber(heading.work)) || PLACE.test(splitTitle(heading.title).head || "") || NUMBERED_PART.test(heading.tail) || ` ${words2(hints.album)} `.includes(` ${words2(heading.work)} `) || headings.get(heading.key).size > 2 || knownWork(heading.work, heading.composer);
   };
   const sharedHeading = (row3) => {
     const heading = waiting.has(String(row3.evidence.albumId)) ? headingOf(row3) : null;
     return heading && headings.get(heading.key).size > 1 && isWork(heading, row3) ? { title: heading.work, evidence: "shared-title" } : null;
   };
   const dashedHead = (row3) => {
-    const title = clean2(row3.evidence.hints?.title);
+    const title = clean(row3.evidence.hints?.title);
     const { head } = splitTitle(title);
-    return head && /^\s+[–—-]/.test(title.slice(head.length)) ? `${row3.evidence.albumId}\0${words3(head)}` : null;
+    return head && /^\s+[–—-]/.test(title.slice(head.length)) ? `${row3.evidence.albumId}\0${words2(head)}` : null;
   };
   const dashedHeads = /* @__PURE__ */ new Map();
   for (const row3 of rows) if (waiting.size && dashedHead(row3)) dashedHeads.set(dashedHead(row3), (dashedHeads.get(dashedHead(row3)) || 0) + 1);
@@ -39864,12 +39896,12 @@ function candidates(catalogue, albumId, providerMatches, settled) {
     const composer = composerOf(tagged, row3.evidence.albumId);
     const hints = { ...tagged, composer, title: withoutComposer(tagged.title, composer) };
     const beside = strays.has(row3.id) && providerMatches.get(strays.get(row3.id).like);
-    const chosen = tagged.manualWork ? clean2(tagged.work) : "";
+    const chosen = tagged.manualWork ? clean(tagged.work) : "";
     const offered = chosen ? null : strays.has(row3.id) ? beside && { ...beside, movement: null, leafWorkId: null } : providerMatches.get(row3.id);
     const own = offered ? trackSubject(tagged) : "";
     const heading = splitTitle(withoutComposer(tagged.title, tagged.composer)).head || "";
-    const inCollection = offered && CATALOGUE_RANGE.test(clean2(offered.work)) && catalogueSubject(heading) && !CATALOGUE_RANGE.test(heading);
-    const provider = offered && own && provablyDifferent(own, catalogueSubject(clean2(offered.work))) || inCollection || offered && transcribed(tagged, clean2(offered.work)) || offered && note && !ARRANGEMENT.test(offered.work) ? null : offered;
+    const inCollection = offered && CATALOGUE_RANGE.test(clean(offered.work)) && catalogueSubject(heading) && !CATALOGUE_RANGE.test(heading);
+    const provider = offered && own && provablyDifferent(own, catalogueSubject(clean(offered.work))) || inCollection || offered && transcribed(tagged, clean(offered.work)) || offered && note && !ARRANGEMENT.test(offered.work) ? null : offered;
     const local = proposedWork(hints);
     const fromTag = chosen && proposedWork(hints, { titles: false });
     const proposal = chosen ? fromTag?.evidence === "work-tag" ? fromTag : { title: chosen, evidence: "work-tag" } : provider ? {
@@ -39877,7 +39909,7 @@ function candidates(catalogue, albumId, providerMatches, settled) {
       title: local && sameCatalogue(local.title, provider.work) ? local.title : (
         // No English name on MusicBrainz ("Präludium und Fughetta
         // G-Dur, BWV 902"): the tags' own heading with the same number.
-        provider.untranslated && splitTitle(clean2(hints.title)).head && sameCatalogue(splitTitle(clean2(hints.title)).head, provider.work) ? clean2(splitTitle(clean2(hints.title)).head) : clean2(provider.work)
+        provider.untranslated && splitTitle(clean(hints.title)).head && sameCatalogue(splitTitle(clean(hints.title)).head, provider.work) ? clean(splitTitle(clean(hints.title)).head) : clean(provider.work)
       ),
       evidence: "musicbrainz-parent",
       identity: provider.workId,
@@ -39885,7 +39917,7 @@ function candidates(catalogue, albumId, providerMatches, settled) {
     } : proposedWork(hints) || numberedRun(hints, numbered) || sharedWorkTag(row3, hints) || (isSettled(row3) && waiting.has(String(row3.evidence.albumId)) ? sharedHeading(row3) || lastWordOf(row3, tagged, hints) : null);
     if (proposal) proposal.title = wholeWorkName(proposal.title);
     if (proposal && !provider && !catalogueNumber(proposal.title) && transcribed(tagged, proposal.title)) {
-      const number = clean2(hints.title).split(/:\s/)[0].match(/,\s*([A-Z][A-Za-z]{0,2}\.?\s?\d+[a-z]*(?:\/\w+)?(?:\s+No\. ?\d+\w*)?)$/)?.[1];
+      const number = clean(hints.title).split(/:\s/)[0].match(/,\s*([A-Z][A-Za-z]{0,2}\.?\s?\d+[a-z]*(?:\/\w+)?(?:\s+No\. ?\d+\w*)?)$/)?.[1];
       if (number && catalogueOwners(`x, ${number}`).length) proposal.title = `${proposal.title}, ${number}`;
     }
     if (proposal && note && !proposal.standalone && !ARRANGEMENT.test(proposal.title)) {
@@ -39897,7 +39929,7 @@ function candidates(catalogue, albumId, providerMatches, settled) {
     const credit = hints.composer?.length || provider?.composers?.length ? null : artistCredits(hints, { knownComposers });
     let rawComposers = [
       ...new Set(
-        (hints.composer?.length ? hints.composer : provider?.composers?.length ? provider.composers : credit?.composers || []).map(clean2).filter(Boolean)
+        (hints.composer?.length ? hints.composer : provider?.composers?.length ? provider.composers : credit?.composers || []).map(clean).filter(Boolean)
       )
     ];
     prepared2.push({ row: row3, tagged, hints, offered, own, provider, local, proposal, credit, rawComposers });
@@ -39917,7 +39949,7 @@ function candidates(catalogue, albumId, providerMatches, settled) {
       if (owner) rawComposers = [owner];
     }
     const composers = canonicalComposers(catalogue, composerIndex, rawComposers, provider?.composerIds);
-    if (proposal && !provider && !splitTitle(clean2(hints.title)).head && composers.length) {
+    if (proposal && !provider && !splitTitle(clean(hints.title)).head && composers.length) {
       const meant = mistypedNumber(catalogue, workIndex ??= catalogueIndex(catalogue), proposal.title, composers);
       if (meant) proposal.title = String(resolvedName(catalogue, meant, "title"));
     }
@@ -39938,7 +39970,7 @@ function candidates(catalogue, albumId, providerMatches, settled) {
       // And for a set named by WORK with its number in the titles.
       ...proposal.catalogue ? [`catalogue:${proposal.catalogue}`] : [],
       // And for an arrangement, whose number is the original's.
-      ...proposal.arranged ? [`arranged:${words3(proposal.arranged)}`] : []
+      ...proposal.arranged ? [`arranged:${words2(proposal.arranged)}`] : []
     ]);
     const key = keyWith(composers);
     if (!groups.has(key))
@@ -39960,7 +39992,7 @@ function candidates(catalogue, albumId, providerMatches, settled) {
         composerIds: Object.fromEntries(rawComposers.map((name, i) => [composers[i], provider?.composerIds?.[name]])),
         composerSource: credit ? { field: "artist", confidence: credit.confidence, evidence: credit.evidence } : null,
         albumId: String(row3.evidence.albumId),
-        album: clean2(hints.album),
+        album: clean(hints.album),
         tracks: []
       });
     const group = groups.get(key);
@@ -39971,18 +40003,18 @@ function candidates(catalogue, albumId, providerMatches, settled) {
       ...row3,
       settled: isSettled(row3),
       composers: movementComposers ? canonicalComposers(catalogue, composerIndex, movementComposers, provider?.composerIds) : composers,
-      providerMovement: provider?.movement ? clean2(provider.movement) : null,
+      providerMovement: provider?.movement ? clean(provider.movement) : null,
       providerLeaf: provider?.leafWorkId || null,
-      title: clean2(tagged.title),
+      title: clean(tagged.title),
       // The title without a "Composer: " prefix, for reading the movement.
-      parsedTitle: clean2(hints.title),
+      parsedTitle: clean(hints.title),
       discNumber,
       trackNumber
     });
   }
   const ofOpus = /* @__PURE__ */ new Map();
   const opusKey = (row3) => {
-    const opus = opusOf(clean2(row3.evidence.hints?.title));
+    const opus = opusOf(clean(row3.evidence.hints?.title));
     return opus && `${row3.evidence.albumId}\0${opus}`;
   };
   for (const row3 of rows) if (opusKey(row3)) ofOpus.set(opusKey(row3), (ofOpus.get(opusKey(row3)) || 0) + 1);
@@ -40041,15 +40073,15 @@ function mergeCompletions(groups) {
   }
   return [...groups.filter((group) => !merged.has(group)), ...result];
 }
-var recordingTitle = (title) => words3(clean2(title).replace(new RegExp("\\s*[([][^()[\\]]*\\p{L}[^()[\\]]*[)\\]]\\s*$", "u"), ""));
+var recordingTitle = (title) => words2(clean(title).replace(new RegExp("\\s*[([][^()[\\]]*\\p{L}[^()[\\]]*[)\\]]\\s*$", "u"), ""));
 var FIRST_NUMERAL = /(?:^|:\s+)([IVXLC]+)[.)]\s/;
 function numberedRuns(rows) {
   const heads = /* @__PURE__ */ new Set();
   const ordered = rows.map((row3) => {
     const hints = row3.evidence.hints || {};
     const { head, tail } = splitTitle(withoutComposer(hints.title, hints.composer));
-    const numeral = tail?.match(FIRST_NUMERAL)?.[1];
-    return { head: head && clean2(head), number: numeral ? romanValue(numeral.toLowerCase()) : null, disc: Number(hints.discNumber) || 1, track: Number(hints.trackNumber) };
+    const numeral2 = tail?.match(FIRST_NUMERAL)?.[1];
+    return { head: head && clean(head), number: numeral2 ? romanValue(numeral2.toLowerCase()) : null, disc: Number(hints.discNumber) || 1, track: Number(hints.trackNumber) };
   }).filter((row3) => row3.head && row3.number && Number.isSafeInteger(row3.track)).sort((a, b) => a.disc - b.disc || a.track - b.track);
   let run = [];
   const close = () => {
@@ -40066,13 +40098,13 @@ function numberedRuns(rows) {
 }
 var PART_OF = new RegExp("(?<!\\p{L})(?:act|akt|atto|acte|part|pt\\.?|teil|scene|szene|book|livre|heft|disc|cd)\\s*[ivxlc\\d]+", "iu");
 function numberedRun({ title }, heads) {
-  const head = clean2(splitTitle(title).head || "");
+  const head = clean(splitTitle(title).head || "");
   return head && heads.has(head) && !PART_OF.test(head) ? { title: head, evidence: "structured-title" } : null;
 }
 function numberedElsewhere(title, workTitle2) {
   const own = catalogueSubject(title);
   if (!own) return false;
-  const numbers = clean2(workTitle2).split(/\s*[,·;]\s*|\s+\/\s+/).map(catalogueSubject).concat(catalogueSubject(workTitle2)).filter(Boolean);
+  const numbers = clean(workTitle2).split(/\s*[,·;]\s*|\s+\/\s+/).map(catalogueSubject).concat(catalogueSubject(workTitle2)).filter(Boolean);
   return !numbers.some((number) => own === number || own.startsWith(`${number}:`) || number.startsWith(`${own}:`));
 }
 var returnsAtEnd = (tracks) => {
@@ -40151,7 +40183,7 @@ function knownComposerNames(catalogue) {
        WHERE c.role='composer' AND c.state='active' AND e.deleted_at IS NULL`
   ).all()) {
     const name = resolvedName(catalogue, id, "name");
-    if (typeof name === "string" && words3(name)) names.add(words3(name));
+    if (typeof name === "string" && words2(name)) names.add(words2(name));
   }
   return names;
 }
@@ -40162,7 +40194,7 @@ function existingIdentity(catalogue, recordKind, recordId) {
        AND x.state='active' AND e.deleted_at IS NULL`
   ).get(recordKind, recordId)?.entity_id;
 }
-var words3 = (value) => normalized(value).replace(/[ʼʻ]/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+var words2 = (value) => normalized(value).replace(/[ʼʻ]/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 var CATALOGUE = /\b(op|opus|bwv|kv|k|d|hob|rv|woo|hwv|sz|twv|bb)\s*((?:[ivxlc]+\s+)?\d+[a-z]?)(?:\s+(?:no|nr|n)\s*(\d+))?\b/;
 var KEY_PHRASE = /\bin\s+[a-h](?:\s*(?:flat|sharp|b|#))?(?:\s+(?:major|minor|dur|moll))?\b/g;
 var TWV = /\b[Tt][Ww][Vv]\s*(\d+)\s*:\s*([A-Za-z]{0,3}\d+[a-z]?)(?![\p{L}\d])/u;
@@ -40172,7 +40204,7 @@ function catalogueSubject(title) {
   if (twv) return `cat:twv:${twv[1]}:${twv[2]}`;
   const slashed = String(title || "").match(/\bop(?:us|\.)?\s*(\d+[a-z]?)\s*\/\s*(\d+)\b(?![a-z])/i);
   if (slashed && (Number(slashed[2]) < Number.parseInt(slashed[1], 10) || Number(slashed[2]) <= 12)) return `cat:op:${slashed[1].toLowerCase()}:${slashed[2]}`;
-  const cat = words3(String(title || "").replace(KEY_THEN_NUMBER, "in")).match(CATALOGUE);
+  const cat = words2(String(title || "").replace(KEY_THEN_NUMBER, "in")).match(CATALOGUE);
   if (cat)
     return `cat:${cat[1] === "opus" ? "op" : cat[1] === "kv" ? "k" : cat[1]}:${cat[2].replace(/\s+/g, "")}${cat[3] ? `:${cat[3]}` : ""}`;
   const number = catalogueNumber(title).toLowerCase();
@@ -40180,48 +40212,41 @@ function catalogueSubject(title) {
   return number ? `cat:${number.replace(/\s+/g, ":")}${piece ? `:${piece}` : ""}` : "";
 }
 function titleKey(title) {
-  const plain4 = words3(title);
-  const keyless = plain4.replace(KEY_PHRASE, " ").replace(/\s+/g, " ").trim();
-  return /\d/.test(keyless) ? keyless : plain4;
+  const plain = words2(title);
+  const keyless = plain.replace(KEY_PHRASE, " ").replace(/\s+/g, " ").trim();
+  return /\d/.test(keyless) ? keyless : plain;
 }
 var arrangedSubject = (title, composers) => composers.some((name) => surnameOf2(name) === "liszt") && /\bop(?:us|\.)?\s*\d/i.test(title) && catalogueNumber(title).startsWith("S ") ? `cat:${catalogueNumber(title).toLowerCase().replace(/\s+/g, ":")}${cataloguePiece(title) ? `:${cataloguePiece(title)}` : ""}` : "";
 var workKey = (title, composers) => JSON.stringify([
-  [...new Set(composers.map(words3))].filter(Boolean).sort(),
+  [...new Set(composers.map(words2))].filter(Boolean).sort(),
   arrangedSubject(title, composers) || catalogueSubject(title) || `title:${titleKey(title)}`
 ]);
-var ROMAN2 = { i: 1, v: 5, x: 10, l: 50, c: 100 };
 function romanValue(value) {
   if (!/^c{0,3}(?:xc|xl|l?x{0,4})(?:ix|iv|v?i{0,4})$/.test(value)) return null;
-  let total = 0;
-  for (let i = 0; i < value.length; i++) {
-    const n = ROMAN2[value[i]], next = ROMAN2[value[i + 1]] || 0;
-    if (!n) return null;
-    total += n < next ? -n : n;
-  }
-  return total || null;
+  return fromRoman(value) || null;
 }
 var I_AM = new RegExp("^I(?:['\u2019]|\\s+(?:am|was|will|would|have|had|do|did|can|could|shall|should|must|may|know|think|want|love|see|saw|hear|heard|feel|dream|dreamt|dreamed|wish|hope|remember|never|always|only|still|got|said|wonder|wander|wandered|sing|sang|went|stood|told|believe|and)(?!\\p{L}))", "iu");
 var VERSION_NUMERAL = /^([IVXLC]+)([ivx]+)[.)]\s+(.*)$/;
 function movementParts(title) {
-  const text6 = words3(title);
-  if (I_AM.test(clean2(title))) return { index: null, text: text6 };
-  const part2 = clean2(title).match(/^([ivxlc]+|\d+)[a-d][.)]\s+(.*)$/i);
-  const version2 = part2 ? null : clean2(title).match(VERSION_NUMERAL);
-  const match2 = part2 ? [part2[0], part2[1].toLowerCase(), words3(part2[2])] : version2 ? [version2[0], version2[1].toLowerCase(), words3(version2[3])] : text6.match(/^(no\s+)?((?:[ivxlc]+)|\d+)\s+(.*)$/)?.filter((_, i) => i !== 1);
+  const text6 = words2(title);
+  if (I_AM.test(clean(title))) return { index: null, text: text6 };
+  const part2 = clean(title).match(/^([ivxlc]+|\d+)[a-d][.)]\s+(.*)$/i);
+  const version2 = part2 ? null : clean(title).match(VERSION_NUMERAL);
+  const match2 = part2 ? [part2[0], part2[1].toLowerCase(), words2(part2[2])] : version2 ? [version2[0], version2[1].toLowerCase(), words2(version2[3])] : text6.match(/^(no\s+)?((?:[ivxlc]+)|\d+)\s+(.*)$/)?.filter((_, i) => i !== 1);
   if (!match2) {
-    const alone = clean2(title).match(/^(?:([IVX]{2,}|[IVX](?=\.))\.?)$/)?.[1];
+    const alone = clean(title).match(/^(?:([IVX]{2,}|[IVX](?=\.))\.?)$/)?.[1];
     return { index: alone ? romanValue(alone.toLowerCase()) : null, text: text6 };
   }
-  const index = /^\d+$/.test(match2[1]) ? Number(match2[1]) : /^[lc]$/.test(match2[1]) && !/^[lc][.)]\s/i.test(clean2(title)) ? null : romanValue(match2[1]);
+  const index = /^\d+$/.test(match2[1]) ? Number(match2[1]) : /^[lc]$/.test(match2[1]) && !/^[lc][.)]\s/i.test(clean(title)) ? null : romanValue(match2[1]);
   const piece = !part2 && /^no\s/.test(text6);
   return index ? { index, text: match2[2], ...piece && { piece: true } } : { index: null, text: text6 };
 }
 function movementTitle(track, workTitle2) {
-  const fromTitle = stripWorkPrefix(clean2(track.title), workTitle2);
-  if (fromTitle !== clean2(track.title) || MOVEMENT_PREFIX.test(fromTitle)) return fromTitle;
-  const work = clean2(track.work);
+  const fromTitle = stripWorkPrefix(clean(track.title), workTitle2);
+  if (fromTitle !== clean(track.title) || MOVEMENT_PREFIX.test(fromTitle)) return fromTitle;
+  const work = clean(track.work);
   if (work.includes(":")) {
-    const tail = clean2(work.slice(work.indexOf(":") + 1));
+    const tail = clean(work.slice(work.indexOf(":") + 1));
     if (tail) return stripWorkPrefix(tail, workTitle2);
   }
   return fromTitle;
@@ -40231,50 +40256,50 @@ var NICKNAME = /^["“„«'‘][^"”»'’]+["”»'’]\s*(?:[:;]|\s[–—-]
 function stripWorkPrefix(title, workTitle2, depth = 0) {
   const stripped = stripWorkPrefixOnce(title, workTitle2);
   const again2 = stripWorkPrefixOnce(withoutRepeatedComposer(stripped, workTitle2), workTitle2);
-  return depth < 2 && again2 !== stripped && words3(stripped).includes(words3(workTitle2)) ? stripWorkPrefix(again2, workTitle2, depth + 1) : stripped;
+  return depth < 2 && again2 !== stripped && words2(stripped).includes(words2(workTitle2)) ? stripWorkPrefix(again2, workTitle2, depth + 1) : stripped;
 }
 var withoutRepeatedComposer = (text6, workTitle2) => {
-  const match2 = clean2(text6).match(/^([^:]{2,60}):\s+(\S.*)$/);
-  return match2 && words3(match2[2]).startsWith(words3(workTitle2)) && words3(match2[1]).split(" ").length <= 3 ? match2[2] : text6;
+  const match2 = clean(text6).match(/^([^:]{2,60}):\s+(\S.*)$/);
+  return match2 && words2(match2[2]).startsWith(words2(workTitle2)) && words2(match2[1]).split(" ").length <= 3 ? match2[2] : text6;
 };
 var insideNumber = (text6, match2) => match2[0] === ":" && /\b(?:[IVXLCDM]+[a-h]?|[A-Z]{1,3} ?\d)$/i.test(text6.slice(0, match2.index)) && /^\d/.test(text6.slice(match2.index + 1));
 var PIECE_OF_SET = /^(.+?),?\s+(op\.?\s*\d+[a-z]?)[,\s/]+(?:no\.?|nr\.?|n°)\s*(\d+)(?:[.,]?\s+(.+))?$/i;
-var setName = (title) => words3(title).replace(/^\d+ /, "").replace(/ op \d+[a-z]?\b.*$/, "");
+var setName = (title) => words2(title).replace(/^\d+ /, "").replace(/ op \d+[a-z]?\b.*$/, "");
 var CATALOGUE_PART = /^(?!(?:no|nr)\b)[A-Z]{1,5}\.?\s*[A-Z]?\d+[a-z]?$/i;
 function stripWorkPrefixOnce(title, workTitle2) {
-  const text6 = clean2(title);
+  const text6 = clean(title);
   const piece = text6.match(PIECE_OF_SET);
-  const opus = piece && words3(piece[2]).replace(/^op(\d)/, "op $1");
-  if (piece && setName(piece[1]) === setName(workTitle2) && new RegExp(`\\b${opus}\\b(?! no \\d)`).test(words3(workTitle2))) return clean2(`No. ${piece[3]} ${piece[4] || ""}`);
+  const opus = piece && words2(piece[2]).replace(/^op(\d)/, "op $1");
+  if (piece && setName(piece[1]) === setName(workTitle2) && new RegExp(`\\b${opus}\\b(?! no \\d)`).test(words2(workTitle2))) return clean(`No. ${piece[3]} ${piece[4] || ""}`);
   const separators = [...text6.matchAll(SEPARATOR)].filter((match2) => !insideNumber(text6, match2));
-  const tailAt = (match2) => clean2(text6.slice(match2.index + match2[0].length));
+  const tailAt = (match2) => clean(text6.slice(match2.index + match2[0].length));
   for (const match2 of separators) {
     const tail = tailAt(match2);
     if (tail && MOVEMENT_PREFIX.test(tail)) return tail;
   }
-  const workWords = words3(workTitle2);
+  const workWords = words2(workTitle2);
   const workCatalogue = catalogueNumber(workTitle2).toLowerCase();
   const comma = splitTitle(text6);
-  if (comma.head && text6.startsWith(`${comma.head},`) && (workWords && words3(comma.head) === workWords || workCatalogue && catalogueNumber(comma.head).toLowerCase() === workCatalogue))
+  if (comma.head && text6.startsWith(`${comma.head},`) && (workWords && words2(comma.head) === workWords || workCatalogue && catalogueNumber(comma.head).toLowerCase() === workCatalogue))
     return comma.tail;
   if (workCatalogue && !separators.length) {
     const parts = text6.split(/,\s+/);
     const at = parts.findIndex((_, i) => catalogueNumber(parts.slice(0, i + 1).join(", ")).toLowerCase() === workCatalogue);
     let end = at + 1;
     while (at >= 0 && end < parts.length && CATALOGUE_PART.test(parts[end])) end++;
-    const tail = at >= 0 ? clean2(parts.slice(end).join(", ")) : "";
+    const tail = at >= 0 ? clean(parts.slice(end).join(", ")) : "";
     if (tail && !catalogueNumber(tail) && !/^(?:no|nr|n°)\.?\s*\d+[a-z]?$/i.test(tail) && !/["“”„«»()[\]]/.test(tail)) return tail;
   }
-  const workName = words3(String(workTitle2).split(",")[0]);
+  const workName = words2(String(workTitle2).split(",")[0]);
   for (const match2 of separators) {
     const head = text6.slice(0, match2.index);
     const tail = tailAt(match2);
-    const headWords = words3(head);
-    const namesWork = workWords && (headWords === workWords || headWords.startsWith(`${workWords} `) || workWords.startsWith(`${headWords} `)) || workCatalogue && catalogueNumber(head).toLowerCase() === workCatalogue || workName.length >= 4 && words3(head.split(",")[0]) === workName;
+    const headWords = words2(head);
+    const namesWork = workWords && (headWords === workWords || headWords.startsWith(`${workWords} `) || workWords.startsWith(`${headWords} `)) || workCatalogue && catalogueNumber(head).toLowerCase() === workCatalogue || workName.length >= 4 && words2(head.split(",")[0]) === workName;
     if (!tail || !namesWork) continue;
-    return clean2(tail.match(NICKNAME)?.[1] ?? tail);
+    return clean(tail.match(NICKNAME)?.[1] ?? tail);
   }
-  const set = clean2(workTitle2);
+  const set = clean(workTitle2);
   const rest = set && NUMBERED_SET.test(set) && normalized(text6).startsWith(normalized(set)) ? text6.slice(set.length).match(/^[,\s]+(no\.?\s*\d+\b.*)$/i) : null;
   if (rest) return rest[1].charAt(0).toUpperCase() + rest[1].slice(1);
   return text6;
@@ -40338,7 +40363,7 @@ function composerPeople(catalogue) {
   const others = namesOfAll(catalogue, "person", "aliases");
   for (const { id } of prepared(catalogue.db, "SELECT id FROM entity WHERE kind='person' AND deleted_at IS NULL ORDER BY created_at,id").all()) {
     const name = named.get(id);
-    if (typeof name !== "string" || !words3(name)) continue;
+    if (typeof name !== "string" || !words2(name)) continue;
     const other = others.get(id);
     const names = [
       name,
@@ -40346,7 +40371,7 @@ function composerPeople(catalogue) {
       ...prepared(catalogue.db, "SELECT text FROM alias WHERE entity_id=?").all(id).map((a) => a.text)
     ];
     for (const spelling of names) {
-      const key = words3(String(spelling));
+      const key = words2(String(spelling));
       if (key) people.set(key, [.../* @__PURE__ */ new Set([...people.get(key) || [], id])]);
     }
   }
@@ -40359,7 +40384,7 @@ function canonicalComposers(catalogue, index, names, ids = {}) {
     const known2 = mbid && catalogue.db.prepare(`SELECT x.entity_id FROM external_identity x
       JOIN entity e ON e.id=x.entity_id WHERE x.provider='musicbrainz' AND x.record_kind='artist'
       AND x.record_id=? AND x.state='active' AND e.deleted_at IS NULL`).get(mbid)?.entity_id;
-    const matches = index.people.get(words3(name)) || [];
+    const matches = index.people.get(words2(name)) || [];
     const named = matches.length === 1 ? matches[0] : null;
     const held2 = named && artistIdOf2(catalogue, named);
     const spelled = !known2 && !matches.length ? composerSpelledAs(catalogue, name) : null;
@@ -40369,7 +40394,7 @@ function canonicalComposers(catalogue, index, names, ids = {}) {
 }
 var GENERATION = /^(?:i{1,3}|iv|jr|sr|junior|senior)$/;
 function nameParts(name) {
-  const parts = words3(name).split(" ").filter(Boolean);
+  const parts = words2(name).split(" ").filter(Boolean);
   const generation = parts.length > 1 && GENERATION.test(parts.at(-1)) ? parts.pop() : "";
   const surname2 = parts.pop() || "";
   return { surname: skeleton(surname2) || surname2, generation, given: parts };
@@ -40405,12 +40430,12 @@ function composerSpelledAs(catalogue, name) {
        WHERE e.kind='person' AND e.deleted_at IS NULL`
   ).all().map((row3) => row3.id).filter((id) => {
     const other = resolvedName(catalogue, id, "name");
-    return typeof other === "string" && words3(other) !== words3(name) && spellingsAgree(other, name);
+    return typeof other === "string" && words2(other) !== words2(name) && spellingsAgree(other, name);
   });
   return found.length === 1 ? found[0] : null;
 }
 function composerEntity(catalogue, metadata, index, name, mbid = null) {
-  const key = words3(name);
+  const key = words2(name);
   if (mbid) {
     const known2 = catalogue.db.prepare(
       `SELECT x.entity_id FROM external_identity x JOIN entity e ON e.id=x.entity_id
@@ -40444,7 +40469,7 @@ function composerEntity(catalogue, metadata, index, name, mbid = null) {
 var ROMAN_WORD = /^[ivxlc]+$/;
 var KEY_WORDS = /* @__PURE__ */ new Set(["major", "minor", "flat", "sharp", "dur", "moll", "majeur", "mineur", "maggiore", "minore", "the", "and", "from", "for", "with"]);
 function sharesWord(a, b) {
-  const tokens = (title) => words3(title).split(" ").filter(Boolean);
+  const tokens = (title) => words2(title).split(" ").filter(Boolean);
   const significant = (title) => new Set(tokens(title).filter((word) => word.length > 2 && !/^\d+$/.test(word) && !ROMAN_WORD.test(word) && !KEY_WORDS.has(word)));
   const numbers = (title) => new Set(tokens(title).flatMap((word) => /^\d+$/.test(word) ? [Number(word)] : ROMAN_WORD.test(word) ? [romanValue(word)] : []));
   const left = significant(a);
@@ -40465,7 +40490,7 @@ function workMovements(catalogue, work) {
 function pieceNumber(title, setSubject) {
   const parts = movementParts(title);
   if (parts.piece) return parts.index;
-  const trailing = clean2(title).match(/(?:^|[\s,])(?:no\.?|nr\.?|n°)\s*(\d+)\s*$/i);
+  const trailing = clean(title).match(/(?:^|[\s,])(?:no\.?|nr\.?|n°)\s*(\d+)\s*$/i);
   if (trailing) return Number(trailing[1]);
   const subject = catalogueSubject(title);
   if (setSubject && subject.startsWith(`${setSubject}:`)) {
@@ -40531,7 +40556,7 @@ function expandSection(part2) {
     const [from, to] = [numberOf(range2[1]), numberOf(range2[2])];
     if (from && to && to > from && to - from < 40) return Array.from({ length: to - from + 1 }, (_, i) => `Variation ${from + i}`);
   }
-  const pieces = part2.split(/\s*,\s*|\s+(?:&|and|und|et)\s+/i).map(clean2).filter(Boolean);
+  const pieces = part2.split(/\s*,\s*|\s+(?:&|and|und|et)\s+/i).map(clean).filter(Boolean);
   if (pieces.length < 2) return [part2];
   const out = [];
   let afterVariation = false;
@@ -40544,15 +40569,15 @@ function expandSection(part2) {
   }
   return out;
 }
-var rawSections = (title) => clean2(title).split(/\s+\/\s+|\s+[–—-]\s+(?=var(?:iation|iatio|iazione)?\.?\s|(?:theme|thema|tema|coda)(?![\p{L}]))/iu).flatMap(expandSection);
+var rawSections = (title) => clean(title).split(/\s+\/\s+|\s+[–—-]\s+(?=var(?:iation|iatio|iazione)?\.?\s|(?:theme|thema|tema|coda)(?![\p{L}]))/iu).flatMap(expandSection);
 function sectionTitles(title) {
   const parts = rawSections(title);
-  return parts.length > 1 && parts.every((part2) => SECTION_START.test(part2)) ? parts : [clean2(title)];
+  return parts.length > 1 && parts.every((part2) => SECTION_START.test(part2)) ? parts : [clean(title)];
 }
 var combined = (movement) => sectionTitles(movement.title || "").length > 1;
 var VARIATION = /^(?:var(?:iation|iatio|iazione)?s?|variazioni|variationen)\s+(?:(?:no|nr|n)\s+)?(?=\d|[ivxlc]+\b)/;
 function sectionParts(section) {
-  let value = words3(section).replace(/\b(?:tema|thema)\b/g, "theme");
+  let value = words2(section).replace(/\b(?:tema|thema)\b/g, "theme");
   const variation = VARIATION.test(value);
   value = value.replace(VARIATION, "");
   const numbered = value.match(/^(\d+|[ivxlc]+)(?:\s+(.*))?$/);
@@ -40595,14 +40620,14 @@ function mapToMovements(movements, tracks, { setSubject = "", sections = false }
 }
 var VARIATION_TITLE = /^var(?:iation|iatio|iazione)?\.?\s*(?:(?:no|nr|n)\.?\s*)?(\d+|[ivxlc]+)(?![\p{L}\d])[\s:.,]*(.*)$/iu;
 function asVariation(title) {
-  const text6 = clean2(title).replace(/^(?:tema|thema)(?![\p{L}])/iu, "Theme");
+  const text6 = clean(title).replace(/^(?:tema|thema)(?![\p{L}])/iu, "Theme");
   const variation = text6.match(VARIATION_TITLE);
   return variation ? { title: `${variation[1]}. ${variation[2]}`, variation: true, number: numberOf(variation[1]) } : { title: text6, variation: false };
 }
 function mapEach(rawMovements, rawTracks, setSubject) {
   const movements = rawMovements.map((m) => {
     const { title, variation, number } = asVariation(m.title || "");
-    return variation || title !== clean2(m.title) ? { ...m, ...movementParts(title), ...variation && number && { index: number }, variation } : m;
+    return variation || title !== clean(m.title) ? { ...m, ...movementParts(title), ...variation && number && { index: number }, variation } : m;
   });
   const tracks = rawTracks.map((track) => {
     const { title, variation, number } = asVariation(track.movementTitle || "");
@@ -40816,18 +40841,18 @@ function extendRealization(catalogue, group, actor, people) {
 }
 function partOf(title, workTitle2, workTag = "") {
   const part2 = movementTitle({ title, work: workTag }, workTitle2);
-  return part2 !== clean2(title) || MOVEMENT_PREFIX.test(part2) || pieceNumber(title, catalogueSubject(workTitle2)) != null ? part2 : "";
+  return part2 !== clean(title) || MOVEMENT_PREFIX.test(part2) || pieceNumber(title, catalogueSubject(workTitle2)) != null ? part2 : "";
 }
 function numberedPart(title, workTitle2, workTag) {
   const part2 = partOf(title, workTitle2, workTag);
   const subject = catalogueSubject(workTitle2);
   const { index, piece } = movementParts(part2);
-  const itself = piece && new RegExp(`\\bno ${index}\\b`).test(words3(workTitle2)) && catalogueSubject(part2).startsWith(subject);
+  const itself = piece && new RegExp(`\\bno ${index}\\b`).test(words2(workTitle2)) && catalogueSubject(part2).startsWith(subject);
   return Boolean(part2 && (index || pieceNumber(part2, subject)) && !itself);
 }
 var namesWhole = (hints, workTitle2) => {
   const title = withoutComposer(hints.title, hints.composer);
-  return Boolean(title) && !partOf(title, workTitle2, hints.work) && !splitTitle(title).head && (sharesWord(title, workTitle2) || words3(title) === words3(workTitle2));
+  return Boolean(title) && !partOf(title, workTitle2, hints.work) && !splitTitle(title).head && (sharesWord(title, workTitle2) || words2(title) === words2(workTitle2));
 };
 function listHasGaps(movements) {
   const numbers = movements.map((movement) => movement.index ?? movementParts(movement.title || "").index);
@@ -40835,11 +40860,11 @@ function listHasGaps(movements) {
   const distinct = new Set(numbers);
   return Math.max(...distinct) !== distinct.size || movements.length === 1 && !pieceTitle(movements[0].title);
 }
-var pieceTitle = (title) => /^no\b/i.test(clean2(title));
+var pieceTitle = (title) => /^no\b/i.test(clean(title));
 var OPENING = new RegExp("^(?:introduction|introduzione|einleitung|prelude|preludio|vorspiel|prologue?|prologo)(?!\\p{L})", "iu");
 var THEME = new RegExp("^(?:tema|thema|theme|th[e\xE8]me)(?!\\p{L})", "iu");
 function loneMovement(movements, track, setSubject, workTitle2, listed2 = movements) {
-  const title = clean2(track.movementTitle) || stripWorkPrefix(track.title, workTitle2);
+  const title = clean(track.movementTitle) || stripWorkPrefix(track.title, workTitle2);
   const own = movementParts(title).index;
   const all = movements;
   if (own) movements = movements.filter((m) => !m.index || m.index === own);
@@ -40860,9 +40885,9 @@ function loneMovement(movements, track, setSubject, workTitle2, listed2 = moveme
 }
 var opusOf = (title) => catalogueSubject(title).match(/^(cat:op:\d+[a-z]?):\d+$/)?.[1] || null;
 function listingMovement(catalogue, group, index) {
-  const people = [...new Set(group.composers.flatMap((name) => index.people.get(words3(name)) || []))];
+  const people = [...new Set(group.composers.flatMap((name) => index.people.get(words2(name)) || []))];
   if (people.length !== 1 || namesNothing(group.work)) return null;
-  const wanted = words3(group.work);
+  const wanted = words2(group.work);
   const works = catalogue.db.prepare(
     `SELECT DISTINCT r.source_id AS work,a.value FROM credit k JOIN entity e ON e.id=k.target_id AND e.kind='work' AND e.deleted_at IS NULL
        JOIN relation r ON r.kind='movement' AND r.source_id=k.target_id JOIN field_resolution f ON f.target_id=r.target_id AND f.field='title'
@@ -40920,7 +40945,7 @@ function createGroup(catalogue, group, actor, index) {
     };
     if (providerWork && (heldElsewhere(providerWork) || !sameArrangement(group, String(resolvedName(catalogue, providerWork, "title") || "")))) providerWork = null;
     const otherComposer = (id) => catalogue.db.prepare("SELECT contributor_id FROM credit WHERE target_id=? AND role='composer' AND state='active'").all(id).some(({ contributor_id: person }) => {
-      const mbid = group.composerIds?.[resolvedName(catalogue, person, "name")] || Object.entries(group.composerIds || {}).find(([name]) => index.people.get(words3(name))?.includes(person))?.[1];
+      const mbid = group.composerIds?.[resolvedName(catalogue, person, "name")] || Object.entries(group.composerIds || {}).find(([name]) => index.people.get(words2(name))?.includes(person))?.[1];
       const held2 = artistIdOf2(catalogue, person);
       return mbid && held2 && held2 !== mbid;
     });
@@ -40945,7 +40970,7 @@ function createGroup(catalogue, group, actor, index) {
     let movements = null;
     if (!work && group.evidence === "last-word" && group.standalone) {
       const opus = group.onlyOfOpus ? opusOf(group.work) : null;
-      const wholes = opus ? (index.works.get(JSON.stringify([[...new Set(group.composers.map(words3))].filter(Boolean).sort(), opus])) || []).filter((id) => workMovements(catalogue, id).length > 1) : [];
+      const wholes = opus ? (index.works.get(JSON.stringify([[...new Set(group.composers.map(words2))].filter(Boolean).sort(), opus])) || []).filter((id) => workMovements(catalogue, id).length > 1) : [];
       const listed2 = wholes.length === 1 ? wholes[0] : listingMovement(catalogue, group, index);
       if (listed2) {
         work = listed2;
@@ -40992,7 +41017,7 @@ function createGroup(catalogue, group, actor, index) {
       if (group.providerWorkId) catalogue.externalIdentity(work, "musicbrainz", "work", group.providerWorkId, { evidence: { source: "parent-work" } });
     } else {
       const ambiguous = group.composers.filter((name) => {
-        const sameName2 = index.people.get(words3(name)) || [];
+        const sameName2 = index.people.get(words2(name)) || [];
         const mbid = group.composerIds?.[name];
         if (!mbid) return sameName2.length > 1;
         if (sameName2.some((id) => artistIdOf2(catalogue, id) === mbid)) return false;
@@ -41099,10 +41124,10 @@ function placeTrack(catalogue, realization, performanceWork, recording, segment,
 }
 var CATALOGUE_RANGE = new RegExp("(?<!\\p{L})(?:BWV|HWV|SV|K|KV|D|Op\\.?|RV|S|Hob\\.?)\\s*\\d+[a-z]?\\s*[-\u2013\u2014]\\s*\\d+", "iu");
 var namesCatalogueRange = (title) => CATALOGUE_RANGE.test(String(title || ""));
-var collectionTitle = (title) => clean2(
+var collectionTitle = (title) => clean(
   String(title || "").replace(new RegExp(",?\\s*(?<!\\p{L})(?:BWV|HWV|SV|K|KV|D|Op\\.?|RV|S|Hob\\.?)\\s*\\d+[a-z]?\\s*[-\u2013\u2014]\\s*\\d+[a-z]?", "giu"), "").replace(/[,\s]+$/, "")
 );
-var bookName = (title) => words3(String(title || "")).replace(/^(?:the|das|der|die|le|la|les|il)\s+/, "");
+var bookName = (title) => words2(String(title || "")).replace(/^(?:the|das|der|die|le|la|les|il)\s+/, "");
 function joinCollection(catalogue, metadata, work, { id: mbid, title }, actor) {
   const db = catalogue.db;
   if (!title || db.prepare("SELECT 1 FROM relation WHERE kind='collection_member' AND target_id=?").get(work)) return;
@@ -41161,8 +41186,8 @@ function excerptsOnly(catalogue, work) {
 var ACT_WORD = /^(?:act|atto|akt|acte|aufzug|scene|scena|szene|prologue|prolog|prologo)$/;
 function namesWithin(a, b, workTitle2) {
   const strip = (text6) => {
-    const list3 = words3(text6).split(" ").filter(Boolean).filter((word, i, all) => !ACT_WORD.test(word) && !(i > 0 && ACT_WORD.test(all[i - 1]) && romanValue(word)));
-    for (const word of words3(workTitle2).split(" ")) if (list3.includes(word) && list3.length > 1) list3.splice(list3.indexOf(word), 1);
+    const list3 = words2(text6).split(" ").filter(Boolean).filter((word, i, all) => !ACT_WORD.test(word) && !(i > 0 && ACT_WORD.test(all[i - 1]) && romanValue(word)));
+    for (const word of words2(workTitle2).split(" ")) if (list3.includes(word) && list3.length > 1) list3.splice(list3.indexOf(word), 1);
     return list3;
   };
   const [x, y] = [strip(a), strip(b)];
@@ -41212,13 +41237,13 @@ function expandIncompleteWork(catalogue, metadata, work, existing, ordered, setS
       used.add(movement.id);
     }
   }
-  const workWords = words3(resolvedName(catalogue, work, "title") || "").split(" ");
+  const workWords = words2(resolvedName(catalogue, work, "title") || "").split(" ");
   for (const movement of existing) {
     if (used.has(movement.id)) continue;
-    const rest = words3(movement.title).split(" ").filter(Boolean);
+    const rest = words2(movement.title).split(" ").filter(Boolean);
     for (const word of workWords) if (rest.includes(word)) rest.splice(rest.indexOf(word), 1);
     if (rest.length < 2) continue;
-    const named = ordered.map((track, i) => [i, words3(movementParts(track.movementTitle).text).split(" ")]).filter(([i, text6]) => !mapped[i] && rest.every((word) => text6.includes(word)));
+    const named = ordered.map((track, i) => [i, words2(movementParts(track.movementTitle).text).split(" ")]).filter(([i, text6]) => !mapped[i] && rest.every((word) => text6.includes(word)));
     if (named.length !== 1) continue;
     mapped[named[0][0]] = movement;
     used.add(movement.id);
@@ -41325,7 +41350,7 @@ function foldRepeatedMovements(catalogue, work, existing, setSubject, actor) {
   const ids = [work, ...existing.map((m) => m.id)];
   const madeByMatching = catalogue.db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(work);
   if (!madeByMatching || hasManualEdits(catalogue, ids)) return false;
-  const tokens = (text6) => words3(text6).split(" ").filter(Boolean);
+  const tokens = (text6) => words2(text6).split(" ").filter(Boolean);
   const within = (short, long) => {
     const rest = [...long];
     return short.length > 1 && short.every((token) => {
@@ -41483,7 +41508,7 @@ function mergeDuplicateComposers(catalogue, index, actor) {
   let merged = 0;
   for (const [name, candidates2] of index.people) {
     if (candidates2.length < 2) continue;
-    const ids = candidates2.filter((id) => words3(resolvedName(catalogue, id, "name") || "") === name && isComposer(catalogue, id));
+    const ids = candidates2.filter((id) => words2(resolvedName(catalogue, id, "name") || "") === name && isComposer(catalogue, id));
     if (ids.length < 2) continue;
     const auto = ids.filter(
       (id) => !hasManualEdits(catalogue, [id]) && !catalogue.db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND provider!='embedded-tags'").get(id)
@@ -41503,7 +41528,7 @@ function mergeComposerSpellings(catalogue, actor) {
   const composers = catalogue.db.prepare(
     `SELECT e.id,count(DISTINCT k.target_id) AS works FROM entity e JOIN credit k ON k.contributor_id=e.id AND k.role='composer' AND k.state='active'
        WHERE e.kind='person' AND e.deleted_at IS NULL GROUP BY e.id ORDER BY e.created_at,e.id`
-  ).all().map((row3) => ({ id: row3.id, works: row3.works, name: resolvedName(catalogue, row3.id, "name"), mbid: artistIdOf2(catalogue, row3.id) })).filter((person) => typeof person.name === "string" && words3(person.name));
+  ).all().map((row3) => ({ id: row3.id, works: row3.works, name: resolvedName(catalogue, row3.id, "name"), mbid: artistIdOf2(catalogue, row3.id) })).filter((person) => typeof person.name === "string" && words2(person.name));
   const bySurname = /* @__PURE__ */ new Map();
   for (const person of composers) {
     const { surname: surname2, generation } = nameParts(person.name);
@@ -41548,15 +41573,15 @@ function keepActiveCredit(db, kept2, moving) {
 function pieceNo(title) {
   const parts = movementParts(title);
   if (parts.piece) return parts.index;
-  const match2 = clean2(title).match(/(?:^|[\s,(])(?:no|nr|n°)\.?\s*(\d+)(?!\d)/i) || clean2(title).match(/^(?:act|akt|acte|atto)\s+[ivx\d]+[,.:]?\s+(\d+)[.)]\s/i);
+  const match2 = clean(title).match(/(?:^|[\s,(])(?:no|nr|n°)\.?\s*(\d+)(?!\d)/i) || clean(title).match(/^(?:act|akt|acte|atto)\s+[ivx\d]+[,.:]?\s+(\d+)[.)]\s/i);
   return match2 ? Number(match2[1]) : null;
 }
 function namedWithTempo(movements, title) {
-  const name = words3(title);
+  const name = words2(title);
   if (!name || /\d/.test(name)) return null;
   const found = movements.filter((movement) => {
-    const rest = clean2(movement.title).slice(clean2(title).length);
-    return words3(movement.title).startsWith(name) && /^\s*\(/.test(rest) && words3(clean2(movement.title).slice(0, clean2(title).length)) === name;
+    const rest = clean(movement.title).slice(clean(title).length);
+    return words2(movement.title).startsWith(name) && /^\s*\(/.test(rest) && words2(clean(movement.title).slice(0, clean(title).length)) === name;
   });
   return found.length === 1 ? found[0] : null;
 }
@@ -41598,7 +41623,7 @@ function apartByHand(catalogue, a, b) {
   );
   if (!held2.get(a, b)) return false;
   const [one, two] = [a, b].map((id) => String(resolvedName(catalogue, id, "title") || ""));
-  return words3(one) !== words3(two) && !sameCatalogue(one, two);
+  return words2(one) !== words2(two) && !sameCatalogue(one, two);
 }
 function mergeWork(catalogue, keep, drop, actor, { addMissing = false, loose = false, mapping = mergeMapping(catalogue, keep, drop, addMissing, loose) } = {}) {
   if (!mapping || apartByHand(catalogue, keep, drop)) return false;
@@ -41673,7 +41698,7 @@ function compatibleAutoWorks(catalogue, a, b) {
   const composers = (work) => {
     const identities = /* @__PURE__ */ new Map();
     for (const { contributor_id: person } of catalogue.db.prepare("SELECT contributor_id FROM credit WHERE target_id=? AND role='composer' AND state='active'").all(work)) {
-      const name = words3(resolvedName(catalogue, person, "name"));
+      const name = words2(resolvedName(catalogue, person, "name"));
       identities.set(name, /* @__PURE__ */ new Set([...identities.get(name) || [], ...verifiedIdentities(catalogue, person, "artist")]));
     }
     return identities;
@@ -41699,14 +41724,14 @@ function mergeSubtitledWorks(catalogue, actor) {
   const bracketed = /* @__PURE__ */ new Set();
   for (const title of titles.values()) {
     const bracket = typeof title === "string" && !/\d/.test(title) && title.match(BRACKET);
-    if (bracket) bracketed.add(words3(bracket[1]));
+    if (bracket) bracketed.add(words2(bracket[1]));
   }
   if (!bracketed.size) return 0;
   for (const { id } of db.prepare("SELECT DISTINCT e.id FROM entity e JOIN external_identity x ON x.entity_id=e.id AND x.record_kind='album-work' WHERE e.kind='work' AND e.deleted_at IS NULL").all()) {
     const title = titles.get(id);
     if (typeof title !== "string" || /\d/.test(title)) continue;
     const bracket = title.match(BRACKET);
-    if (!bracketed.has(words3(bracket ? bracket[1] : title))) continue;
+    if (!bracketed.has(words2(bracket ? bracket[1] : title))) continue;
     const composers = composerNames(catalogue, id);
     if (!composers.length) continue;
     if (bracket && OTHER_PIECE.test(bracket[2])) continue;
@@ -41742,21 +41767,21 @@ function twinName(title) {
 }
 function readTwinName(title) {
   const numbers = /* @__PURE__ */ new Map();
-  const bare = clean2(title).replace(NUMBERED2, (_, system, number, piece) => {
+  const bare = clean(title).replace(NUMBERED2, (_, system, number, piece) => {
     const name2 = system.toLowerCase().replace("opus", "op");
     if (!numbers.has(name2)) numbers.set(name2, `${number.toLowerCase()}${piece ? `:${piece}` : ""}`);
     return " ";
   });
   const brackets = [];
-  const plain4 = words3(bare.replace(/\(([^()]*)\)/g, (all, inner) => {
+  const plain = words2(bare.replace(/\(([^()]*)\)/g, (all, inner) => {
     if (/^\s*\d{4}\s*$/.test(inner)) return " ";
-    if (ARRANGEMENT.test(inner) || words3(inner).match(PART_WORD) || /^\s*(?:\d|for\b|pour\b|f[üu]r\b)/i.test(inner)) return ` ${inner} `;
-    if (words3(inner)) brackets.push(words3(inner));
+    if (ARRANGEMENT.test(inner) || words2(inner).match(PART_WORD) || /^\s*(?:\d|for\b|pour\b|f[üu]r\b)/i.test(inner)) return ` ${inner} `;
+    if (words2(inner)) brackets.push(words2(inner));
     return " ";
   }));
-  const key = plain4.match(KEY_PHRASE)?.[0] || "";
-  const name = plain4.replace(TEMPO_TAIL, " ").replace(KEY_PHRASE, " ").replace(/\b(?:for|pour|fur) (?:piano|violin|cello|violoncello|clarinet|flute)(?: solo)? (?:and|et|und) (?:orchestra|orchestre|orchester)\b/g, " ").replace(/^\d+ /, "").replace(/\s+/g, " ").trim();
-  return { numbers, name, key, bracket: brackets.join("|"), parts: [...new Set(plain4.match(PART_WORD) || [])].sort().join(" "), distinctive: name.split(" ").some((word) => word.length > 2 && !FORM_WORD.test(word)) };
+  const key = plain.match(KEY_PHRASE)?.[0] || "";
+  const name = plain.replace(TEMPO_TAIL, " ").replace(KEY_PHRASE, " ").replace(/\b(?:for|pour|fur) (?:piano|violin|cello|violoncello|clarinet|flute)(?: solo)? (?:and|et|und) (?:orchestra|orchestre|orchester)\b/g, " ").replace(/^\d+ /, "").replace(/\s+/g, " ").trim();
+  return { numbers, name, key, bracket: brackets.join("|"), parts: [...new Set(plain.match(PART_WORD) || [])].sort().join(" "), distinctive: name.split(" ").some((word) => word.length > 2 && !FORM_WORD.test(word)) };
 }
 function mergeTwinWorks(catalogue, albumId, actor) {
   const db = catalogue.db;
@@ -41826,9 +41851,9 @@ function mergeTwinWorks(catalogue, albumId, actor) {
      CROSS JOIN segment s ON s.id=i.segment_id CROSS JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=? AND t.state='active' AND (SELECT count(*) FROM realization_item o WHERE o.realization_id=r.id)>1`
   );
   const ORCHESTRATED = /\s*\((?:orch\.|orchestrated)[^()]*\)\s*$/i;
-  const orchestrated = (version2, plain4) => {
-    if (!ORCHESTRATED.test(version2.title) || ARRANGEMENT.test(plain4.title) || words3(version2.title.replace(ORCHESTRATED, "")) !== words3(plain4.title)) return false;
-    const artists2 = artistsOf.all(plain4.id);
+  const orchestrated = (version2, plain) => {
+    if (!ORCHESTRATED.test(version2.title) || ARRANGEMENT.test(plain.title) || words2(version2.title.replace(ORCHESTRATED, "")) !== words2(plain.title)) return false;
+    const artists2 = artistsOf.all(plain.id);
     return artists2.length > 0 && artists2.every((row3) => ENSEMBLE.test(row3.name || ""));
   };
   const parts = prepared(
@@ -41838,7 +41863,7 @@ function mergeTwinWorks(catalogue, albumId, actor) {
   );
   const sameWork2 = (a, b) => {
     if (!a.numbers.size || a.name !== b.name || JSON.stringify([...a.numbers]) !== JSON.stringify([...b.numbers])) return false;
-    if (words3(a.title) === words3(b.title) && [...a.numbers.values()].some((number) => number.includes(":"))) return true;
+    if (words2(a.title) === words2(b.title) && [...a.numbers.values()].some((number) => number.includes(":"))) return true;
     const held2 = new Set(parts.all(a.id).map((row3) => row3.id).filter(Boolean));
     return parts.all(b.id).some((row3) => held2.has(row3.id));
   };
@@ -41911,7 +41936,7 @@ function joinWhole(catalogue, keep, drop, actor, leaves = /* @__PURE__ */ new Ma
   const [title, other] = [keep, drop].map((id) => String(resolvedName(catalogue, id, "title") || ""));
   const names = [keep, drop].flatMap((id) => resolvedName(catalogue, id, "aliases") || []);
   if (!mergeWork(catalogue, keep, drop, actor, { addMissing: true, mapping: { dropMovements, mapped } })) return false;
-  if (words3(other) !== words3(title)) new Metadata(catalogue).derived(keep, "aliases", [.../* @__PURE__ */ new Set([...names, other])].filter((name) => name !== title));
+  if (words2(other) !== words2(title)) new Metadata(catalogue).derived(keep, "aliases", [.../* @__PURE__ */ new Set([...names, other])].filter((name) => name !== title));
   const all = workMovements(catalogue, keep);
   if (mapped.includes(null) && all.every((movement) => number(movement) != null)) {
     db.prepare("UPDATE relation SET position=position+4000000 WHERE kind='movement' AND source_id=?").run(keep);
@@ -41935,7 +41960,7 @@ function joinSameMusic(catalogue, works, { auto }, actor) {
   const authors = new Map(left.map((work) => [work.id, composersIn.all(work.id).map((row3) => row3.id)]));
   const headOf = ({ title, composer }) => {
     const head = splitTitle(withoutComposer(title || "", composer ? JSON.parse(composer) : [])).head || "";
-    return /\d/.test(head) ? words3(head) : "";
+    return /\d/.test(head) ? words2(head) : "";
   };
   const holding = /* @__PURE__ */ new Map();
   for (const work of left)
@@ -41954,8 +41979,8 @@ function joinSameMusic(catalogue, works, { auto }, actor) {
   const sameHeads = (a, b) => {
     const [own, others] = [tracks.get(a.id), tracks.get(b.id)];
     const heads = new Set([...own, ...others].map((track) => `${track.album}|${headOf(track)}`));
-    const names = new Set(others.map((track) => words3(track.title)));
-    return own.length > 0 && others.length > 0 && heads.size === 1 && Boolean(headOf(own[0])) && own.every((track) => !names.has(words3(track.title)));
+    const names = new Set(others.map((track) => words2(track.title)));
+    return own.length > 0 && others.length > 0 && heads.size === 1 && Boolean(headOf(own[0])) && own.every((track) => !names.has(words2(track.title)));
   };
   const completed = (a, b) => authors.get(a.id).length > 1 && authors.get(b.id).length === 1 && authors.get(a.id)[0] === authors.get(b.id)[0] && /^(?:symphon|sinfoni|requiem)/.test(a.name) && titleKey(a.title) === titleKey(b.title) && /\d|requiem/.test(titleKey(a.title));
   let joined = 0;
@@ -42012,7 +42037,7 @@ function joinSetPieces(catalogue, works, { movements, auto }, actor) {
       if (listed2 && set2.name === piece.name && set2.numbers.get(system) === base && movements(set2.id).length > 1)
         return movements(set2.id).filter((m) => movementPiece(m, catalogueSubject(set2.title)) === Number(place2));
       if (system && twinName(piece.title.replace(/["“][^"”]*["”]/g, " ")).distinctive && !tagged.all(piece.id).some((row3) => provablyDifferent(catalogueSubject(row3.work), catalogueSubject(set2.title))) && set2.numbers.get(system) === base && !ARRANGEMENT.test(set2.title)) return movements(set2.id).filter((m) => pieceNo(m.title) === Number(place2));
-      if (part2 && words3(name) === words3(set2.title)) return movements(set2.id).filter((m) => m.text && m.text === words3(part2));
+      if (part2 && words2(name) === words2(set2.title)) return movements(set2.id).filter((m) => m.text && m.text === words2(part2));
       return [];
     };
     const sets = others.map((set2) => ({ set: set2, own: placed(set2) })).filter(({ own: own2 }) => own2.length);
@@ -42078,8 +42103,8 @@ function provablyDifferent(a, b) {
   return x.every((p) => y.every((q) => differ(p, q)));
 }
 function strayWorkTags(rows) {
-  const headOf = (value) => clean2(String(value || "").split(/\s*:\s*/, 1)[0]);
-  const nameOf2 = (head) => words3(head.split(",")[0]);
+  const headOf = (value) => clean(String(value || "").split(/\s*:\s*/, 1)[0]);
+  const nameOf2 = (head) => words2(head.split(",")[0]);
   const tracks = rows.map(({ id, evidence }) => {
     const hints = evidence.hints || {};
     return { id, hints, discNumber: Number(hints.discNumber) || 1, trackNumber: Number(hints.trackNumber), title: splitTitle(withoutComposer(hints.title, hints.composer)), work: headOf(hints.work) };
@@ -42088,7 +42113,7 @@ function strayWorkTags(rows) {
   for (let i = 1; i < tracks.length - 1; i++) {
     const [before, track, after] = tracks.slice(i - 1, i + 2);
     const { head, tail } = track.title;
-    if (head && track.work && before.work && followsOn(before, track) && followsOn(track, after) && words3(before.work) === words3(after.work) && [before, after].every((other) => words3(other.title.head) === words3(head)) && nameOf2(before.work) === nameOf2(head) && nameOf2(track.work) !== nameOf2(head) && provablyDifferent(catalogueSubject(track.work), catalogueSubject(before.work)) && !track.hints.manualWork)
+    if (head && track.work && before.work && followsOn(before, track) && followsOn(track, after) && words2(before.work) === words2(after.work) && [before, after].every((other) => words2(other.title.head) === words2(head)) && nameOf2(before.work) === nameOf2(head) && nameOf2(track.work) !== nameOf2(head) && provablyDifferent(catalogueSubject(track.work), catalogueSubject(before.work)) && !track.hints.manualWork)
       strays.set(track.id, { hints: { ...track.hints, work: `${before.work}: ${tail}`, workId: "" }, like: before.id });
   }
   return strays;
@@ -42113,7 +42138,7 @@ function repairStrayTracks(catalogue, albumId, actor, strays) {
       if (!placed.get(beside.realization)) {
         const { evidence } = db.prepare("SELECT evidence FROM track_link WHERE id=?").get(track);
         const recording = catalogue.createEntity("recording", { durationMs: JSON.parse(evidence).durationMs });
-        new Metadata(catalogue).derived(recording, "title", clean2(hints.title));
+        new Metadata(catalogue).derived(recording, "title", clean(hints.title));
         catalogue.relate("recording_performance", recording, db.prepare("SELECT source_id FROM relation WHERE id=?").get(beside.pw).source_id);
         placeTrack(catalogue, beside.realization, beside.pw, recording, catalogue.segment(track, { kind: "whole" }), null);
         const [own] = itemsOf.all(track);
@@ -42260,7 +42285,7 @@ function otherVersion(items, title) {
   for (const recording of Map.groupBy(items, (item) => item.realization).values()) {
     const read2 = recording.map((item) => {
       const [, head, part2 = ""] = String(item.hints.title).match(/^(.*?)(?::\s+(.*))?$/s);
-      return { item, number: catalogueNumber(head), same: twinName(head).name === name, part: part2.match(/^(?:[IVXL]+|\d+)(?=\.\s)/)?.[0] || words3(part2) };
+      return { item, number: catalogueNumber(head), same: twinName(head).name === name, part: part2.match(/^(?:[IVXL]+|\d+)(?=\.\s)/)?.[0] || words2(part2) };
     });
     const own = new Set(read2.filter((row3) => row3.same && row3.number === number).map((row3) => row3.part));
     for (const rows of Map.groupBy(read2.filter((row3) => row3.same && row3.number && row3.number !== number), (row3) => row3.number).values())
@@ -42272,7 +42297,7 @@ function playsOriginal(item, title, composers, workIdsOf) {
   const arranger = catalogueOwner(title);
   if (!arranger.length || !composers.some((name) => arranger.includes(surnameOf2(name)))) return false;
   const { hints } = item;
-  const tagged = (Array.isArray(hints.composer) ? hints.composer : []).map(clean2).filter(Boolean);
+  const tagged = (Array.isArray(hints.composer) ? hints.composer : []).map(clean).filter(Boolean);
   if (!tagged.length || !hints.workId || !catalogueSubject(String(hints.title)) || catalogueOwners(hints.title).some((owners) => owners.some((name) => arranger.includes(name)))) return false;
   if (creditedNames(hints, tagged).some((name) => arranger.includes(surnameOf2(name)))) return false;
   const others = workIdsOf(item.work, arranger);
@@ -42339,7 +42364,7 @@ function takeOut(catalogue, work, items, action, albumId, actor) {
   });
 }
 var ARRANGED_NOTE = new RegExp("\\s*(?:\\s[-\u2013\u2014]\\s*|[([]\\s*)((?:arr(?:\\.|anged|angement)?|transcr(?:\\.|ibed|iption)?|version for|version pour|fassung f[\xFCu]r)(?!\\p{L})[^()[\\]]*|\\p{L}+ (?:transcription|arrangement))[)\\]]?$", "iu");
-var arrangedNote = (title) => clean2(tidyName(clean2(title)).match(ARRANGED_NOTE)?.[1]);
+var arrangedNote = (title) => clean(tidyName(clean(title)).match(ARRANGED_NOTE)?.[1]);
 var withArrangement = (name, title) => arrangedNote(title) && !ARRANGEMENT.test(name) ? `${name} (${arrangedNote(title)})` : name;
 var workHeadOf = (hints) => String(hints.work || "").split(/\s*:\s*/, 1)[0];
 function arrangedRuns(rows) {
@@ -42348,11 +42373,11 @@ function arrangedRuns(rows) {
     const hints = row3.evidence.hints || {};
     const title = withoutComposer(hints.title, hints.composer);
     const head = splitTitle(title).head || workHeadOf(hints);
-    return { row: row3, album: String(row3.evidence.albumId), disc: Number(hints.discNumber) || 1, track: Number(hints.trackNumber), head: words3(head), note: arrangedNote(title) || arrangedNote(workHeadOf(hints)), own: catalogueOwners(head).length > 0 };
+    return { row: row3, album: String(row3.evidence.albumId), disc: Number(hints.discNumber) || 1, track: Number(hints.trackNumber), head: words2(head), note: arrangedNote(title) || arrangedNote(workHeadOf(hints)), own: catalogueOwners(head).length > 0 };
   }).filter((item) => item.head && Number.isSafeInteger(item.track)).sort((a, b) => a.album.localeCompare(b.album) || a.disc - b.disc || a.track - b.track);
   let run = [];
   const close = () => {
-    const notes = new Set(run.map((item) => words3(item.note)));
+    const notes = new Set(run.map((item) => words2(item.note)));
     if (run.length > 1 && notes.size === 1 && run[0].note && !run[0].own) for (const { row: row3 } of run) found.set(row3.id, run[0].note);
     run = [];
   };
@@ -42366,7 +42391,7 @@ function arrangedRuns(rows) {
 }
 var FORCES = /^(?:arr|arranged|arrangement|transcr|transcribed|transcription|version|fassung|by|von|par|for|f[uü]r|pour|and|und|et|solo|duo|duet|two|four|hands?|\d+|pianos?|pianoforte|violins?|violas?|cellos?|organ|guitar|orchestra|strings?|quartet|quintet|trio|ensemble|winds?|flute|clarinet|harp|voice)$/;
 function sameArranger(...titles) {
-  const [a, b] = titles.map((title) => words3(arrangedNote(title)).split(" ").filter((word) => word && !FORCES.test(word)));
+  const [a, b] = titles.map((title) => words2(arrangedNote(title)).split(" ").filter((word) => word && !FORCES.test(word)));
   return !a.length || !b.length || a.some((name) => b.includes(name));
 }
 function sameArrangement(group, title) {
@@ -42394,7 +42419,7 @@ function separateArrangements(catalogue, albumId, actor) {
     const [note] = items.map((item) => notes.get(item.track)).filter(Boolean);
     const own = items.filter((item) => notes.has(item.track));
     if (own.length < 2) continue;
-    if (items.every((item) => words3(notes.get(item.track) ?? arrangedNote(JSON.parse(item.evidence).hints?.title)) === words3(note))) {
+    if (items.every((item) => words2(notes.get(item.track) ?? arrangedNote(JSON.parse(item.evidence).hints?.title)) === words2(note))) {
       transaction(db, () => {
         new Metadata(catalogue).derived(work, "title", `${title} (${note})`);
         db.prepare("UPDATE external_identity SET state='stale' WHERE entity_id=? AND provider='musicbrainz' AND record_kind='work' AND state='active'").run(work);
@@ -42436,8 +42461,8 @@ function separateTranscriptions(catalogue, albumId, actor) {
     if (!separated.get(work) || hasManualEdits(catalogue, [work])) continue;
     const composers = composerNames(catalogue, work);
     const parts = String(resolvedName(catalogue, work, "title") || "").split(/,\s+/);
-    const titles = tracksOf2.all(work).map((row3) => words3(JSON.parse(row3.evidence).hints?.title));
-    const own = parts.filter((part2, n) => !n || !numberedByAnother(part2, composers) || titles.some((title) => ` ${title} `.includes(` ${words3(part2)} `)));
+    const titles = tracksOf2.all(work).map((row3) => words2(JSON.parse(row3.evidence).hints?.title));
+    const own = parts.filter((part2, n) => !n || !numberedByAnother(part2, composers) || titles.some((title) => ` ${title} `.includes(` ${words2(part2)} `)));
     if (own.length < parts.length) new Metadata(catalogue).derived(work, "title", own.join(", "));
     const given = albumWorks.all(work);
     const kept2 = new Set(given.filter((row3) => row3.state === "active").map((row3) => row3.id));
@@ -42496,7 +42521,7 @@ function repairUntitledRuns(catalogue, albumId, actor) {
     return {
       ...row3,
       albumId: String(evidence.albumId),
-      title: clean2(evidence.hints?.title || ""),
+      title: clean(evidence.hints?.title || ""),
       discNumber: Number(evidence.hints?.discNumber) || 1,
       trackNumber: Number(evidence.hints?.trackNumber),
       id: row3.item
@@ -42650,8 +42675,8 @@ function joinSiblingRuns(catalogue, albumId, actor) {
     return titles.get(work);
   };
   const TRAILING_NUMBER = /,\s*([A-Z]{1,5}\.?\s*\d[\w./:-]*)\s*$/;
-  const nameOf2 = (work) => words3(titleOf(work).replace(TRAILING_NUMBER, ""));
-  const numberOf2 = (work) => words3(titleOf(work).match(TRAILING_NUMBER)?.[1] || "");
+  const nameOf2 = (work) => words2(titleOf(work).replace(TRAILING_NUMBER, ""));
+  const numberOf2 = (work) => words2(titleOf(work).match(TRAILING_NUMBER)?.[1] || "");
   const sameWork2 = (a, b) => a === b || nameOf2(a) && nameOf2(a) === nameOf2(b) && (!numberOf2(a) || !numberOf2(b) || numberOf2(a) === numberOf2(b));
   const composers = (work) => db.prepare("SELECT contributor_id FROM credit WHERE target_id=? AND role='composer' AND state='active'").all(work).map((row3) => row3.contributor_id);
   const identified = db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND provider='musicbrainz' AND state='active'");
@@ -42765,7 +42790,7 @@ function repairCompletionSplits(catalogue, albumId, actor) {
            JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=? GROUP BY r.id`
       ).all(album, work)
     );
-    const names = (work) => composerNames(catalogue, work).map(words3);
+    const names = (work) => composerNames(catalogue, work).map(words2);
     const shared = names(works[0]).filter((name) => works.every((work) => names(work).includes(name)));
     if (!shared.length || realizations.some((list3) => list3.length !== 1 || list3[0].elsewhere > 0) || works.some((work) => hasManualEdits(catalogue, [work, ...workMovements(catalogue, work).map((m) => m.id)])))
       continue;
@@ -42815,7 +42840,7 @@ function repairCompletionSplits(catalogue, albumId, actor) {
       const group = { composers: [], composerIds: {} };
       for (const credit of db.prepare("SELECT id,contributor_id FROM credit WHERE target_id=? AND role='composer' AND state='active'").all(keep.work)) {
         const name = resolvedName(catalogue, credit.contributor_id, "name");
-        if (shared.includes(words3(name))) group.composers.push(name);
+        if (shared.includes(words2(name))) group.composers.push(name);
         else db.prepare("DELETE FROM credit WHERE id=?").run(credit.id);
       }
       for (const row3 of db.prepare(
@@ -42831,8 +42856,8 @@ function repairCompletionSplits(catalogue, albumId, actor) {
 }
 function fullerTitle(fromTitle, shorter) {
   if (!shorter) return fromTitle;
-  const long = words3(fromTitle);
-  const short = words3(shorter);
+  const long = words2(fromTitle);
+  const short = words2(shorter);
   if (!short || long === short || !long.endsWith(` ${short}`)) return shorter;
   const cut2 = String(fromTitle).lastIndexOf(": ");
   return cut2 > 0 && twinName(String(fromTitle).slice(0, cut2)).numbers.size ? shorter : fromTitle;
@@ -42861,7 +42886,7 @@ function repairMovementTitles(catalogue, { albumId }) {
       repaired++;
       continue;
     }
-    if (!words3(current2).includes(words3(workTitle2)) && !PIECE_OF_SET.test(current2)) continue;
+    if (!words2(current2).includes(words2(workTitle2)) && !PIECE_OF_SET.test(current2)) continue;
     const stripped = stripWorkPrefix(current2, workTitle2);
     if (stripped && stripped !== current2) {
       metadata.derived(row3.movement, "title", stripped);
@@ -42907,12 +42932,12 @@ function keyMovementTitles(catalogue, { albumId }) {
   let keyed = 0;
   for (const row3 of rows) {
     const current2 = JSON.parse(row3.value);
-    const form = typeof current2 === "string" && clean2(current2).match(FORM_ONLY);
+    const form = typeof current2 === "string" && clean(current2).match(FORM_ONLY);
     if (!form) continue;
     const workTitle2 = String(resolvedName(catalogue, row3.work, "title") || "");
     const key = WITH_FUGUE.test(workTitle2) && workTitle2.match(KEY_NAME);
     if (!key) continue;
-    metadata.derived(row3.movement, "title", `${form[1] || ""}${form[2]} in ${clean2(key[1])}`);
+    metadata.derived(row3.movement, "title", `${form[1] || ""}${form[2]} in ${clean(key[1])}`);
     keyed++;
   }
   return keyed;
@@ -42950,7 +42975,7 @@ function repairTagArtistIds(catalogue, { albumId, actor = null }) {
     ).get(mbid);
     if (!holder || JSON.parse(holder.evidence).source !== "tags") continue;
     const names = new Set(
-      [resolvedName(catalogue, holder.id, "name"), ...db.prepare("SELECT text FROM alias WHERE entity_id=?").all(holder.id).map((row3) => row3.text)].filter((name2) => typeof name2 === "string").map(words3)
+      [resolvedName(catalogue, holder.id, "name"), ...db.prepare("SELECT text FROM alias WHERE entity_id=?").all(holder.id).map((row3) => row3.text)].filter((name2) => typeof name2 === "string").map(words2)
     );
     const supported = db.prepare("SELECT evidence FROM track_link WHERE state='active' AND instr(evidence,?)>0").all(mbid).some(({ evidence }) => [...artistIds(JSON.parse(evidence).hints || {})].some(([name2, id]) => id === mbid && names.has(name2)));
     if (supported) continue;
@@ -43042,7 +43067,7 @@ var gathered = (runs, players) => {
 };
 function joinSplitAlbums(catalogue, albumId, actor) {
   const db = catalogue.db;
-  const releaseOf2 = (evidence) => evidence.path && evidence.hints?.album ? JSON.stringify([evidence.path.slice(0, evidence.path.lastIndexOf("/")), words3(evidence.hints.album), words3(evidence.hints.albumArtist || "")]) : null;
+  const releaseOf2 = (evidence) => evidence.path && evidence.hints?.album ? JSON.stringify([evidence.path.slice(0, evidence.path.lastIndexOf("/")), words2(evidence.hints.album), words2(evidence.hints.albumArtist || "")]) : null;
   const placeOf = ({ id, evidence: text6 }) => {
     const evidence = JSON.parse(text6);
     return { track: id, evidence, release: releaseOf2(evidence), albumId: String(evidence.albumId), discNumber: Number(evidence.hints?.discNumber) || 1, trackNumber: Number(evidence.hints?.trackNumber) };
@@ -43101,7 +43126,7 @@ function joinSplitAlbums(catalogue, albumId, actor) {
     const wrote = new Set([...composersOf(hints), ...composerNames2.all(work).map((row3) => String(row3.name))].map((name) => fold(name).split(" ").at(-1)));
     return names.filter((name) => typeof name === "string" && name.trim()).map((name) => fold(name).replace(/\bst\b/g, "saint")).filter((name) => !wrote.has(name.split(" ").at(-1)));
   };
-  const scene = (item) => PLACE.test(splitTitle(clean2(item.evidence.hints.title)).head || "");
+  const scene = (item) => PLACE.test(splitTitle(clean(item.evidence.hints.title)).head || "");
   const together = (a, b) => {
     if (scene(a) && scene(b)) return true;
     const [one, two] = [players(a), players(b)];
@@ -43189,13 +43214,13 @@ function tidyTitles(catalogue, albumId) {
       const given = String(movement.title || "");
       let part2 = tidyName(given);
       const own = name.split(/[,(:]/)[0].trim();
-      if (words3(own).length > 5 && words3(part2).startsWith(`${words3(own)} `)) {
+      if (words2(own).length > 5 && words2(part2).startsWith(`${words2(own)} `)) {
         const rest = part2.slice(part2.search(/[,:]/) + 1).replace(/^\s*(?:op\.?\s*\d+\w*|[A-Z][A-Za-z]{0,3}\.?\s*\d+\w*)\s*[,:]\s*/, "").trim();
-        if (/[,:]/.test(part2) && words3(part2.slice(0, part2.search(/[,:]/))) === words3(own) && MOVEMENT_NAME.test(rest)) part2 = rest;
+        if (/[,:]/.test(part2) && words2(part2.slice(0, part2.search(/[,:]/))) === words2(own) && MOVEMENT_NAME.test(rest)) part2 = rest;
       }
       if (ARRANGED_BY2.test(part2) && recordings.get(movement.id).n > 1) part2 = tidyName(part2.replace(ARRANGED_BY2, ""));
-      const note = words3(arrangedNote(part2));
-      if (note && note === words3(arrangedNote(name))) part2 = tidyName(part2.replace(ARRANGED_NOTE, ""));
+      const note = words2(arrangedNote(part2));
+      if (note && note === words2(arrangedNote(name))) part2 = tidyName(part2.replace(ARRANGED_NOTE, ""));
       if (part2 && part2 !== given && !hasManualEdits(catalogue, [movement.id])) metadata.derived(movement.id, "title", part2);
     }
   }
@@ -43205,7 +43230,7 @@ var VERSION_WORDS = new RegExp("(?<!\\p{L})(?:(?:first|second|third|alternative|
 function besideTheirOriginals(movements, numberOf2) {
   const numbers = movements.map(numberOf2);
   if (!numbers.every(Boolean) || !numbers.some((n, i) => i && n < numbers[i - 1])) return movements;
-  const core = (m) => clean2(m.text.replace(VERSION_WORDS, " "));
+  const core = (m) => clean(m.text.replace(VERSION_WORDS, " "));
   const versions = (a, b) => ` ${core(a)} `.startsWith(` ${core(b)} `) || ` ${core(b)} `.startsWith(` ${core(a)} `);
   const sorted = [];
   for (const m of movements) {
@@ -43257,7 +43282,7 @@ function tidyMovements(catalogue, albumId, actor) {
      WHERE r.work_id=? ORDER BY r.rowid,i.sequence`
   );
   const named = (names, movements) => {
-    const found = [...new Set((names || []).flatMap((name) => movements.filter((m) => ` ${words3(m.title)} `.includes(` ${words3(name)} `)).slice(0, 1)))];
+    const found = [...new Set((names || []).flatMap((name) => movements.filter((m) => ` ${words2(m.title)} `.includes(` ${words2(name)} `)).slice(0, 1)))];
     return found.length ? found.sort((a, b) => movements.indexOf(a) - movements.indexOf(b)) : null;
   };
   const inOneTrack = (part2, movements, held2) => {
@@ -43295,7 +43320,7 @@ function tidyMovements(catalogue, albumId, actor) {
     const numberOf2 = (m) => m.index ?? movementPiece(m, setSubject);
     transaction(db, () => {
       let merged = 0;
-      const placesIn = (list3) => publishedOrder(words3(title), list3.map((m) => m.text || words3(m.title)));
+      const placesIn = (list3) => publishedOrder(words2(title), list3.map((m) => m.text || words2(m.title)));
       const spots = placesIn(movements);
       for (const [i, movement] of movements.entries()) {
         const spelled = spots && movements.slice(0, i).find((m, j) => m && spots[j] === spots[i]);
@@ -43325,7 +43350,7 @@ function tidyMovements(catalogue, albumId, actor) {
       const moved = movements.map((m) => m.id).join() !== before;
       const items = itemsOf.all(work).map((item) => {
         const evidence = corrected(JSON.parse(item.evidence));
-        return { ...item, hints: evidence.hints || {}, durationMs: Number(evidence.durationMs) || 0, release: words3(evidence.hints?.album) };
+        return { ...item, hints: evidence.hints || {}, durationMs: Number(evidence.durationMs) || 0, release: words2(evidence.hints?.album) };
       });
       const oneRelease = new Set(items.map((item) => item.release)).size === 1;
       let placed = 0;
@@ -43502,10 +43527,9 @@ function realizationRows(c, realizationId = null, workId = null, albumId = null)
     return rows;
   }, []);
 }
-var words4 = (value) => String(value || "").normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 function performerOf(hints, parts = null) {
   const artist = text3(hints?.artist, text3(hints?.albumArtist, ""));
-  const performers = performerNames(hints || {}, composersOf(hints || {}), words4, parts);
+  const performers = performerNames(hints || {}, composersOf(hints || {}), plainWords, parts);
   return performers.length ? performers.join(", ") : parts?.composed.get(contributorKey(artist)) || artist;
 }
 function queueItem(metadata, row3, workTitle2 = null, ofWork = "", parts = null) {
@@ -43564,7 +43588,7 @@ var albumPosition = (row3) => {
   return (Number(hints.discNumber) || 1) * 1e4 + (Number(hints.trackNumber) || 9999);
 };
 var ACT = /,\s*(?:act|akt|atto|acte|part|pt\.?|teil|scene|szene)\s*[ivxlc\d]+\b.*$/i;
-var nameBeforeComma = (title) => words4(String(title).split(",")[0]);
+var nameBeforeComma = (title) => plainWords(String(title).split(",")[0]);
 function sameNamedWork(a, b) {
   if (a === b) return true;
   const catalogueA = foldedCatalogue(a);
@@ -43572,15 +43596,15 @@ function sameNamedWork(a, b) {
   if (catalogueA && catalogueB) return catalogueA === catalogueB;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
   const name = nameBeforeComma(long);
-  return name.length >= 4 && words4(short) === name && long.includes(",");
+  return name.length >= 4 && plainWords(short) === name && long.includes(",");
 }
 function sameCredits(last2, heading, names) {
-  const these = new Set(names.map(words4));
+  const these = new Set(names.map(plainWords));
   if (last2.names.length === these.size && last2.names.every((name) => these.has(name))) return true;
   const shared = last2.names.filter((name) => these.has(name));
   const same6 = shared.length > 0 && Boolean(catalogueNumber(last2.title)) && catalogueNumber(last2.title) === catalogueNumber(heading);
   if (same6) {
-    last2.composer = last2.credited.filter((name) => shared.includes(words4(name))).join(", ");
+    last2.composer = last2.credited.filter((name) => shared.includes(plainWords(name))).join(", ");
     last2.names = shared;
   }
   return same6;
@@ -43608,7 +43632,7 @@ function pieceGroups(c, album, following) {
     const fullHead = work || split.head;
     const ownTail = work ? movementTitle({ title }, work) : split.tail;
     const taggedTail = work ? movementTitle({ title, work: workTag }, work) : ownTail;
-    const fullTail = words4(ownTail).endsWith(` ${words4(taggedTail)}`) ? taggedTail : ownTail;
+    const fullTail = plainWords(ownTail).endsWith(` ${plainWords(taggedTail)}`) ? taggedTail : ownTail;
     const numbered = fullHead ? null : numberedPiece(fullTail);
     const tail = numbered?.part ?? fullTail;
     const names = composersOf(evidence.hints || {});
@@ -43634,7 +43658,7 @@ function pieceGroups(c, album, following) {
     if (head && sameWork2 && sameCredits(last2, heading, names) && following.get(last2.next) === item.position)
       last2.items.push(item);
     else
-      pieces.push({ id: item.id, workId: null, title: heading, composer, names: names.map(words4), credited: names, items: [item], missing: [] });
+      pieces.push({ id: item.id, workId: null, title: heading, composer, names: names.map(plainWords), credited: names, items: [item], missing: [] });
     pieces.at(-1).next = item.position;
   }
   return pieces.map(({ next, names, credited, items, ...piece }) => ({
@@ -43681,7 +43705,7 @@ function renderAlbumPresentation(c, albumId) {
     const name = entityValue(metadata, workId, "title", "Untitled work");
     const collections = c.db.prepare("SELECT source_id FROM relation WHERE kind='collection_member' AND target_id=?").all(workId);
     const book = collections.length === 1 ? entityValue(metadata, collections[0].source_id, "title", "") : "";
-    const title = book && !` ${words4(name)} `.includes(` ${words4(book)} `) ? `${name} \xB7 \u201C${book}\u201D` : name;
+    const title = book && !` ${plainWords(name)} `.includes(` ${plainWords(book)} `) ? `${name} \xB7 \u201C${book}\u201D` : name;
     const excerpts = held2.length === 1 && rows.length === 1 || NUMBERED_SET.test(name) && present.size * 2 < movements.length || Boolean(
       c.db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work' AND json_extract(evidence,'$.albumId')=? AND json_extract(evidence,'$.excerpt')=1").get(workId, album)
     );
@@ -43794,7 +43818,7 @@ function recordingEntry(c, metadata, workId, movements, id, entries, fact, relea
   const parts = partsOf(c, performanceId);
   const first = evidenceOf(entries[0]);
   const album = text3(entries[0].realization_label, text3(first.hints?.album, ""));
-  const artist = performers.length ? [...new Set(performers.map((credit) => credit.name))].join(", ") : performerNames(first.hints || {}, composersOf(first.hints || {}), words4, parts).join(", ");
+  const artist = performers.length ? [...new Set(performers.map((credit) => credit.name))].join(", ") : performerNames(first.hints || {}, composersOf(first.hints || {}), plainWords, parts).join(", ");
   const items = entries.map(
     (entry) => queueItem(
       metadata,
@@ -46174,7 +46198,6 @@ var LOCK_STALE_MS3 = 2 * 6e4;
 var SAVE_EVERY_MS2 = 2e3;
 var ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 var same3 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var plural = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
 var countFields = (entries) => entries.reduce((n, entry) => n + Object.keys(entry.values || {}).length, 0);
 var Unreachable2 = class extends Error {
 };
@@ -46186,10 +46209,6 @@ async function lookUp(mb, entity, id, inc) {
 var partOf2 = (rel, direction) => rel.type === "parts" && rel.direction === direction && rel.work?.id && !(rel.attributes || []).includes("part of collection");
 var orderOf = (rel) => Number.isSafeInteger(rel["ordering-key"]) && rel["ordering-key"] > 0 ? rel["ordering-key"] : null;
 var ROMAN3 = /^([IVXLC]+)[.:]\s+(?=\S)/;
-function romanNumber(text6) {
-  const values = { I: 1, V: 5, X: 10, L: 50, C: 100 };
-  return [...text6].reduce((sum, letter, i) => sum + (values[letter] < (values[text6[i + 1]] || 0) ? -values[letter] : values[letter]), 0);
-}
 async function movementValues(mb, inc, work) {
   let top = work;
   let above = null;
@@ -46210,11 +46229,11 @@ async function movementValues(mb, inc, work) {
   const prefix = `${above.data.title}:`;
   let name = work.title.startsWith(prefix) ? work.title.slice(prefix.length).trim() : work.title;
   let number = orderOf(above.rel);
-  const numeral = name.match(ROMAN3);
-  if (numeral) {
-    const said = romanNumber(numeral[1]);
+  const numeral2 = name.match(ROMAN3);
+  if (numeral2) {
+    const said = fromRoman(numeral2[1]);
     if (number === null) number = said;
-    if (number === said) name = name.slice(numeral[0].length);
+    if (number === said) name = name.slice(numeral2[0].length);
     else number = null;
   }
   values.movementName = [name];
@@ -46765,9 +46784,8 @@ function repairRetaggedLinks(c, snapshot) {
 }
 
 // src/model/classify-evidence.js
-var escape = (text6) => text6.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 var wordList = (terms) => new RegExp(
-  `(?<![\\p{L}\\p{N}_])(?:${[...new Set(terms.map(normGenre))].sort((a, b) => b.length - a.length).map(escape).join("|")})(?![\\p{L}\\p{N}_])`,
+  `(?<![\\p{L}\\p{N}_])(?:${[...new Set(terms.map(normGenre))].sort((a, b) => b.length - a.length).map(escapeRegex).join("|")})(?![\\p{L}\\p{N}_])`,
   "u"
 );
 var ORDINARY = wordList([
@@ -46806,20 +46824,18 @@ var NAME_WORD = "\\p{Lu}[\\p{L}'\u2019.\\-]+";
 var COMPOSER_ALBUM = new RegExp(`^(?!The\\s)${NAME_WORD}(?:\\s+(?:van|von|de|da|di|du|del|der|le|la|${NAME_WORD})){0,3}:\\s`, "u");
 var RELEASE_SUFFIX = /^\s*(?:[([]\s*[^)\]]*?|[-–—]\s*(?:\d{4}\s+)?)?\b(?:live|remaster(?:ed)?|version|mix|remix|edit|demo|acoustic|mono|stereo|single|radio|bonus|take|session|unplugged|reprise|mtv|bbc)\b/i;
 function releaseOf(work, title) {
-  const words6 = plain2(work).split(" ").filter(Boolean);
-  if (!words6.length) return false;
-  const text6 = String(title || "").normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "");
-  const start = new RegExp(`^[^\\p{L}\\p{N}]*${words6.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "iu");
+  const words3 = plainWords(work).split(" ").filter(Boolean);
+  if (!words3.length) return false;
+  const text6 = withoutAccents(title);
+  const start = new RegExp(`^[^\\p{L}\\p{N}]*${words3.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "iu");
   const head = text6.match(start);
   return Boolean(head) && RELEASE_SUFFIX.test(text6.slice(head[0].length));
 }
-var plain2 = (value) => String(value || "").normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-var clean3 = (value) => String(value || "").normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "");
 var STRONG = /* @__PURE__ */ new Set(["classical genre", "catalogue number", "movement tag", "classical composer relation"]);
 function classificationEvidence(hints = {}) {
-  const title = clean3(hints.title);
-  const work = clean3(hints.work);
-  const album = clean3(hints.album);
+  const title = withoutAccents(hints.title);
+  const work = withoutAccents(hints.work);
+  const album = withoutAccents(hints.album);
   const ownText = [title, work].filter(Boolean).join(" \n ");
   const kinds2 = genreKinds(hints.genres);
   const soundtrackAlbum = album.match(SOUNDTRACK_ALBUM)?.[0];
@@ -46832,7 +46848,7 @@ function classificationEvidence(hints = {}) {
   if (hints.classicalComposerRelation) add(4, "classical composer relation");
   const catalogue = hints.catalogueNumber || (ownText + " \n " + album).match(CATALOGUE_NUMBER)?.[0];
   if (catalogue) add(3, "catalogue number", catalogue);
-  if (work && plain2(work) !== plain2(title) && !releaseOf(work, title)) add(3, "WORK tag", hints.work);
+  if (work && plainWords(work) !== plainWords(title) && !releaseOf(work, title)) add(3, "WORK tag", hints.work);
   const tempo = ownText.match(TEMPO)?.[0];
   if (!hints.movement && tempo) add(2, "tempo word in title", tempo);
   const numbered = !hints.movement && ownText.match(NUMBERED_TEMPO)?.[0];
@@ -47728,31 +47744,6 @@ function line(value, max = LINE) {
   const trimmed = value.trim();
   return trimmed.length <= max ? trimmed : clip(trimmed, max).trim();
 }
-var ROMAN4 = [
-  [1e3, "M"],
-  [900, "CM"],
-  [500, "D"],
-  [400, "CD"],
-  [100, "C"],
-  [90, "XC"],
-  [50, "L"],
-  [40, "XL"],
-  [10, "X"],
-  [9, "IX"],
-  [5, "V"],
-  [4, "IV"],
-  [1, "I"]
-];
-function roman(number) {
-  let rest = number;
-  let out = "";
-  for (const [value, numeral] of ROMAN4)
-    while (rest >= value) {
-      out += numeral;
-      rest -= value;
-    }
-  return out;
-}
 function movementNumber(numbers) {
   const first = roman(numbers[0]);
   const last2 = roman(numbers.at(-1));
@@ -47760,19 +47751,14 @@ function movementNumber(numbers) {
   return number.length <= NUMBER2 ? number : "";
 }
 var TAGGED = /^(?:[^.:/]{1,25}\.\s+)?(?:([IVXLC]+)|(\d{1,2}))([a-z]?)\s*[.:)]\s+(?=\S)/;
-function fromRoman(text6) {
-  const values = { I: 1, V: 5, X: 10, L: 50, C: 100 };
-  let total = 0;
-  for (let i = 0; i < text6.length; i++) {
-    const value = values[text6[i]];
-    total += value < (values[text6[i + 1]] || 0) ? -value : value;
-  }
-  return roman(total) === text6 ? total : 0;
+function numeral(text6) {
+  const n = fromRoman(text6);
+  return roman(n) === text6 ? n : 0;
 }
 function place(text6) {
   const match2 = TAGGED.exec(text6.trim());
   if (!match2) return null;
-  const n = match2[1] ? fromRoman(match2[1]) : Number(match2[2]);
+  const n = match2[1] ? numeral(match2[1]) : Number(match2[2]);
   return n > 0 && n <= 99 ? { n, part: match2[3] } : null;
 }
 var PART_NUMBER = /,\s*(?:part|pt\.?|teil)\s+[IVXLC\d]+,?\s+no\.?\s*(\d{1,3})$/i;
@@ -47804,7 +47790,7 @@ function namedPlaces(title) {
     if (n2 > 0) return [{ n: n2, part: (match2[2] || "").toLowerCase(), piece: true }];
   }
   const variation = (VARIATION2.exec(title.trim()) || VARIATION2.exec(tail))?.[1];
-  const n = variation && (/^\d/.test(variation) ? Number(variation) : fromRoman(variation.toUpperCase()));
+  const n = variation && (/^\d/.test(variation) ? Number(variation) : numeral(variation.toUpperCase()));
   return n > 0 && n <= 99 ? [{ n, part: "", variation: true }] : null;
 }
 var order = (a, b) => a.n - b.n || (a.part < b.part ? -1 : a.part > b.part ? 1 : 0);
@@ -47992,7 +47978,6 @@ var SEPARATOR2 = " \u2014 ";
 var CLEAR = "Clear the work set by hand";
 var MBID2 = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 var MAX_SUGGESTIONS = 10;
-var plain3 = (value) => String(value || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 var parse4 = (value) => {
   try {
     return JSON.parse(value);
@@ -48019,7 +48004,7 @@ function trackComposers(c, tracks) {
   const names = /* @__PURE__ */ new Set();
   const statement = c.db.prepare("SELECT json_extract(evidence,'$.hints.composer') AS composer FROM track_link WHERE core_id=? AND state!='missing'");
   for (const track of tracks || [])
-    for (const row3 of statement.all(String(track.id))) for (const name of parse4(row3.composer) || []) if (name) names.add(plain3(name));
+    for (const row3 of statement.all(String(track.id))) for (const name of parse4(row3.composer) || []) if (name) names.add(plainWords(name));
   return names;
 }
 async function readCatalogue(ctx, read2) {
@@ -48035,10 +48020,10 @@ async function suggestWorks(ctx, { tracks, query }) {
   const manual = await readManualWorks(ctx).catch(() => ({}));
   const clear = (tracks || []).some((track) => track.path && manual[track.path]) ? [CLEAR] : [];
   if (MBID2.test(query || "")) return [query.trim(), ...clear];
-  const words6 = plain3(query).split(" ").filter(Boolean);
+  const words3 = plainWords(query).split(" ").filter(Boolean);
   const found = await readCatalogue(ctx, (c) => {
     const composers = trackComposers(c, tracks);
-    return catalogueWorks(c).map((work) => ({ work, text: plain3(`${work.title} ${work.composer}`), own: composers.has(plain3(work.composer)) })).filter(({ text: text6 }) => words6.every((word) => ` ${text6}`.includes(` ${word}`))).sort((a, b) => b.own - a.own || a.work.title.length - b.work.title.length || a.work.title.localeCompare(b.work.title)).map(({ work }) => suggestion(work.title, work.composer));
+    return catalogueWorks(c).map((work) => ({ work, text: plainWords(`${work.title} ${work.composer}`), own: composers.has(plainWords(work.composer)) })).filter(({ text: text6 }) => words3.every((word) => ` ${text6}`.includes(` ${word}`))).sort((a, b) => b.own - a.own || a.work.title.length - b.work.title.length || a.work.title.localeCompare(b.work.title)).map(({ work }) => suggestion(work.title, work.composer));
   });
   return [.../* @__PURE__ */ new Set([...clear, ...found || []])].slice(0, MAX_SUGGESTIONS);
 }
@@ -49606,11 +49591,9 @@ function readComposer(c, id) {
   };
 }
 var strings = (value) => [].concat(value ?? []).filter((entry) => typeof entry === "string" && entry.trim());
-var ROMAN5 = { i: 1, v: 5, x: 10 };
-var romanValue2 = (text6) => [...text6].reduce((sum, letter, at) => sum + (ROMAN5[letter] < (ROMAN5[text6[at + 1]] || 0) ? -ROMAN5[letter] : ROMAN5[letter]), 0);
 var numbersOf = (key) => key.split(":").slice(1).map((part2) => {
   const [, digits, roman2, rest] = part2.match(/^(?:(\d+)|([ivx]+))?(.*)$/);
-  return [digits ? Number(digits) : roman2 ? romanValue2(roman2) : Infinity, rest];
+  return [digits ? Number(digits) : roman2 ? fromRoman(roman2) : Infinity, rest];
 });
 function compareNumbers(a, b) {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -50042,8 +50025,6 @@ var part = (credit) => {
   const instrument = typeof credit.instrument === "string" ? credit.instrument.trim() : "";
   return instrument ? instrument[0].toUpperCase() + instrument.slice(1) : ROLES3[credit.role] || "";
 };
-var plural2 = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
-var words5 = (value) => String(value || "").normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 function trackIdsOf(recording, positions) {
   const items = recording.items.map((item, index) => ({
     id: Number(item.trackId),
@@ -50386,7 +50367,7 @@ function context(data, user, actions) {
   const partial = (recording) => {
     const missing = lacking(recording).length;
     const present = movements - missing;
-    return missing && movements > 1 && present > 0 ? `${present} of ${plural2(movements, "movement")}` : void 0;
+    return missing && movements > 1 && present > 0 ? `${present} of ${plural(movements, "movement")}` : void 0;
   };
   const rowMeta = (recording) => {
     const tracks = recording.items.length;
@@ -50397,7 +50378,7 @@ function context(data, user, actions) {
     return fit(
       [
         recording.year,
-        tracks && plural2(tracks, "track"),
+        tracks && plural(tracks, "track"),
         ms >= 6e4 && `${Math.round(ms / 6e4)} min`,
         partial(recording)
       ].filter(Boolean).join(" \xB7 "),
@@ -50455,15 +50436,15 @@ function buildWorkPage(data, user, { actions = /* @__PURE__ */ new Set() } = {})
   const { work, recordings, picked, lead, positions } = ctx;
   const titled = catalogueKeys(work.title).map(({ key }) => key);
   const catalogue = data.catalogue?.find(
-    (number) => !` ${words5(work.title)} `.includes(` ${words5(number)} `) && !catalogueKeys(number).some(({ key }) => titled.includes(key))
+    (number) => !` ${plainWords(work.title)} `.includes(` ${plainWords(number)} `) && !catalogueKeys(number).some(({ key }) => titled.includes(key))
   );
   const composerPage2 = work.credits.find((credit) => credit.page)?.page;
   const header = headerOf(ctx, {
     detail: fit(
       [
-        work.nickname && !words5(work.title).includes(words5(work.nickname)) && `\u201C${work.nickname}\u201D`,
+        work.nickname && !plainWords(work.title).includes(plainWords(work.nickname)) && `\u201C${work.nickname}\u201D`,
         catalogue,
-        ctx.movements > 1 ? plural2(ctx.movements, "movement") : null
+        ctx.movements > 1 ? plural(ctx.movements, "movement") : null
       ].filter(Boolean).join(" \xB7 "),
       SIZE.headerDetail
     ),
@@ -50555,7 +50536,7 @@ function buildWorkPage(data, user, { actions = /* @__PURE__ */ new Set() } = {})
         id: entry.id,
         title,
         detail: fit(entry.composer, SIZE.itemDetail),
-        meta: plural2(entry.recordings, "recording"),
+        meta: plural(entry.recordings, "recording"),
         artworkUrl: entry.portraitUrl || void 0,
         destination: { type: "page", page }
       })
@@ -50596,7 +50577,7 @@ function buildRecordingsPage(data, user, { actions = /* @__PURE__ */ new Set() }
   const back = workPageKey(work.id);
   const page = {
     header: headerOf(ctx, {
-      detail: plural2(recordings.length, "recording") + " in your Library",
+      detail: plural(recordings.length, "recording") + " in your Library",
       destination: back ? { type: "page", page: back } : void 0
     }),
     sections: [
@@ -50670,8 +50651,8 @@ function buildRecordingPage(data, user, recordingId, { actions = /* @__PURE__ */
     [
       "Length",
       [
-        items.length && plural2(items.length, "track"),
-        ms >= 6e4 && plural2(Math.round(ms / 6e4), "minute")
+        items.length && plural(items.length, "track"),
+        ms >= 6e4 && plural(Math.round(ms / 6e4), "minute")
       ].filter(Boolean).join(", ")
     ],
     ["Label", recording.recordLabel]
@@ -50966,7 +50947,6 @@ var TRACK_SECTIONS = 8;
 var fillPageKey = (id) => `${PREFIX3}${id}`;
 var fillIdOf = (page) => typeof page === "string" && page.startsWith(PREFIX3) ? page.slice(PREFIX3.length) : null;
 var fit2 = (text6, max) => text6.length <= max ? text6 : clip(text6, max).trim();
-var plural3 = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
 var describe3 = (values) => Object.entries(FILL_LABELS).filter(([field]) => field !== "workId" && values[field]).map(([field, label]) => `${label}: ${values[field].join(", ")}`).join(" \xB7 ") || `${FILL_LABELS.workId}: ${values.workId[0]}`;
 async function fillPage(input, { declared = [] } = {}) {
   if (listener(input.user).role !== "admin") return null;
@@ -50977,7 +50957,7 @@ async function fillPage(input, { declared = [] } = {}) {
   const can = pageActions(input, declared);
   const button = (action, label, payload) => can.has(action) ? [{ id: action, label, ...payload && { payload } }] : [];
   const counts = fillCounts(request);
-  const looked = `${request.files.length} of ${plural3(request.tracks.length, "track")} looked up`;
+  const looked = `${request.files.length} of ${plural(request.tracks.length, "track")} looked up`;
   const working = request.state !== "done" && await isWorking(ctx, id);
   let detail;
   let actions = [];
@@ -50986,13 +50966,13 @@ async function fillPage(input, { declared = [] } = {}) {
     detail = request.unreachable && !working ? `MusicBrainz couldn't be reached. ${looked}.` : `Looking up MusicBrainz: ${looked}. ${working ? "Reload the page to see more." : "Keep looking goes on from there."}`;
     if (!working) actions = [...button("classical-fill-step", "Keep looking"), ...button("classical-fill-discard", "Discard")];
   } else {
-    detail = counts.tags ? `${plural3(counts.tags, "blank tag")} to fill in on ${plural3(counts.tracks, "track")}. Nothing is written yet, and tags that have a value stay as they are.` : "No blank tags that MusicBrainz can fill in.";
+    detail = counts.tags ? `${plural(counts.tags, "blank tag")} to fill in on ${plural(counts.tracks, "track")}. Nothing is written yet, and tags that have a value stay as they are.` : "No blank tags that MusicBrainz can fill in.";
     if (!working) actions = [...counts.tags ? button("classical-fill-step", "Write these tags", { write: true }) : [], ...button("classical-fill-discard", "Discard")];
   }
   const facts = [
-    ...Object.entries(FILL_LABELS).filter(([field]) => counts.fields[field]).map(([field, label]) => ({ label, value: plural3(counts.fields[field], "track") })),
-    ...counts.complete ? [{ label: "Nothing to fill in", value: plural3(counts.complete, "track") }] : [],
-    ...Object.entries(counts.skipped).map(([reason, count2]) => ({ label: "Skipped", value: `${plural3(count2, "track")}: ${reason}` }))
+    ...Object.entries(FILL_LABELS).filter(([field]) => counts.fields[field]).map(([field, label]) => ({ label, value: plural(counts.fields[field], "track") })),
+    ...counts.complete ? [{ label: "Nothing to fill in", value: plural(counts.complete, "track") }] : [],
+    ...Object.entries(counts.skipped).map(([reason, count2]) => ({ label: "Skipped", value: `${plural(count2, "track")}: ${reason}` }))
   ].slice(0, 30);
   const sections = facts.length ? [{ type: "text", id: "summary", title: request.state === "done" ? "Filled in" : "To fill in", items: facts }] : [];
   const fills = request.files.map((entry, index) => ({ ...entry, index })).filter((entry) => entry.status === "fill");
@@ -51368,7 +51348,6 @@ var fit3 = (value, max) => {
   return trimmed.length <= max ? trimmed : clip(trimmed, max).trim();
 };
 var compact3 = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== void 0));
-var plural4 = (count2, word, many = `${word}s`) => `${count2} ${count2 === 1 ? word : many}`;
 var day = (ms) => Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString().slice(0, 10) : void 0;
 function albumNames(c, ids) {
   const names = /* @__PURE__ */ new Map();
@@ -51569,7 +51548,7 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
       items: [
         compact3({
           id: "filled-all",
-          title: `${plural4(data.filled.tags, "tag")} on ${plural4(data.filled.tracks, "track")}`,
+          title: `${plural(data.filled.tags, "tag")} on ${plural(data.filled.tracks, "track")}`,
           detail: "Undo all clears them on every album and keeps any changed since.",
           actions: can("classical-fill-step") ? [{ id: "classical-fill-step", label: "Undo all", payload: { undoAll: true } }] : void 0
         })
@@ -51593,7 +51572,7 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
           (album) => albumItem(
             data,
             album,
-            `${plural4(album.unsure, "track")} of ${album.trackStates.length} undecided${album.classical ? `, ${album.classical} classical` : ""}`,
+            `${plural(album.unsure, "track")} of ${album.trackStates.length} undecided${album.classical ? `, ${album.classical} classical` : ""}`,
             can("classical-album-state") ? [
               { id: "classical-album-state", label: "All classical", payload: { album: album.albumId, state: "classical" } },
               { id: "classical-album-state", label: "Not classical", payload: { album: album.albumId, state: "not_classical" } }
@@ -51613,7 +51592,7 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
         title: "Classical tracks in no work",
         detail: fit3(
           [
-            `${plural4(tracks, "track")} on ${plural4(data.unplaced.length, "album")}. Rescan looks them up on MusicBrainz again; Set classical work\u2026 on a track names its work by hand.`,
+            `${plural(tracks, "track")} on ${plural(data.unplaced.length, "album")}. Rescan looks them up on MusicBrainz again; Set classical work\u2026 on a track names its work by hand.`,
             more(data.unplaced.length, shown.length, "albums")
           ].filter(Boolean).join(" "),
           300
@@ -51622,7 +51601,7 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
           (row3) => albumItem(
             data,
             row3,
-            `${plural4(row3.n, "track")} in no work`,
+            `${plural(row3.n, "track")} in no work`,
             can("classical-album-rescan") ? [{ id: "classical-album-rescan", label: "Rescan", payload: { album: row3.albumId } }] : []
           )
         )
@@ -51712,7 +51691,7 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
     header: compact3({
       title: "Classical catalogue",
       label: "Admin",
-      detail: fit3(`${plural4(status.works, "work")} \xB7 ${plural4(status.recordings, "recording")} \xB7 ${plural4(classical, "classical album")}`, 400)
+      detail: fit3(`${plural(status.works, "work")} \xB7 ${plural(status.recordings, "recording")} \xB7 ${plural(classical, "classical album")}`, 400)
     }),
     sections: sections.slice(0, LIMITS.sections)
   };
@@ -51818,7 +51797,6 @@ async function adminAction(input, command, { startWorker = () => {
 
 // src/model/composer-ids.js
 var NAMES_VERSION = "n1";
-var fold3 = (value) => String(value || "").normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 var HAS_ID = "EXISTS(SELECT 1 FROM external_identity a WHERE a.entity_id=e.id AND a.provider='musicbrainz' AND a.record_kind='artist' AND a.state='active')";
 function unidentifiedComposers(catalogue) {
   return catalogue.db.prepare(`SELECT e.id,json_extract(e.data,'$.named') AS named FROM entity e WHERE e.kind='person' AND e.deleted_at IS NULL AND NOT ${HAS_ID} AND e.id IN (SELECT x.contributor_id FROM ${OWNED_WORKS}) ORDER BY e.id`).all().map((row3) => ({ ...row3, name: String(resolvedName(catalogue, row3.id, "name") || "").trim() })).filter((row3) => /\S\s+\S/.test(row3.name) && !/[[\],;]/.test(row3.name) && row3.named !== stamp(row3.name)).map(({ id, name }) => ({ id, name }));
@@ -51847,7 +51825,7 @@ function identifyComposers(catalogue, work, entry, actor) {
   let given = 0;
   for (const { id } of composers) {
     const name = String(resolvedName(catalogue, id, "name") || "");
-    const same6 = artists2.filter((artist) => namesOf2(artist).some((other) => fold3(other) === fold3(name) || spellingsAgree(other, name)));
+    const same6 = artists2.filter((artist) => namesOf2(artist).some((other) => plainWords(other) === plainWords(name) || spellingsAgree(other, name)));
     if (new Set(same6.map((artist) => artist.id)).size === 1 && giveArtistId(catalogue, id, same6[0].id, actor, { source: "work", work: entry.id })) given++;
   }
   return given;
@@ -51858,7 +51836,7 @@ async function findComposer(mb, name) {
   const quoted2 = `"${name.replace(/["\\]/g, " ")}"`;
   const answer = await mb.query("artist", { query: `artist:${quoted2} OR alias:${quoted2}`, limit: 25 });
   if (!answer) return void 0;
-  const exact = (answer.artists || []).filter((artist) => artist.type === "Person" && [artist.name, ...(artist.aliases || []).map((alias) => alias.name)].some((other) => fold3(other) === fold3(name)));
+  const exact = (answer.artists || []).filter((artist) => artist.type === "Person" && [artist.name, ...(artist.aliases || []).map((alias) => alias.name)].some((other) => plainWords(other) === plainWords(name)));
   const says = (artist) => `${artist.disambiguation || ""} ${(artist.tags || []).map((tag) => tag.name).join(" ")}`;
   const composers = exact.filter((artist) => COMPOSES.test(says(artist)));
   if (composers.length) return composers.length === 1 ? composers[0].id : null;
@@ -51933,7 +51911,7 @@ function row(work, links = true) {
     id: work.id,
     title: fit(title, SIZE.itemTitle),
     detail: fit(detail, SIZE.itemDetail),
-    meta: plural2(work.recordings, "recording"),
+    meta: plural(work.recordings, "recording"),
     destination: links ? toPage(workPageKey(work.id)) : void 0
   });
 }
@@ -52038,7 +52016,7 @@ function buildComposerPage({ composer, total, works, favourites, albums, albumTo
     header: compact2({
       title: fit(composer.name, SIZE.headerTitle),
       label: ["Composer", lifeText(composer.life)].filter(Boolean).join(" \xB7 "),
-      detail: plural2(total, "work"),
+      detail: plural(total, "work"),
       artworkUrl: portrait2,
       destination: artist
     }),
@@ -52051,7 +52029,7 @@ function pageOf(number, total, { what, one, pageKey }) {
   const turn = (id, title, to) => ({ id, title, meta: range2(to), destination: toPage(pageKey(to)) });
   const turns = [...number < last2 ? [turn("next", "Next page", number + 1)] : [], ...number > 1 ? [turn("previous", "Previous page", number - 1)] : []];
   return {
-    detail: last2 > 1 ? `${range2(number)} of ${total}` : plural2(total, one),
+    detail: last2 > 1 ? `${range2(number)} of ${total}` : plural(total, one),
     turns: turns.length ? [{ type: "links", id: "pages", title: `Page ${number} of ${last2}`, items: turns }] : []
   };
 }
@@ -52353,7 +52331,7 @@ var personItem = (person, portrait2, detail, pageKey = composerPageKey) => compa
   id: person.id,
   title: fit(person.name, SIZE.itemTitle),
   detail: detail || void 0,
-  meta: plural2(person.works, "work"),
+  meta: plural(person.works, "work"),
   artworkUrl: portrait2(person),
   destination: toPage2(pageKey(person.id))
 });
@@ -52383,25 +52361,25 @@ function buildHome({ works, composerTotal, favourites, recent, composers, perfor
       type: "links",
       id: "periods",
       title: "Browse by period",
-      items: periods.map(({ period, composers: count2 }) => ({ id: period, title: periodName(period), detail: periodYears(period), meta: plural2(count2, "composer"), destination: toPage2(browsePeriodPageKey(period)) }))
+      items: periods.map(({ period, composers: count2 }) => ({ id: period, title: periodName(period), detail: periodYears(period), meta: plural(count2, "composer"), destination: toPage2(browsePeriodPageKey(period)) }))
     },
     instruments.length && {
       type: "links",
       id: "instruments",
       title: "Browse by instrument",
-      items: instruments.map(({ instrument, name, works: count2 }) => ({ id: instrument, title: name, meta: plural2(count2, "work"), destination: toPage2(browseInstrumentPageKey(instrument)) }))
+      items: instruments.map(({ instrument, name, works: count2 }) => ({ id: instrument, title: name, meta: plural(count2, "work"), destination: toPage2(browseInstrumentPageKey(instrument)) }))
     },
     forms.length && {
       type: "links",
       id: "forms",
       title: "Browse by form",
-      items: forms.slice(0, PER_PAGE2).map(({ form, name, works: count2 }) => ({ id: form, title: name, meta: plural2(count2, "work"), destination: toPage2(browseFormPageKey(form)) }))
+      items: forms.slice(0, PER_PAGE2).map(({ form, name, works: count2 }) => ({ id: form, title: name, meta: plural(count2, "work"), destination: toPage2(browseFormPageKey(form)) }))
     },
     !works && { type: "text", id: "empty", body: "No classical works yet. The plugin reads your Library in the background; albums show up here as it goes." },
     admin && { type: "links", id: "admin", title: "Admin", items: [{ id: "admin", title: "Classical catalogue", detail: "What the plugin holds, and what its rules decided", destination: toPage2(ADMIN_PAGE) }] }
   ];
   return {
-    header: compact2({ title: "Classical", detail: works ? `${plural2(works, "work")} by ${plural2(composerTotal, "composer")}` : void 0 }),
+    header: compact2({ title: "Classical", detail: works ? `${plural(works, "work")} by ${plural(composerTotal, "composer")}` : void 0 }),
     sections: sections.filter(Boolean).map(compact2)
   };
 }
@@ -52463,7 +52441,7 @@ async function homePage(input) {
     title: "By composer",
     items: data.works.map((work) => {
       const { title: title2, detail: number } = listedAs(work);
-      return compact2({ id: work.id, title: fit(title2, SIZE.itemTitle), detail: fit([composersOf3(work), number].filter(Boolean).join(" \xB7 "), SIZE.itemDetail), meta: plural2(work.recordings, "recording"), destination: toPage2(workPageKey(work.id)) });
+      return compact2({ id: work.id, title: fit(title2, SIZE.itemTitle), detail: fit([composersOf3(work), number].filter(Boolean).join(" \xB7 "), SIZE.itemDetail), meta: plural(work.recordings, "recording"), destination: toPage2(workPageKey(work.id)) });
     })
   };
   return { header: { title, detail, destination: toPage2("home") }, sections: [list3, ...turns] };
@@ -52529,7 +52507,7 @@ function row2(recording, { covers, actions }) {
 var composerRow = (performer, composer, links = true) => compact2({
   id: composer.id || "unknown",
   title: fit(composer.name, SIZE.itemTitle),
-  meta: plural2(composer.recordings, "recording"),
+  meta: plural(composer.recordings, "recording"),
   destination: links ? toPage3(personComposerPageKey(performer.id, composer.id, 1)) : void 0
 });
 function partsOf2(performer) {
@@ -52555,7 +52533,7 @@ function buildPersonPage({ performer, groups }, { covers, actions, portrait: por
     header: compact2({
       title: fit(performer.name, SIZE.headerTitle),
       label: fit(partsOf2(performer), SIZE.headerLabel),
-      detail: `${plural2(performer.recordings, "recording")} of ${plural2(performer.works, "work")}`,
+      detail: `${plural(performer.recordings, "recording")} of ${plural(performer.works, "work")}`,
       artworkUrl: portrait2,
       destination: artist
     }),
@@ -52677,9 +52655,9 @@ function searchLibrary(c, query) {
   const performers = find(text6, ["performer"], {}, PERFORMERS_LOOKED_AT).performer?.map((item) => performerFound(c, item.ref)).filter((performer) => performer && !(performer.ensemble && asked.every((word) => ENSEMBLE.test(word)))).map((performer) => ({ ...performer, how: namedBy(text6, [performer.name, ...performer.aliases]) })).sort((a, b) => b.works - a.works || a.name.localeCompare(b.name, "en")) ?? [];
   const playing = performers.filter((performer) => performer.how === "whole");
   if (!playing.length && !whole2.length && !inTitle) playing.push(...performers.filter((performer) => performer.how === "start").slice(0, 2));
-  const asWork = (work) => ({ type: "page", id: `work-${work.id}`, title: work.title, detail: [work.composers.join(", "), plural2(work.recordings, "recording")].filter(Boolean).join(" \xB7 "), page: workPageKey(work.id) });
-  const asComposer = (composer) => ({ type: "page", id: `composer-${composer.id}`, title: composer.name, detail: `Composer \xB7 ${plural2(composer.works, "work")}`, page: composerPageKey(composer.id) });
-  const asPerformer = (performer) => ({ type: "page", id: `performer-${performer.id}`, title: performer.name, detail: [partsOf2(performer), plural2(performer.works, "work")].filter(Boolean).join(" \xB7 "), page: personPageKey(performer.id) });
+  const asWork = (work) => ({ type: "page", id: `work-${work.id}`, title: work.title, detail: [work.composers.join(", "), plural(work.recordings, "recording")].filter(Boolean).join(" \xB7 "), page: workPageKey(work.id) });
+  const asComposer = (composer) => ({ type: "page", id: `composer-${composer.id}`, title: composer.name, detail: `Composer \xB7 ${plural(composer.works, "work")}`, page: composerPageKey(composer.id) });
+  const asPerformer = (performer) => ({ type: "page", id: `performer-${performer.id}`, title: performer.name, detail: [partsOf2(performer), plural(performer.works, "work")].filter(Boolean).join(" \xB7 "), page: personPageKey(performer.id) });
   const titled = works[0] && fold(works[0].title) === fold(text6);
   const start = whole2.length ? [] : composers.filter((composer) => composer.how === "start").slice(0, 2);
   const theirName = new Set(start.flatMap((composer) => words(composer.name)));
@@ -53324,7 +53302,6 @@ var searchContext = (input) => {
   return { ...ctx, resolver: ctx.resolver.inEnglish() };
 };
 var workWriter = (input) => ({ startWorker: () => modelInBackground(makeContext(input)) });
-var plural5 = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
 function requireAdmin(input) {
   if (input.user?.role !== "admin") throw new Error("Only an admin can do this");
 }
@@ -53417,7 +53394,7 @@ var index_default = {
       if (input.payload?.write === true) return { message: await writeFill(makeContext(input), fillIdOf(input.page)), refresh: "page" };
       const request = await planFill(waitingContext(input), fillIdOf(input.page), Date.now() + ACTION_BUDGET_MS);
       if (!request) throw new Error("These lookups are gone. Choose Fill in classical tags again.");
-      const looked = `Looked up ${request.files.length} of ${plural5(request.tracks.length, "track")}.`;
+      const looked = `Looked up ${request.files.length} of ${plural(request.tracks.length, "track")}.`;
       return { message: request.unreachable ? `${looked} MusicBrainz couldn't be reached.` : looked, refresh: "page" };
     },
     async "classical-fill-discard"(input) {
@@ -53442,7 +53419,7 @@ var index_default = {
       await modelJobs(ctx, { budgetMs: ACTION_BUDGET_MS, minPriority: PRIORITY.action, crawl: false });
       modelInBackground(ctx);
       const result = await albumMatchResult(ctx, key);
-      const works = result?.state !== "done" ? "Still looking it up on MusicBrainz in the background: reload it in a few minutes." : result.matched > 0 ? `Matched ${plural5(result.matched, "more work")} from tags, titles and MusicBrainz. Reload the album to see it By work.` : "Reload the album to see it By work. Its tags, titles and MusicBrainz found no more works to group.";
+      const works = result?.state !== "done" ? "Still looking it up on MusicBrainz in the background: reload it in a few minutes." : result.matched > 0 ? `Matched ${plural(result.matched, "more work")} from tags, titles and MusicBrainz. Reload the album to see it By work.` : "Reload the album to see it By work. Its tags, titles and MusicBrainz found no more works to group.";
       const library = canCrawl(ctx) ? "" : " Turn on Aurral API access for the plugin so the rest of the Library is read too.";
       return { message: `Rescanned "${input.album.title}". ${works}${library}`.slice(0, 500) };
     },

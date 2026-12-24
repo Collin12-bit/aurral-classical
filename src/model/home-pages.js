@@ -16,8 +16,9 @@ import { instrumentName } from "./instruments.js";
 import { librarySummary } from "./library-summary.js";
 import { periodKeys, periodName, periodYears, periodsOf } from "./periods.js";
 import { browseComposersPageKey, browseFormPageKey, browseInstrumentPageKey, browsePerformersPageKey, browsePeriodPageKey, composerPageKey, parsePageKey, personPageKey, workPageKey } from "./page-keys.js";
-import { LIMITS, SIZE, compact, fit, leadTrackIds, libraryArtists, listener, pagePictures, plural } from "./work-pages.js";
+import { LIMITS, SIZE, compact, fit, leadTrackIds, libraryArtists, listener, pagePictures } from "./work-pages.js";
 import { reissueState } from "../search/engine.js";
+import { plural } from "../text.js";
 
 const PER_PAGE = LIMITS.items;
 const SHELF = 12;

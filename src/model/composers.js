@@ -6,6 +6,7 @@ import { formOf, isBroad } from "./forms.js";
 import { withScoring } from "./scoring.js";
 import { bareSurname, resolvedName, spellingsAgree } from "./auto-match.js";
 import { DisplayValues } from "./presentation.js";
+import { fromRoman } from "../text.js";
 
 // "In your Library": a recording of the work is on an active, classical
 // track, as the admin page counts them.
@@ -41,9 +42,6 @@ export function readComposer(c, id) {
 
 const strings = (value) => [].concat(value ?? []).filter((entry) => typeof entry === "string" && entry.trim());
 
-const ROMAN = { i: 1, v: 5, x: 10 };
-const romanValue = (text) =>
-  [...text].reduce((sum, letter, at) => sum + (ROMAN[letter] < (ROMAN[text[at + 1]] || 0) ? -ROMAN[letter] : ROMAN[letter]), 0);
 // "op:10:3" as [[10, ""], [3, ""]], "s:241a" as [[241, "a"]], and
 // "hob:xvi:52" as [[16, ""], [52, ""]], to compare number by number.
 const numbersOf = (key) =>
@@ -52,7 +50,7 @@ const numbersOf = (key) =>
     .slice(1)
     .map((part) => {
       const [, digits, roman, rest] = part.match(/^(?:(\d+)|([ivx]+))?(.*)$/);
-      return [digits ? Number(digits) : roman ? romanValue(roman) : Infinity, rest];
+      return [digits ? Number(digits) : roman ? fromRoman(roman) : Infinity, rest];
     });
 function compareNumbers(a, b) {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {

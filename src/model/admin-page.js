@@ -24,6 +24,7 @@ import { clip } from "./presentation.js";
 import { hostHas, workPageKey } from "./page-keys.js";
 import { ALBUM_STATES } from "./admin-changes.js";
 import { LIMITS, listener, pageActions, writeWorkMutation } from "./work-pages.js";
+import { plural } from "../text.js";
 
 export const ADMIN_PAGE = "admin";
 const RECENT = 20;
@@ -35,7 +36,6 @@ const fit = (value, max) => {
 };
 const compact = (object) =>
   Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
-const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
 const day = (ms) => (Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString().slice(0, 10) : undefined);
 
 // Each album's title and artist, as its tracks were read.

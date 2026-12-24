@@ -6,11 +6,10 @@
 // (composer-dates.js).
 import { mergeContributor, resolvedName, spellingsAgree } from "./auto-match.js";
 import { OWNED_WORKS } from "./composers.js";
+import { plainWords } from "../text.js";
 
 export const NAMES_VERSION = "n1";
 
-const fold = (value) =>
-  String(value || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const HAS_ID = "EXISTS(SELECT 1 FROM external_identity a WHERE a.entity_id=e.id AND a.provider='musicbrainz' AND a.record_kind='artist' AND a.state='active')";
 
 // Composers of the Library's works without an ID, whose name (as it is now)
@@ -62,7 +61,7 @@ export function identifyComposers(catalogue, work, entry, actor) {
   let given = 0;
   for (const { id } of composers) {
     const name = String(resolvedName(catalogue, id, "name") || "");
-    const same = artists.filter((artist) => namesOf(artist).some((other) => fold(other) === fold(name) || spellingsAgree(other, name)));
+    const same = artists.filter((artist) => namesOf(artist).some((other) => plainWords(other) === plainWords(name) || spellingsAgree(other, name)));
     if (new Set(same.map((artist) => artist.id)).size === 1 && giveArtistId(catalogue, id, same[0].id, actor, { source: "work", work: entry.id })) given++;
   }
   return given;
@@ -77,7 +76,7 @@ export async function findComposer(mb, name) {
   const quoted = `"${name.replace(/["\\]/g, " ")}"`;
   const answer = await mb.query("artist", { query: `artist:${quoted} OR alias:${quoted}`, limit: 25 });
   if (!answer) return undefined;
-  const exact = (answer.artists || []).filter((artist) => artist.type === "Person" && [artist.name, ...(artist.aliases || []).map((alias) => alias.name)].some((other) => fold(other) === fold(name)));
+  const exact = (answer.artists || []).filter((artist) => artist.type === "Person" && [artist.name, ...(artist.aliases || []).map((alias) => alias.name)].some((other) => plainWords(other) === plainWords(name)));
   const says = (artist) => `${artist.disambiguation || ""} ${(artist.tags || []).map((tag) => tag.name).join(" ")}`;
   const composers = exact.filter((artist) => COMPOSES.test(says(artist)));
   if (composers.length) return composers.length === 1 ? composers[0].id : null;
