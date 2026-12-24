@@ -36,17 +36,8 @@ export async function backupDatabase(db, destination) {
   return destination;
 }
 
-// A full integrity check reads the whole file, seconds on a large library,
-// and each plugin process would pay it on its first request: long enough for
-// that request to time out. Opening never runs it. Migrations and backups
-// check as they always did, and a library scan checks once per process
-// before it writes.
-const verified = new Set();
-export function verifyOnce(db, filename) {
-  if (verified.has(filename)) return;
-  validateDatabase(db);
-  verified.add(filename);
-}
+// A full integrity check reads the whole file, seconds on a large library, so
+// opening never runs it: migrations, backups and a daily check do.
 
 // Upgrades are serialised across every process and worker thread that opens
 // the catalogue: a scan worker, page and search calls and the scheduler can

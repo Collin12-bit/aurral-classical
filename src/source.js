@@ -8,7 +8,7 @@ import path from "node:path";
 import { FAILED_STATES, isSucceeded, OutOfTime, Slskd, Unreachable } from "./slskd.js";
 import { readJson, sleep, withLock, writeJson } from "./store.js";
 import { readTags, writeTags } from "./tags.js";
-import { catalogueNumber, creditString, RELEASE_INC, releaseYear, searchWords, shortWorkTitle, surname, topWork } from "./works.js";
+import { creditString, RELEASE_INC, releaseYear, topWork } from "./works.js";
 import { slskdSettings } from "./settings.js";
 import { GOOD_SCORE, isAmbiguous, rankCandidates, scoreFolder, searchLadder, typedSearch, withLineUp } from "./slskd-ranking.js";
 
@@ -339,25 +339,6 @@ export async function classicalInfo(ctx, recordingId, { albumArtistIds = [], rel
   };
 }
 
-// Search texts, in the order of the v0.2 ladder (slskd-ranking.js).
-export function searchQueries(info, { albumTitle = "" } = {}) {
-  return searchLadder(info, { albumTitle }).map((step) => step.query);
-}
-
-export function performerMatches(folder, info) {
-  const wanted = searchWords(surname(info.performer)).toLowerCase().split(/\s+/).filter(Boolean);
-  if (!wanted.length) return false;
-  const haystack = ` ${searchWords([folder.directory, ...folder.files.map((file) => file.filename)].join(" ")).toLowerCase()} `;
-  return wanted.every((word) => haystack.includes(` ${word} `));
-}
-
-export async function acquisitionIdentity(ctx, track) {
-  const info = await classicalInfo(ctx, track.trackMbid);
-  if (!info) return null;
-  if (!info.performer) return { blocked: true };
-  return { artist: [info.performer.name, info.performer !== info.ensemble && info.ensemble?.name].filter(Boolean).join(" "), aliases: [], requiredTerms: [surname(info.performer)] };
-}
-
 // Runs the ladder one step at a time (slskd runs one search at a time) and
 // stops once a folder lines up and scores GOOD_SCORE. Aurral gives a search
 // call one minute, which also covers the MusicBrainz lookups before and the
@@ -477,7 +458,6 @@ export async function pickEdition(mb, album) {
   const pool = official.length ? official : releases;
   return (pool.find((r) => wanted && count(r) === wanted) ?? (wanted ? null : pool[0]))?.id ?? null;
 }
-export const searchDiagnostics = (ctx) => readJson(path.join(ctx.dataFolder, DIAGNOSTICS), []);
 
 const describe = (candidate) => ({
   username: candidate.username,

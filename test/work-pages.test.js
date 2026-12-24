@@ -15,7 +15,6 @@ import {
   WORK_PAGE_ACTIONS,
 } from "../src/page-actions.js";
 import {
-  LIMITS,
   applyQueuedMutations,
   buildRecordingsPage,
   buildWorkPage,

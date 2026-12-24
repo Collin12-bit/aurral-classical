@@ -26,11 +26,12 @@ import { File } from "node-taglib-sharp";
 import { openCatalogue } from "../../src/model/catalogue.js";
 import { classify } from "../../src/model/reconcile.js";
 import { classificationEvidence } from "../../src/model/classify-evidence.js";
-import { classificationReport, openModelReadOnly } from "../../src/model/classification-report.js";
-import { autoMatchWorks, runModelJobs } from "../../src/model/runtime.js";
+import { classificationReport, openModelReadOnly } from "./classification-report.js";
+import { runModelJobs } from "../../src/model/runtime.js";
+import { matchAlbum } from "./match-album.js";
 import { PRIORITY, requestAlbumScan } from "../../src/model/album-scan.js";
 import { renderAlbumPresentation } from "../../src/model/presentation.js";
-import { acquisitionIdentity } from "../../src/source.js";
+import { classicalInfo } from "../../src/source.js";
 import { makeContext } from "../../src/index.js";
 import { writeTags } from "../../src/tags.js";
 import { FIXTURES, MB, fakeFetch } from "../helpers.js";
@@ -161,7 +162,7 @@ async function scan(ctx) {
   } finally {
     c.close();
   }
-  for (const album of ctx.fixtures) await autoMatchWorks(ctx, ADMIN, album.id);
+  for (const album of ctx.fixtures) await matchAlbum(ctx, ADMIN, album.id);
 }
 
 // --- acquisition: MusicBrainz as the Soulseek source would see each track ----
@@ -205,8 +206,8 @@ export async function acquisition(root, fixtures) {
   const result = new Map();
   for (const album of fixtures)
     for (const track of album.tracks) {
-      const identity = await acquisitionIdentity(ctx, { trackMbid: mbid(trackKey(album, track)), artist: track.artist, title: track.title });
-      result.set(trackKey(album, track), identity == null ? "none" : identity.blocked ? "classical-blocked" : "classical-identity");
+      const info = await classicalInfo(ctx, mbid(trackKey(album, track)));
+      result.set(trackKey(album, track), info == null ? "none" : info.performer ? "classical-identity" : "classical-blocked");
     }
   return result;
 }

@@ -11,7 +11,7 @@ const kinds = new Set([
   "recording",
   "release",
 ]);
-// Credit roles, shared with both editors so they only offer what saves.
+// The roles a credit can have.
 export const CREDIT_ROLES = [
   "composer",
   "soloist",

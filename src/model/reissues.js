@@ -46,13 +46,3 @@ export function linkReissues(c, { albumId = null } = {}) {
   return added;
 }
 
-// An admin's decision that two performances are, or are not, one recording.
-export function unlinkReissue(c, a, b, actor = null) {
-  c.db.prepare("DELETE FROM relation WHERE kind='same_recording' AND ((source_id=? AND target_id=?) OR (source_id=? AND target_id=?))").run(a, b, b, a);
-  c.audit("reissue.unlink", a, { a, b }, actor);
-}
-export function relinkReissue(c, a, b, actor = null) {
-  if (!reissueState(c).linked.has(pair(a, b))) link(c, a, b);
-  c.audit("reissue.link", a, { a, b }, actor);
-}
-

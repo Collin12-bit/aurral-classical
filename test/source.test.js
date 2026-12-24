@@ -6,7 +6,7 @@ import plugin, { makeContext } from "../src/index.js";
 import { readTags } from "../src/tags.js";
 import { OutOfTime, polling, Slskd } from "../src/slskd.js";
 import { searchLadder, scoreFolder } from "../src/slskd-ranking.js";
-import { acquisitionIdentity, betterThan, classicalInfo, fileTier, searchQueries, performerMatches, discardDownload, downloadStatus, groupFolders, KEEP_FREE_BYTES, linesUp, retryCancellations, searchAlbum, searchTrack, trackCandidates } from "../src/source.js";
+import { betterThan, classicalInfo, fileTier, discardDownload, downloadStatus, groupFolders, KEEP_FREE_BYTES, linesUp, retryCancellations, searchAlbum, searchTrack, trackCandidates } from "../src/source.js";
 import { catalogueNumber, shortWorkTitle } from "../src/works.js";
 import { baseSettings, copyFixture, FIXTURES, fakeFetch, json, MB, RECORDING, SLSKD, symphonyEntities, tempFolders } from "./helpers.js";
 
@@ -139,15 +139,12 @@ test("Liszt display credit does not replace Trifonov as acquisition performer", 
   assert.ok(ladder.every((s) => s.step === 5 || !s.query.startsWith("Liszt")));
   assert.equal(ladder[2].query, "Wrong priority conductor Transcendental");
   assert.equal(scoreFolder({ directory: "Liszt - Transcendental Etudes (Horowitz)", files: [] }, info).rejected, "names the composer but none of the performers");
-  assert.equal((await acquisitionIdentity(ctx, { artist: "Franz Liszt", trackMbid: "liszt-recording" })).artist, "Daniil Trifonov");
-  assert.equal(performerMatches({ directory: "Liszt Horowitz", files: [] }, info), false);
-  assert.equal(performerMatches({ directory: "Liszt Trifonov", files: [] }, info), true);
   fields.people.soloists = []; fields.people.conductors = [];
   const unknown = await classicalInfo(ctx, "liszt-recording");
-  assert.deepEqual(searchQueries(unknown), []);
-  assert.deepEqual(await acquisitionIdentity(ctx, { trackMbid: "liszt-recording" }), { blocked: true });
+  assert.equal(unknown.performer, null);
+  assert.deepEqual(searchLadder(unknown), []);
   ctx.resolver.resolve = async () => null;
-  assert.equal(await acquisitionIdentity(ctx, { trackMbid: "rock" }), null);
+  assert.equal(await classicalInfo(ctx, "rock"), null);
 });
 
 test("catalogue numbers and short work titles", () => {

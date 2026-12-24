@@ -27,13 +27,6 @@ export const LOOKUP_VERSION = "p4";
 export const PERFORMERS_PRIORITY = -1;
 const RETRY_MS = 60 * 60 * 1000;
 
-const words = (value) =>
-  String(value || "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
 
 // Each performance's first recording ID (its first realization's first track
 // that has one), where it was never asked about.

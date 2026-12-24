@@ -833,7 +833,6 @@ const SORTS = {
   date: (a, b) => last(a.doc.sort_date, b.doc.sort_date) || byTitle(a, b),
   "date-desc": (a, b) => (a.doc.sort_date && b.doc.sort_date ? b.doc.sort_date.localeCompare(a.doc.sort_date) : last(a.doc.sort_date, b.doc.sort_date)) || byTitle(a, b),
 };
-export const SORT_ORDERS = Object.keys(SORTS);
 
 function emptyResult(q, index, started) {
   return { version: 1, query: String(q), filters: {}, keys: [], total: 0, best: null, sections: [], facets: [], index: { docs: index.docs, rebuilt: index.rebuilt, buildMs: Math.round(index.ms) }, ms: Math.round(performance.now() - started) };

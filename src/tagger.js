@@ -910,28 +910,7 @@ export async function libraryIndex(ctx, budgetMs, { priority = false } = {}) {
   return index ?? (await readJson(indexFile(ctx), {}));
 }
 
-export async function untagFiles(ctx, paths, budgetMs, { priority = false, mode = "restore" } = {}) {
-  const until = Date.now() + budgetMs;
-  const counts = { restored: 0, reconstructed: 0, cleared: 0, unchanged: 0, skipped: 0, left: 0 };
-  const stats = await withTagging(ctx, async (session) => {
-    for (const file of paths) {
-      if (Date.now() > until) {
-        counts.left++;
-        continue;
-      }
-      try {
-        counts[await session.untagFile(file, mode)]++;
-      } catch (error) {
-        ctx.log(`Couldn't remove classical tags from ${file}: ${error.message}`);
-        counts.skipped++;
-      }
-    }
-  }, { priority });
-  return stats ? counts : null;
-}
-
 export const readProcessed = (ctx) => readJson(processedFile(ctx), {});
-export const readIndex = (ctx) => readJson(indexFile(ctx), {});
 
 export function describeStats(stats) {
   if (!stats) return "Another tagging run is in progress";

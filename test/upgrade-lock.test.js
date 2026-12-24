@@ -172,7 +172,7 @@ test("upgrade: history nothing reads is dropped and the file shrinks; what match
   const long = JSON.stringify({ previous: "x".repeat(20_000) });
   db.exec("BEGIN");
   for (let i = 0; i < 1500; i++) add.run("track.reconcile", long);
-  const decisions = ["work.merge", "person.merge", "work.separate_transcriptions", "reissue.unlink", "editor.unassign-album", "metadata.manual", "classification.pin"];
+  const decisions = ["work.merge", "person.merge", "work.separate_transcriptions", "reissue.unlink", "metadata.manual", "classification.pin"];
   for (const action of ["entity.create", "relation.create", "track.create", ...decisions]) add.run(action, "{}");
   db.exec("COMMIT; PRAGMA wal_checkpoint(TRUNCATE)");
   db.close();

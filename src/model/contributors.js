@@ -235,7 +235,7 @@ export function joinTwinNames(c, actor) {
     .prepare("SELECT id,kind FROM entity WHERE kind IN ('person','ensemble') AND deleted_at IS NULL ORDER BY created_at,id")
     .all()
     .map((row) => ({ ...row, name: String(namesOfAll(c, row.kind, "name").get(row.id) ?? "") }));
-  const edited = c.db.prepare("SELECT 1 FROM audit_event WHERE target_id=? AND (action='metadata.manual' OR action LIKE 'editor.%') LIMIT 1");
+  const edited = c.db.prepare("SELECT 1 FROM audit_event WHERE target_id=? AND action='metadata.manual' LIMIT 1");
   const metadata = new Metadata(c);
   let joined = 0;
   for (const person of people) if (NOT_LATIN.test(person.name) && latinName(c, person.id)) person.name = String(resolvedName(c, person.id, "name"));

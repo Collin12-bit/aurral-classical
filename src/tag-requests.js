@@ -81,11 +81,6 @@ function commonValue(files, field) {
   return [...counts].sort((a, b) => b[1] - a[1])[0] || null;
 }
 
-// The newest request for `target` that hasn't been written.
-export function waitingRequest(ctx, target) {
-  return listRequests(ctx).find((request) => request.target === target && request.state === "waiting") || null;
-}
-
 // Plans `mode` ("tag", "restore" or "clear") for `paths`; writes nothing. Past
 // `until` it plans no more files, so there is time to write those it has: at
 // one request a second, a large box set takes longer than an action may.
@@ -223,10 +218,4 @@ export async function applyRequest(ctx, id, actor) {
   request.message = request.mode === "tag" ? `${request.what}: ${describeStats(stats)}`.slice(0, 500) : untagMessage(counts, request.what, request.mode);
   save(ctx, request);
   return { message: request.message };
-}
-
-// Removes a request without writing it.
-export async function discardRequest(ctx, id) {
-  if (!ID.test(String(id || ""))) throw new Error("This tag request is gone.");
-  await fsp.rm(fileOf(ctx, id), { force: true });
 }

@@ -10,7 +10,7 @@ import { autoMatchTaggedWorks, mergeDuplicateAutoWorks, mergeIntoOriginal, catal
 import { originalVersion, topWork } from "../works.js";
 import { ClassicalResolver } from "../resolver.js";
 import { applyQueuedMutations } from "./work-pages.js";
-import { ALBUM_SCAN, PRIORITY, ingestRequests, modelFolder, pendingRequests, queueBackOnline, runAlbumScan, scanRoots } from "./album-scan.js";
+import { ALBUM_SCAN, ingestRequests, modelFolder, pendingRequests, queueBackOnline, runAlbumScan, scanRoots } from "./album-scan.js";
 import { ALBUM_LIST, CRAWL, queueCrawlIfDue, runAlbumList, runCrawl } from "./crawl.js";
 import { IDENTIFY, queueUnanswered, RULES } from "./identify-queue.js";
 import { answered } from "../mb.js";
@@ -64,21 +64,6 @@ export async function modelStatus(ctx) {
   }
 }
 
-// The admin's "Rescan classical works" on one album: an identification job
-// like a scan's, worked on the model worker, so a large album never holds
-// up the plugin's own thread. Its key is new each time, and it goes first.
-export async function queueAlbumMatch(ctx, actor, albumId) {
-  if (actor?.role !== "admin")
-    throw new Error("Automatic work matching requires a current host admin");
-  const catalogue = await openCatalogue(modelFolder(ctx));
-  try {
-    const key = `${IDENTIFY}:${RULES}:manual:${albumId}:${randomUUID()}`;
-    new ModelJobs(catalogue).enqueue(IDENTIFY, key, { albumId: String(albumId), priority: PRIORITY.action }, { maxAttempts: 5 });
-    return key;
-  } finally {
-    catalogue.close();
-  }
-}
 export async function albumMatchResult(ctx, key) {
   const catalogue = await openCatalogue(modelFolder(ctx));
   try {
@@ -727,50 +712,4 @@ async function identify(ctx, hints) {
         .map((rel) => [rel.artist.name, rel.artist.id]),
     ),
   };
-}
-
-export async function autoMatchWorks(ctx, actor, albumId = null) {
-  if (actor?.role !== "admin")
-    throw new Error("Automatic work matching requires a current host admin");
-  const catalogue = await openCatalogue(modelFolder(ctx));
-  try {
-    const local = autoMatchTaggedWorks(catalogue, {
-      albumId,
-      actor: String(actor.id),
-      // Structured classical titles count, as they do after every scan.
-      allowStructuredTitles: true,
-    });
-    const providerMatches = new Map();
-    const rows = catalogue.db
-      .prepare(
-        `SELECT t.id,t.evidence FROM track_link t
-         JOIN classification c ON c.target_id=t.id AND c.state='classical'
-         WHERE t.state='active'
-         AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?
-         AND NOT EXISTS(SELECT 1 FROM segment s JOIN realization_item i ON i.segment_id=s.id WHERE s.track_link_id=t.id)`,
-      )
-      .all(String(albumId));
-    for (const row of rows) {
-      const hints = JSON.parse(row.evidence).hints || {};
-      try {
-        const match = await identifyTrack(ctx, hints);
-        if (match) providerMatches.set(row.id, match);
-      } catch (error) {
-        ctx.log(`Classical work identification skipped: ${error.message}`);
-      }
-    }
-    const provider = autoMatchTaggedWorks(catalogue, {
-      albumId,
-      actor: String(actor.id),
-      allowStructuredTitles: true,
-      providerMatches,
-      settled: true,
-    });
-    return {
-      created: local.created + provider.created,
-      candidates: local.candidates + provider.candidates,
-    };
-  } finally {
-    catalogue.close();
-  }
 }

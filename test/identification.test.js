@@ -110,7 +110,7 @@ test("matching never reads the whole audit log, which grows with every scan", as
   t.after(() => fs.rm(folders.root, { recursive: true, force: true }));
   const c = await openCatalogue(path.join(folders.dataFolder, "model"));
   const plan = (sql) => c.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map((row) => row.detail).join("; ");
-  for (const where of ["action LIKE 'editor.%' AND target_id IN (?,?)", "action IN ('work.merge','person.merge') AND target_id=?"])
+  for (const where of ["action='metadata.manual' AND target_id=?", "action IN ('work.merge','person.merge') AND target_id=?"])
     assert.match(plan(`SELECT 1 FROM audit_event WHERE ${where} LIMIT 1`), /^SEARCH audit_event USING (?:COVERING )?INDEX audit_event_target/);
   c.close();
 });

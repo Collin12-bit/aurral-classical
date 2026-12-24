@@ -38469,7 +38469,7 @@ function latinName(c, id, name = null) {
 }
 function joinTwinNames(c, actor) {
   const people = c.db.prepare("SELECT id,kind FROM entity WHERE kind IN ('person','ensemble') AND deleted_at IS NULL ORDER BY created_at,id").all().map((row3) => ({ ...row3, name: String(namesOfAll(c, row3.kind, "name").get(row3.id) ?? "") }));
-  const edited = c.db.prepare("SELECT 1 FROM audit_event WHERE target_id=? AND (action='metadata.manual' OR action LIKE 'editor.%') LIMIT 1");
+  const edited = c.db.prepare("SELECT 1 FROM audit_event WHERE target_id=? AND action='metadata.manual' LIMIT 1");
   const metadata = new Metadata(c);
   let joined = 0;
   for (const person of people) if (NOT_LATIN.test(person.name) && latinName(c, person.id)) person.name = String(resolvedName(c, person.id, "name"));
@@ -39413,7 +39413,6 @@ var SORTS = {
   date: (a, b) => last(a.doc.sort_date, b.doc.sort_date) || byTitle(a, b),
   "date-desc": (a, b) => (a.doc.sort_date && b.doc.sort_date ? b.doc.sort_date.localeCompare(a.doc.sort_date) : last(a.doc.sort_date, b.doc.sort_date)) || byTitle(a, b)
 };
-var SORT_ORDERS = Object.keys(SORTS);
 function emptyResult(q, index, started) {
   return { version: 1, query: String(q), filters: {}, keys: [], total: 0, best: null, sections: [], facets: [], index: { docs: index.docs, rebuilt: index.rebuilt, buildMs: Math.round(index.ms) }, ms: Math.round(performance.now() - started) };
 }
@@ -39741,7 +39740,7 @@ function ownedCatalogueOwners(prepared2) {
   }
   return result;
 }
-function candidates(catalogue, albumId = null, allowStructuredTitles = false, providerMatches = /* @__PURE__ */ new Map(), explain = null, settled = false) {
+function candidates(catalogue, albumId = null, allowStructuredTitles = false, providerMatches = /* @__PURE__ */ new Map(), settled = false) {
   const rows = catalogue.db.prepare(
     `SELECT t.id,t.instance_id,t.evidence,
         EXISTS(SELECT 1 FROM segment s JOIN realization_item i ON i.segment_id=s.id WHERE s.track_link_id=t.id) AS attached
@@ -39925,13 +39924,8 @@ function candidates(catalogue, albumId = null, allowStructuredTitles = false, pr
     }
     const trackNumber = Number(hints.trackNumber);
     const discNumber = Number(hints.discNumber) || 1;
-    if (!proposal || !composers.length || !Number.isSafeInteger(trackNumber) || trackNumber < 1) {
-      explain?.set(row3.id, {
-        work: proposal?.title ?? null,
-        reason: !proposal ? workHead(hints) ? isCollectionLike(workHead(hints)) ? `WORK tag \u201C${workHead(hints)}\u201D not taken: it names a collection, not one work` : `WORK tag \u201C${workHead(hints)}\u201D not taken: it names no form or catalogue number, and no other track of the album shares it` : "no work named: no WORK or GROUPING tag, and the title names no work" : !composers.length ? credit?.confidence === "medium" ? "composer only guessed from the artist field" : "no composer tag" : "no track number"
-      });
+    if (!proposal || !composers.length || !Number.isSafeInteger(trackNumber) || trackNumber < 1)
       continue;
-    }
     const keyWith = (subjectOf, names = composers) => JSON.stringify([
       row3.instance_id,
       String(row3.evidence.albumId),
@@ -40012,21 +40006,11 @@ function candidates(catalogue, albumId = null, allowStructuredTitles = false, pr
         track.providerMovement = track.providerLeaf = null;
       } else group.lone = true;
     }
-    const reason = group.tracks.every((track) => track.attached) ? "matched" : (
-      // Whole pieces are one track each; anything else needs two movements.
-      group.standalone && group.tracks.length !== 1 ? "several tracks name the same whole piece" : (
-        // One piece of a set ("Prelude, Op. 11, No. 8" in "24 Preludes,
-        // Op. 11") is a whole piece; one movement of a symphony is not.
-        !group.standalone && group.tracks.length < 2 && !catalogueSet(group.work) && !group.excerpt && !group.lone ? "only one track of a work with movements on this album" : new Set(positions).size !== positions.length ? "two tracks share a disc and track number" : (
-          // MusicBrainz telling four "Promenade"s apart tells them apart.
-          !group.untitled && new Set(group.tracks.map(pieceName)).size !== group.tracks.length && !returnsAtEnd(group.tracks) && !saidAgain(group.tracks) ? "two tracks share a title" : null
-        )
-      )
-    );
-    if (explain)
-      for (const track of group.tracks)
-        explain.set(track.id, { work: group.work, evidence: group.evidence, reason: reason ?? "matches when Auto-match runs" });
-    return !reason;
+    if (group.tracks.every((track) => track.attached)) return false;
+    if (group.standalone && group.tracks.length !== 1) return false;
+    if (!group.standalone && group.tracks.length < 2 && !catalogueSet(group.work) && !group.excerpt && !group.lone) return false;
+    if (new Set(positions).size !== positions.length) return false;
+    return Boolean(group.untitled) || new Set(group.tracks.map(pieceName)).size === group.tracks.length || returnsAtEnd(group.tracks) || saidAgain(group.tracks);
   });
 }
 function mergeCompletions(groups) {
@@ -40769,7 +40753,7 @@ function extendRealization(catalogue, group, actor, people) {
        JOIN segment s ON s.id=i.segment_id JOIN realization r ON r.id=i.realization_id
        WHERE s.track_link_id IN (${attached.map(() => "?").join(",")})`
   ).all(...attached.map((track) => track.id));
-  const rest = group.tracks.filter((track) => !track.attached && !trackUnassignedByAdmin(catalogue, track.id));
+  const rest = group.tracks.filter((track) => !track.attached);
   if (found.length > 1 && rest.length && rest.every((track) => track.settled))
     return createGroup(catalogue, { ...group, key: JSON.stringify([...JSON.parse(group.key), "rest"]), legacyKey: null, spellingKeys: [], tracks: rest, lone: rest.length === 1 }, actor, people);
   if (found.length !== 1) return false;
@@ -40787,7 +40771,7 @@ function extendRealization(catalogue, group, actor, people) {
     const held2 = new Set(
       catalogue.db.prepare("SELECT movement_id FROM realization_item WHERE realization_id=?").all(realization.id).map((row3) => row3.movement_id)
     );
-    const pending2 = ordered.filter((track) => !track.attached && !trackUnassignedByAdmin(catalogue, track.id));
+    const pending2 = ordered.filter((track) => !track.attached);
     if (!pending2.length) return false;
     const eligible = new Set(pending2.map((track) => track.id));
     const existingMovement = (section, used) => {
@@ -40799,7 +40783,7 @@ function extendRealization(catalogue, group, actor, people) {
       return sameName2.length === 1 ? sameName2[0] : sameName2.find((m) => parts.index && (m.index ?? m.position) === parts.index);
     };
     const workIds = [realization.work_id, ...workMovements(catalogue, realization.work_id).map((m) => m.id)];
-    if (pending2.length && (editedInEditor(catalogue, workIds) || hasManualEdits(catalogue, workIds))) {
+    if (pending2.length && hasManualEdits(catalogue, workIds)) {
       const reserved = new Set(held2);
       for (const track of pending2) {
         const named = movementTitle({ title: track.parsedTitle, work: track.evidence.hints?.work }, workTitle2);
@@ -40852,20 +40836,6 @@ function extendRealization(catalogue, group, actor, people) {
     );
     return added > 0;
   });
-}
-function trackUnassignedByAdmin(catalogue, track) {
-  return catalogue.db.prepare(`SELECT a.action FROM audit_event a
-    WHERE a.action IN ('editor.unassign-tracks','editor.assign-album')
-      AND EXISTS (SELECT 1 FROM json_each(a.data, '$.values.tracks') t
-        WHERE t.value=? AND (a.action='editor.unassign-tracks'
-          OR coalesce(json_extract(a.data, '$.values.mapping[' || t.key || ']'), '') != ''))
-    ORDER BY a.id DESC LIMIT 1`).get(track)?.action === "editor.unassign-tracks";
-}
-function unassignedByAdmin(catalogue, work, albumId) {
-  return catalogue.db.prepare(
-    `SELECT action FROM audit_event WHERE target_id=? AND action IN ('editor.unassign-album','editor.assign-album')
-         AND CAST(json_extract(data,'$.values.albumId') AS TEXT)=? ORDER BY id DESC LIMIT 1`
-  ).get(work, String(albumId))?.action === "editor.unassign-album";
 }
 function madeBeforeSuffixes(catalogue, group) {
   if (!group.legacyKey) return false;
@@ -41014,7 +40984,6 @@ function createGroup(catalogue, group, actor, index) {
         group.lone = true;
       }
     }
-    if (work && unassignedByAdmin(catalogue, work, group.albumId)) return false;
     if (work) {
       let existing = workMovements(catalogue, work);
       if (existing.some(combined) && splitCombinedMovements(catalogue, work, actor)) existing = workMovements(catalogue, work);
@@ -41048,7 +41017,7 @@ function createGroup(catalogue, group, actor, index) {
       if (!movements && existing.length && group.excerpt && !excerpts) movements = place2();
       if (!movements && existing.length) {
         const ids = [work, ...existing.map((movement) => movement.id)];
-        if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) return false;
+        if (hasManualEdits(catalogue, ids)) return false;
         movements = existing.length === ordered.length && ordered.every((track, i) => sharesWord(track.movementTitle || track.parsedTitle, existing[i].title)) ? existing.map((movement) => movement.id) : mapVariations(existing, ordered) || ordered.map(() => null);
       }
       ordered.forEach((track, i) => typeof movements?.[i] === "string" && recordLeaf(catalogue, movements[i], track.providerLeaf));
@@ -41202,7 +41171,7 @@ function releaseRangeWorks(catalogue, { actor = null } = {}) {
     if (again2) continue;
     const ids = [id, ...workMovements(catalogue, id).map((m) => m.id)];
     const madeByMatching = db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(id);
-    if (!madeByMatching || editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    if (!madeByMatching || hasManualEdits(catalogue, ids)) continue;
     transaction(db, () => {
       const items = db.prepare("SELECT i.id FROM realization_item i JOIN realization r ON r.id=i.realization_id WHERE r.work_id=?").all(id);
       for (const item of items) catalogue.detachItem(item.id, { dropRecording: true });
@@ -41324,7 +41293,7 @@ function expandIncompleteWork(catalogue, metadata, work, existing, ordered, setS
   if (ordered.length <= existing.length || ordered.some((track) => sectionTitles(track.movementTitle).length > 1)) return null;
   const ids = [work, ...existing.map((m) => m.id)];
   const madeByMatching = catalogue.db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(work);
-  if (!madeByMatching || editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) return null;
+  if (!madeByMatching || hasManualEdits(catalogue, ids)) return null;
   const used = /* @__PURE__ */ new Set();
   const mapped = ordered.map((track) => {
     const leaf = movementWithLeaf(catalogue, work, track.providerLeaf);
@@ -41388,7 +41357,7 @@ function splitCombinedMovements(catalogue, work, actor = null) {
   if (!existing.some(combined)) return false;
   const ids = [work, ...existing.map((m) => m.id)];
   const madeByMatching = db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(work);
-  if (!madeByMatching || editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) return false;
+  if (!madeByMatching || hasManualEdits(catalogue, ids)) return false;
   const workTitle2 = resolvedName(catalogue, work, "title") || "";
   const setSubject = catalogueSubject(workTitle2);
   const realizations = db.prepare("SELECT id,performance_work_id FROM realization WHERE work_id=? ORDER BY rowid").all(work);
@@ -41455,7 +41424,7 @@ function splitCombinedMovements(catalogue, work, actor = null) {
 function foldRepeatedMovements(catalogue, work, existing, setSubject, actor) {
   const ids = [work, ...existing.map((m) => m.id)];
   const madeByMatching = catalogue.db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(work);
-  if (!madeByMatching || editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) return false;
+  if (!madeByMatching || hasManualEdits(catalogue, ids)) return false;
   const tokens = (text6) => words3(text6).split(" ").filter(Boolean);
   const within = (short, long) => {
     const rest = [...long];
@@ -41559,15 +41528,6 @@ function foldRepeatedMovements(catalogue, work, existing, setSubject, actor) {
     catalogue.audit("work.fold_movements", work, { from: existing.length, to: existing.length - pairs.length, split: Boolean(split) }, actor);
   });
   return true;
-}
-var PLACEMENT_ACTIONS = ["open", "choose-album-work", "assign-album", "unassign-album", "resolve-review", "classification", "set-classification"].map((a) => `editor.${a}`);
-function editedInEditor(catalogue, ids) {
-  return Boolean(
-    catalogue.db.prepare(
-      `SELECT 1 FROM audit_event WHERE action LIKE 'editor.%' AND action NOT IN (${PLACEMENT_ACTIONS.map(() => "?").join(",")})
-         AND target_id IN (${ids.map(() => "?").join(",")}) LIMIT 1`
-    ).get(...PLACEMENT_ACTIONS, ...ids)
-  );
 }
 var hasManualEdits = (catalogue, ids) => ids.some(
   (id) => catalogue.db.prepare(
@@ -41745,7 +41705,7 @@ function mergeMapping(catalogue, keep, drop, addMissing, loose = false) {
 function mergeIntoOriginal(catalogue, keep, drop, actor, { addMissing = false } = {}) {
   const auto = (id) => {
     const ids = [id, ...workMovements(catalogue, id).map((m) => m.id)];
-    return Boolean(catalogue.db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(id)) && !editedInEditor(catalogue, ids) && !hasManualEdits(catalogue, ids);
+    return Boolean(catalogue.db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(id)) && !hasManualEdits(catalogue, ids);
   };
   if (keep === drop || !auto(keep) || !auto(drop)) return false;
   return Boolean(mergeWork(catalogue, keep, drop, actor, { addMissing }));
@@ -41877,7 +41837,7 @@ function mergeSubtitledWorks(catalogue, actor) {
   const recordings = (id) => db.prepare("SELECT count(*) AS n FROM realization WHERE work_id=?").get(id).n;
   const auto = (id) => {
     const ids = [id, ...workMovements(catalogue, id).map((m) => m.id)];
-    return !editedInEditor(catalogue, ids) && !hasManualEdits(catalogue, ids);
+    return !hasManualEdits(catalogue, ids);
   };
   let merged = 0;
   for (const entries of groups.values()) {
@@ -41978,7 +41938,7 @@ function mergeTwinWorks(catalogue, albumId, actor) {
   };
   const auto = (id) => {
     const ids = [id, ...movements(id).map((m) => m.id)];
-    return !editedInEditor(catalogue, ids) && !hasManualEdits(catalogue, ids);
+    return !hasManualEdits(catalogue, ids);
   };
   const artistsOf = prepared(
     db,
@@ -42268,7 +42228,7 @@ function repairStrayTracks(catalogue, albumId, actor, strays) {
     if (!items.length || !beside || items.some((item) => item.work === beside.work)) continue;
     const works = [.../* @__PURE__ */ new Set([beside.work, ...items.map((item) => item.work)])];
     const ids = works.flatMap((work) => [work, ...workMovements(catalogue, work).map((m) => m.id)]);
-    if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    if (hasManualEdits(catalogue, ids)) continue;
     transaction(db, () => {
       for (const item of items) catalogue.detachItem(item.id, { dropRecording: true });
       if (!placed.get(beside.realization)) {
@@ -42297,7 +42257,7 @@ function placeVariations(catalogue, albumId, actor, strays) {
   for (const { id, work, pw } of recordings) {
     const movements = workMovements(catalogue, work);
     const ids = [work, ...movements.map((m) => m.id)];
-    if (!movements.length || editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    if (!movements.length || hasManualEdits(catalogue, ids)) continue;
     const title = String(resolvedName(catalogue, work, "title") || "");
     const items = db.prepare(
       `SELECT i.id,i.segment_id AS segment,t.id AS track,t.evidence FROM realization_item i JOIN segment s ON s.id=i.segment_id
@@ -42349,13 +42309,11 @@ function repairSiblingJoins(catalogue, albumId, actor) {
     const subject = catalogueSubject(String(resolvedName(catalogue, work, "title") || ""));
     if (!subject) continue;
     const ids = [work, ...workMovements(catalogue, work).map((m) => m.id)];
-    if (hasManualEdits(catalogue, ids) || editedInEditor(catalogue, ids)) continue;
+    if (hasManualEdits(catalogue, ids)) continue;
     const items = db.prepare(
       `SELECT i.id,i.movement_id,t.id AS track,t.evidence FROM realization_item i JOIN realization r ON r.id=i.realization_id
          JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id WHERE r.work_id=?`
-    ).all(work).map((item) => ({ ...item, evidence: JSON.parse(item.evidence) })).map((item) => ({ ...item, own: trackSubject(item.evidence.hints || {}) })).filter((item) => item.own && provablyDifferent(item.own, subject)).filter((item) => mistypedNumber(catalogue, index ??= catalogueIndex(catalogue), withoutComposer(item.evidence.hints.title, item.evidence.hints.composer), composerNames(catalogue, work)) !== work).filter((item) => !strayWorkTags(albumTracks(catalogue, item.evidence.albumId)).has(item.track)).filter(
-      (item) => !db.prepare(`SELECT 1 FROM audit_event WHERE target_id=? AND action='editor.assign-album' AND CAST(json_extract(data,'$.values.albumId') AS TEXT)=?`).get(work, String(item.evidence.albumId))
-    );
+    ).all(work).map((item) => ({ ...item, evidence: JSON.parse(item.evidence) })).map((item) => ({ ...item, own: trackSubject(item.evidence.hints || {}) })).filter((item) => item.own && provablyDifferent(item.own, subject)).filter((item) => mistypedNumber(catalogue, index ??= catalogueIndex(catalogue), withoutComposer(item.evidence.hints.title, item.evidence.hints.composer), composerNames(catalogue, work)) !== work).filter((item) => !strayWorkTags(albumTracks(catalogue, item.evidence.albumId)).has(item.track));
     if (!items.length) continue;
     transaction(db, () => {
       for (const item of items) catalogue.detachItem(item.id, { dropRecording: true });
@@ -42397,7 +42355,7 @@ function repairCatalogueOwners(catalogue, albumId, actor, { rejoin = false } = {
     if (!owners.length || owners.filter(Boolean).length * 2 <= owners.length) continue;
     const ids = [id, ...workMovements(catalogue, id).map((m) => m.id)];
     if (!db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(id)) continue;
-    if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    if (hasManualEdits(catalogue, ids)) continue;
     const counts = /* @__PURE__ */ new Map();
     for (const name of owners.filter(Boolean)) counts.set(name, (counts.get(name) || 0) + 1);
     const owner = [...counts].sort((a, b) => b[1] - a[1])[0][0];
@@ -42477,7 +42435,7 @@ function repairMisreadNumbers(catalogue, albumId, actor) {
   });
   for (const [work, tracks] of Map.groupBy(wrong, (item) => item.work)) {
     const ids = [work, ...workMovements(catalogue, work).map((m) => m.id)];
-    if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    if (hasManualEdits(catalogue, ids)) continue;
     takeOut(catalogue, work, tracks, "work.repair_misread_number", albumId, actor);
   }
 }
@@ -42551,7 +42509,7 @@ function separateArrangements(catalogue, albumId, actor) {
   for (const work of new Set([...notes.keys()].flatMap((track) => workOf.all(track).map((row3) => row3.id)))) {
     const title = String(resolvedName(catalogue, work, "title") || "");
     const ids = [work, ...workMovements(catalogue, work).map((m) => m.id)];
-    if (ARRANGEMENT.test(title) || editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    if (ARRANGEMENT.test(title) || hasManualEdits(catalogue, ids)) continue;
     const items = itemsOf.all(work);
     const [note] = items.map((item) => notes.get(item.track)).filter(Boolean);
     const own = items.filter((item) => notes.has(item.track));
@@ -42588,14 +42546,14 @@ function separateTranscriptions(catalogue, albumId, actor) {
     const stray = items.filter((item) => (versions.has(item) || transcribed(item.hints, title, composers) || playsOriginal(item, title, composers, workIdsOf)) && !picked.get(item.realization, item.realization));
     if (!stray.length) continue;
     const ids = [work, ...workMovements(catalogue, work).map((m) => m.id)];
-    if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    if (hasManualEdits(catalogue, ids)) continue;
     takeOut(catalogue, work, stray, "work.separate_transcriptions", albumId, actor);
     taken += stray.length;
   }
   const albumWorks = db.prepare("SELECT state,json_extract(evidence,'$.providerWorkId') AS id FROM external_identity WHERE entity_id=? AND record_kind='album-work'");
   const separated = db.prepare("SELECT 1 FROM audit_event WHERE target_id=? AND action='work.separate_transcriptions' LIMIT 1");
   for (const work of new Set(rows.map((row3) => row3.work))) {
-    if (!separated.get(work) || editedInEditor(catalogue, [work]) || hasManualEdits(catalogue, [work])) continue;
+    if (!separated.get(work) || hasManualEdits(catalogue, [work])) continue;
     const composers = composerNames(catalogue, work);
     const parts = String(resolvedName(catalogue, work, "title") || "").split(/,\s+/);
     const titles = tracksOf2.all(work).map((row3) => words3(JSON.parse(row3.evidence).hints?.title));
@@ -42763,7 +42721,7 @@ function joinSplitRecordings(catalogue, albumId, actor) {
     const performances = new Map(items.map((item) => [item.realization, performanceOf.get(item.pw)?.source_id]));
     if ([...performances.values()].some((id) => !id || favourite.get(id))) continue;
     const ids = [work, ...workMovements(catalogue, work).map((m) => m.id)];
-    if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    if (hasManualEdits(catalogue, ids)) continue;
     const target = ordered[0].realization;
     const targetPw = ordered[0].pw;
     const targetPerformance = performances.get(target);
@@ -42855,7 +42813,7 @@ function joinSiblingRuns(catalogue, albumId, actor) {
       const performances = new Map(run.map((item) => [item.realization, performanceOf.get(item.pw)?.source_id]));
       if (others.some((id) => !performances.get(id) || favourite.get(performances.get(id)))) continue;
       const ids = works.flatMap((id) => [id, ...workMovements(catalogue, id).map((m) => m.id)]);
-      if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+      if (hasManualEdits(catalogue, ids)) continue;
       const targetPw = run.find((item) => item.realization === target).pw;
       const now = Date.now();
       transaction(db, () => {
@@ -43194,7 +43152,7 @@ function chooseWork(catalogue, known2, group, actor, index) {
   const db = catalogue.db;
   const movementCount = (id) => workMovements(catalogue, id).length;
   const recordings = (id) => db.prepare("SELECT count(*) AS n FROM realization WHERE work_id=?").get(id).n;
-  const auto = (id) => Boolean(db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(id)) && !editedInEditor(catalogue, [id, ...workMovements(catalogue, id).map((m) => m.id)]) && !hasManualEdits(catalogue, [id, ...workMovements(catalogue, id).map((m) => m.id)]);
+  const auto = (id) => Boolean(db.prepare("SELECT 1 FROM external_identity WHERE entity_id=? AND record_kind='album-work'").get(id)) && !hasManualEdits(catalogue, [id, ...workMovements(catalogue, id).map((m) => m.id)]);
   let left = [...known2].sort((a, b) => movementCount(b) - movementCount(a) || recordings(b) - recordings(a));
   const keep = left[0];
   for (const other of left.slice(1))
@@ -43356,7 +43314,7 @@ function joinSplitAlbums(catalogue, albumId, actor) {
         if (isCollectionLike(title) || !MULTI_MOVEMENT.test(title) && !partsNotTakes(run)) continue;
         if (movements.length && run.length > movements.length) continue;
       } else if (new Set(placed.map((item) => item.movement_id)).size !== placed.length || placed.length !== run.length && different !== titles.size) continue;
-      if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+      if (hasManualEdits(catalogue, ids)) continue;
       const performances = new Map(run.map((item) => [item.realization, performanceOf.get(item.pw).source_id]));
       const picks = realizations.filter((id) => chosen.get(id, id, performances.get(id)));
       if (picks.length > 1) continue;
@@ -43403,7 +43361,7 @@ function tidyTitles(catalogue, albumId) {
   for (const { id } of works) {
     const movements = workMovements(catalogue, id);
     const title = resolvedName(catalogue, id, "title");
-    if (typeof title !== "string" || editedInEditor(catalogue, [id])) continue;
+    if (typeof title !== "string") continue;
     const name = wholeWorkName(title);
     if (name !== title && !hasManualEdits(catalogue, [id])) metadata.derived(id, "title", name);
     for (const movement of movements) {
@@ -43510,7 +43468,7 @@ function tidyMovements(catalogue, albumId, actor) {
   for (const work of works) {
     let movements = workMovements(catalogue, work);
     const ids = [work, ...movements.map((m) => m.id)];
-    if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    if (hasManualEdits(catalogue, ids)) continue;
     const title = String(resolvedName(catalogue, work, "title") || "");
     const setSubject = catalogueSubject(title);
     const numberOf2 = (m) => m.index ?? movementPiece(m, setSubject);
@@ -43647,7 +43605,6 @@ function autoMatchTaggedWorks(catalogue, {
     albumId,
     allowStructuredTitles,
     providerMatches,
-    null,
     settled
   );
   repairMergedIdentities(catalogue);
@@ -43896,7 +43853,7 @@ function pieceGroups(c, album, following) {
     items: items.map(({ position, ...item }) => item),
     movementCount: items.length
     // Changed from the aurral-classical branch: no "Not matched to a work"
-    // note, which pointed to the editor; this plugin has none.
+    // note.
   }));
 }
 function compareAlbumGroups(a, b) {
@@ -46893,8 +46850,7 @@ function repairRetaggedLinks(c, snapshot) {
   }
   const dirty = (ids) => {
     const marks = ids.map(() => "?").join(",");
-    return db.prepare(`SELECT 1 FROM assertion WHERE target_id IN (${marks}) AND source='manual' LIMIT 1`).get(...ids) || db.prepare(`SELECT 1 FROM pinned_override WHERE target_id IN (${marks}) LIMIT 1`).get(...ids) || db.prepare(`SELECT 1 FROM classification WHERE target_id IN (${marks}) AND pinned=1 LIMIT 1`).get(...ids) || db.prepare(`SELECT 1 FROM audit_event WHERE target_id IN (${marks}) AND action LIKE 'editor.%'
-        AND action NOT IN ('editor.open','editor.move-tracks-open','editor.choose-album-work','editor.bulk-edit-open','editor.new-album-work') LIMIT 1`).get(...ids);
+    return db.prepare(`SELECT 1 FROM assertion WHERE target_id IN (${marks}) AND source='manual' LIMIT 1`).get(...ids) || db.prepare(`SELECT 1 FROM pinned_override WHERE target_id IN (${marks}) LIMIT 1`).get(...ids) || db.prepare(`SELECT 1 FROM classification WHERE target_id IN (${marks}) AND pinned=1 LIMIT 1`).get(...ids);
   };
   const isPlaced = (id) => db.prepare(`SELECT 1 FROM segment s JOIN realization_item i ON i.segment_id=s.id
     WHERE s.track_link_id=? LIMIT 1`).get(id);
@@ -46928,10 +46884,6 @@ function repairRetaggedLinks(c, snapshot) {
     const originals = new Set(oldItems.flatMap((i) => [i.movement_id, i.performance_id]).filter(Boolean));
     const ids = [.../* @__PURE__ */ new Set([newer.id, ...newItems.flatMap((i) => [i.movement_id, i.performance_id, i.recording_id]).filter((id) => id && !originals.has(id))])];
     if (dirty(ids)) return false;
-    if (newItems.some((i) => db.prepare(`SELECT 1 FROM audit_event WHERE target_id=? AND created_at>=?
-      AND action IN ('editor.move-movement','editor.set-movement-order','editor.reorder-movements','editor.add-movement','editor.delete-movement') LIMIT 1`).get(i.work_id, newer.created_at))) return false;
-    if (db.prepare(`SELECT 1 FROM audit_event a,json_each(a.data,'$.values.tracks') t
-      WHERE a.action IN ('editor.assign-album','editor.unassign-tracks','editor.create-work-from-album') AND t.value=? LIMIT 1`).get(newer.id)) return false;
     if (newItems.some((i) => !oldItems.some((o) => o.work_id === i.work_id))) return false;
     const oldRealizations = new Set(oldItems.map((i) => i.realization_id));
     if (newItems.some((i) => !oldRealizations.has(i.realization_id) && (db.prepare("SELECT 1 FROM user_work_state WHERE picked_realization_id=?").get(i.realization_id) || db.prepare("SELECT 1 FROM admin_work_pick WHERE realization_id=?").get(i.realization_id)))) return false;
@@ -50358,7 +50310,6 @@ function readWork(c, workId, user) {
       key: one(field(workId, "key")),
       form: one(field(workId, "form"))
     }),
-    date: one(field(workId, "date")),
     // The catalogue's own, else the composer's.
     period: one(field(workId, "period")) || periodsOf(composer && readComposer(c, composer.id) || {}).map(periodName).join(", "),
     related: relatedWorks(c, metadata, workId, data.work.credits)
@@ -50713,7 +50664,6 @@ function buildWorkPage(data, user, { actions = /* @__PURE__ */ new Set() } = {})
       [
         work.nickname && !words5(work.title).includes(words5(work.nickname)) && `\u201C${work.nickname}\u201D`,
         catalogue,
-        fit(data.date, 40),
         ctx.movements > 1 ? plural2(ctx.movements, "movement") : null
       ].filter(Boolean).join(" \xB7 "),
       SIZE.headerDetail
@@ -50996,7 +50946,6 @@ function buildAboutPage(data, user) {
   const { introduction } = data;
   const facts = [
     ["Catalogue", data.catalogue?.join(", ")],
-    ["Composed", data.date],
     ["Key", data.key],
     ["Form", data.form],
     ["Period", data.period],

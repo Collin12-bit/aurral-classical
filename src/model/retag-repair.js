@@ -72,9 +72,7 @@ export function repairRetaggedLinks(c, snapshot) {
     const marks = ids.map(() => "?").join(",");
     return db.prepare(`SELECT 1 FROM assertion WHERE target_id IN (${marks}) AND source='manual' LIMIT 1`).get(...ids) ||
       db.prepare(`SELECT 1 FROM pinned_override WHERE target_id IN (${marks}) LIMIT 1`).get(...ids) ||
-      db.prepare(`SELECT 1 FROM classification WHERE target_id IN (${marks}) AND pinned=1 LIMIT 1`).get(...ids) ||
-      db.prepare(`SELECT 1 FROM audit_event WHERE target_id IN (${marks}) AND action LIKE 'editor.%'
-        AND action NOT IN ('editor.open','editor.move-tracks-open','editor.choose-album-work','editor.bulk-edit-open','editor.new-album-work') LIMIT 1`).get(...ids);
+      db.prepare(`SELECT 1 FROM classification WHERE target_id IN (${marks}) AND pinned=1 LIMIT 1`).get(...ids);
   };
   // Old links claiming the same file (the 2.x link and the copy a 3.0 scan
   // made of it): the one placed in a work takes it and the rest retire.
@@ -111,10 +109,6 @@ export function repairRetaggedLinks(c, snapshot) {
     const originals = new Set(oldItems.flatMap((i) => [i.movement_id, i.performance_id]).filter(Boolean));
     const ids = [...new Set([newer.id, ...newItems.flatMap((i) => [i.movement_id,i.performance_id,i.recording_id]).filter((id) => id && !originals.has(id))])];
     if (dirty(ids)) return false;
-    if (newItems.some((i) => db.prepare(`SELECT 1 FROM audit_event WHERE target_id=? AND created_at>=?
-      AND action IN ('editor.move-movement','editor.set-movement-order','editor.reorder-movements','editor.add-movement','editor.delete-movement') LIMIT 1`).get(i.work_id, newer.created_at))) return false;
-    if (db.prepare(`SELECT 1 FROM audit_event a,json_each(a.data,'$.values.tracks') t
-      WHERE a.action IN ('editor.assign-album','editor.unassign-tracks','editor.create-work-from-album') AND t.value=? LIMIT 1`).get(newer.id)) return false;
     if (newItems.some((i) => !oldItems.some((o) => o.work_id === i.work_id))) return false;
     const oldRealizations = new Set(oldItems.map((i) => i.realization_id));
     if (newItems.some((i) => !oldRealizations.has(i.realization_id) &&

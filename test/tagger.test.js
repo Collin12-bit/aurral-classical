@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { File, TagTypes, Id3v2UserTextInformationFrame } from "node-taglib-sharp";
+import { File, TagTypes } from "node-taglib-sharp";
 import plugin, { makeContext, waitForBackgroundTagging, waitForScheduledTagging } from "../src/index.js";
 import { DEFAULT_ORDER, ROLES } from "../src/roles.js";
 import { parseOrder, separatorFrom } from "../src/settings.js";

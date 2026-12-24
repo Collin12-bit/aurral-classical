@@ -999,9 +999,7 @@ test("matching: the works the first 1.0.27 audit left are repaired; works MusicB
   const track = (core) => c.db.prepare("SELECT id FROM track_link WHERE core_id=?").get(core).id;
   const groups = (albumId) => renderAlbumPresentation(c, albumId).groups.map((group) => [group.title, group.workId, group.items.map((item) => item.title)]);
   for (const albumId of ["ampico", "valses", "fiancee"]) match(albumId);
-  // The editor's album choice on op. 39.
   const [[, etudes]] = groups("ampico");
-  c.audit("editor.choose-album-work", etudes, { values: { albumId: "fantasia", work: etudes } }, "1");
   // One work of four valses, as the real tracks (no GROUPING) now read.
   const [[, valse2, rows]] = groups("valses");
   assert.equal(rows.length, 4);
@@ -1025,7 +1023,7 @@ test("matching: the works the first 1.0.27 audit left are repaired; works MusicB
   });
 
   autoMatchTaggedWorks(c, { actor: "model-scan", allowStructuredTitles: true });
-  // Op. 39 took the fuller album despite the album choice.
+  // Op. 39 took the fuller album.
   assert.deepEqual(groups("lugansky").map(([, work, items]) => [work, items.length]), [[etudes, 9]]);
   // Each valse is its own work; No. 2 keeps its work, with only its movement.
   const valseWorks = groups("valses");
@@ -1882,11 +1880,6 @@ test("L4: a free-text WORK tag shared by tracks of one album makes the work; one
   assert.equal(new Metadata(c).resolve(works[0], "title").value, "Má vlast");
   assert.deepEqual(workMovementTitles(c, works[0]), ["Vyšehrad", "Vltava", "Šárka"]);
   assert.deepEqual(renderAlbumPresentation(c, "vlast").groups.map((group) => [group.title, group.items.length]), [["Má vlast", 3]]);
-  // The dry run says why the lone WORK tag and the collection weren't taken.
-  const { explainMatching } = await import("../src/model/auto-match.js");
-  const reasons = (albumId) => [...new Set([...explainMatching(c, albumId).values()].map((row) => row.reason))];
-  assert.deepEqual(reasons("single"), ["WORK tag “Bohemian Dances” not taken: it names no form or catalogue number, and no other track of the album shares it"]);
-  assert.deepEqual(reasons("songs"), ["WORK tag “Spanish Songs” not taken: it names a collection, not one work"]);
 });
 
 test("L5: two TWV 55 suites on one album are two works, and an old join of them comes apart", async (t) => {

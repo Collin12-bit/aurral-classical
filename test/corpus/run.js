@@ -7,7 +7,7 @@ import path from "node:path";
 import { openCatalogue } from "../../src/model/catalogue.js";
 import { reconcile, classify } from "../../src/model/reconcile.js";
 import { autoMatchTaggedWorks } from "../../src/model/auto-match.js";
-import { autoMatchWorks } from "../../src/model/runtime.js";
+import { matchAlbum } from "./match-album.js";
 import { renderAlbumPresentation } from "../../src/model/presentation.js";
 
 export const trackId = (album, track) => `${album.id}-${track.disc}-${track.number}`;
@@ -112,7 +112,7 @@ export async function runCorpus(albums, { heldBack = [] } = {}) {
     }
     const ctx = { dataFolder, libraryFolder: root, log: () => {}, ...musicbrainz(albums) };
     const matchAll = async () => {
-      for (const album of albums) await autoMatchWorks(ctx, { id: 1, role: "admin" }, album.id);
+      for (const album of albums) await matchAlbum(ctx, { id: 1, role: "admin" }, album.id);
     };
     await matchAll();
     if (heldBack.length) {

@@ -26,8 +26,6 @@ export function useOwnCredit(settings) {
   current = describe(settings);
 }
 
-export const ownCredit = () => current;
-
 // The names a credit lists, split at the plugin's separator as well as at
 // the ones other taggers use (";", a spaced dash).
 export function creditParts(artist, generic) {

@@ -200,7 +200,6 @@ export function readWork(c, workId, user) {
       key: one(field(workId, "key")),
       form: one(field(workId, "form")),
     }),
-    date: one(field(workId, "date")),
     // The catalogue's own, else the composer's.
     period:
       one(field(workId, "period")) ||
@@ -705,7 +704,6 @@ export function buildWorkPage(data, user, { actions = new Set() } = {}) {
           !words(work.title).includes(words(work.nickname)) &&
           `“${work.nickname}”`,
         catalogue,
-        fit(data.date, 40),
         ctx.movements > 1 ? plural(ctx.movements, "movement") : null,
       ]
         .filter(Boolean)
@@ -1089,7 +1087,6 @@ export function buildAboutPage(data, user) {
   const { introduction } = data;
   const facts = [
     ["Catalogue", data.catalogue?.join(", ")],
-    ["Composed", data.date],
     ["Key", data.key],
     ["Form", data.form],
     ["Period", data.period],

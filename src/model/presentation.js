@@ -280,7 +280,7 @@ function pieceGroups(c, album, following) {
     items: items.map(({ position, ...item }) => item),
     movementCount: items.length,
     // Changed from the aurral-classical branch: no "Not matched to a work"
-    // note, which pointed to the editor; this plugin has none.
+    // note.
   }));
 }
 

@@ -96,7 +96,7 @@ test("non-classical corpus: the report flags a stale classical decision as a dry
   // A library scanned by the old rules: Get Lucky stored as classical. The
   // report must show it changing to not_classical, from a read-only database.
   const { DatabaseSync } = await import("node:sqlite");
-  const { classificationReport } = await import("../src/model/classification-report.js");
+  const { classificationReport } = await import("./corpus/classification-report.js");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "aurral-classical-dryrun-"));
   t.after(() => fsp.rm(root, { recursive: true, force: true }));
   const { openCatalogue } = await import("../src/model/catalogue.js");
