@@ -320,4 +320,21 @@ DROP TABLE rescan;
 CREATE INDEX audit_event_target ON audit_event(target_id,action);
 `,
   },
+  // An album with more than one recording of a work is scanned again: its
+  // tracks may be parts of one that other pieces stand between.
+  {
+    version: 11,
+    sql: `
+CREATE TEMP TABLE rescan AS SELECT DISTINCT album_id FROM (
+ SELECT CAST(json_extract(t.evidence,'$.albumId') AS TEXT) AS album_id FROM realization r
+ JOIN entity e ON e.id=r.work_id AND e.deleted_at IS NULL JOIN realization_item i ON i.realization_id=r.id
+ JOIN segment s ON s.id=i.segment_id JOIN track_link t ON t.id=s.track_link_id AND t.state='active'
+ GROUP BY r.work_id,album_id HAVING count(DISTINCT r.id)>1);
+UPDATE album_source SET signature=NULL,scanned_at=NULL WHERE album_id IN (SELECT album_id FROM rescan);
+UPDATE crawl_artist SET listed_at=0
+ WHERE EXISTS(SELECT 1 FROM json_each(crawl_artist.albums) j WHERE j.value IN (SELECT album_id FROM rescan));
+DELETE FROM model_job WHERE key='library_crawl' AND state='done' AND EXISTS(SELECT 1 FROM rescan);
+DROP TABLE rescan;
+`,
+  },
 ];

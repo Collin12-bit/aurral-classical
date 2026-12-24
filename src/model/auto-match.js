@@ -746,6 +746,10 @@ function candidates(
       if (owner) rawComposers = [owner];
     }
     const composers = canonicalComposers(catalogue, composerIndex, rawComposers, provider?.composerIds);
+    if (proposal && !provider && !splitTitle(clean(hints.title)).head && composers.length && albumId != null) {
+      const meant = mistypedNumber(catalogue, (workIndex ??= catalogueIndex(catalogue)), proposal.title, composers);
+      if (meant) proposal.title = String(resolvedName(catalogue, meant, "title"));
+    }
     const trackNumber = Number(hints.trackNumber);
     const discNumber = Number(hints.discNumber) || 1;
     if (
@@ -1201,6 +1205,8 @@ function romanValue(value) {
   return total || null;
 }
 const I_AM = /^I(?:['’]|\s+(?:am|was|will|would|have|had|do|did|can|could|shall|should|must|may|know|think|want|love|see|saw|hear|heard|feel|dream|dreamt|dreamed|wish|hope|remember|never|always|only|still|got|said|wonder|wander|wandered|sing|sang|went|stood|told|believe|and)(?!\p{L}))/iu;
+// A movement's number and, in small letters, which version of it: "VIii.".
+const VERSION_NUMERAL = /^([IVXLC]+)([ivx]+)[.)]\s+(.*)$/;
 // "II. Andante con moto" -> { index: 2, text: "andante con moto" }
 export function movementParts(title) {
   const text = words(title);
@@ -1210,7 +1216,9 @@ export function movementParts(title) {
   // ("XVIa. Valse allemande") only with its punctuation, so "La Mer" is no
   // fiftieth movement.
   const part = clean(title).match(/^([ivxlc]+|\d+)[a-d][.)]\s+(.*)$/i);
-  const match = part ? [part[0], part[1].toLowerCase(), words(part[2])] : text.match(/^(no\s+)?((?:[ivxlc]+)|\d+)\s+(.*)$/)?.filter((_, i) => i !== 1);
+  // "VIiii. A minor (second edition)" is the third version of VI, not VIIII.
+  const version = part ? null : clean(title).match(VERSION_NUMERAL);
+  const match = part ? [part[0], part[1].toLowerCase(), words(part[2])] : version ? [version[0], version[1].toLowerCase(), words(version[3])] : text.match(/^(no\s+)?((?:[ivxlc]+)|\d+)\s+(.*)$/)?.filter((_, i) => i !== 1);
   // A numeral and no more, "III" or "IV.", is a movement titled by its number.
   if (!match) {
     const alone = clean(title).match(/^(?:([IVX]{2,}|[IVX](?=\.))\.?)$/)?.[1];
@@ -4176,6 +4184,7 @@ function repairSiblingJoins(catalogue, albumId, actor) {
     )
     .all(...(albumId == null ? [] : [String(albumId)]));
   let repaired = 0;
+  let index = null;
   for (const { id: work } of works) {
     const subject = catalogueSubject(String(resolvedName(catalogue, work, "title") || ""));
     if (!subject) continue;
@@ -4190,6 +4199,8 @@ function repairSiblingJoins(catalogue, albumId, actor) {
       .map((item) => ({ ...item, evidence: JSON.parse(item.evidence) }))
       .map((item) => ({ ...item, own: trackSubject(item.evidence.hints || {}) }))
       .filter((item) => item.own && provablyDifferent(item.own, subject))
+      // Filed here in spite of a mistyped number.
+      .filter((item) => mistypedNumber(catalogue, (index ??= catalogueIndex(catalogue)), withoutComposer(item.evidence.hints.title, item.evidence.hints.composer), composerNames(catalogue, work)) !== work)
       .filter((item) => !strayWorkTags(albumTracks(catalogue, item.evidence.albumId)).has(item.track))
       .filter(
         (item) =>
@@ -4326,6 +4337,61 @@ function playsOriginal(item, title, composers, workIdsOf) {
   if (creditedNames(hints, tagged).some((name) => arranger.includes(surnameOf(name)))) return false;
   const others = workIdsOf(item.work, arranger);
   return others.size > 0 && !others.has(hints.workId);
+}
+
+// The work a title means whose number is another's: "Rhapsody on a Theme of
+// Paganini, Op. 40", when Op. 40 is the composer's Fourth Concerto and the
+// Library has the Rhapsody as Op. 43. Only for a name of several words that
+// one other work has word for word, and the numbered one shares none of.
+function mistypedNumber(catalogue, index, title, composers) {
+  const subject = catalogueSubject(title);
+  const { name, key } = twinName(title);
+  if (!subject || key || name.split(" ").length < 4) return null;
+  const numbered = index.works.get(workKey(title, composers)) || [];
+  if (!numbered.length) return null;
+  const titleOf = (id) => String(resolvedName(catalogue, id, "title") || "");
+  const listed = (id) => [titleOf(id), ...[].concat(resolvedName(catalogue, id, "aliases") || []), ...workMovements(catalogue, id).map((m) => m.title)];
+  if (numbered.some((id) => listed(id).some((other) => sharesWord(name, twinName(String(other)).name)))) return null;
+  const credited = JSON.parse(workKey(title, composers))[0];
+  const meant = [...index.works]
+    .filter(([other]) => JSON.stringify(JSON.parse(other)[0]) === JSON.stringify(credited))
+    .flatMap(([, ids]) => ids)
+    .filter((id) => twinName(titleOf(id)).name === name && catalogueSubject(titleOf(id)));
+  return meant.length === 1 ? meant[0] : null;
+}
+
+// Tracks an earlier version filed by a mistyped number, or on the movement a
+// version's numeral misread gives ("VIiii." as nine): taken off, so this match
+// files them again.
+function repairMisreadNumbers(catalogue, albumId, actor) {
+  const items = catalogue.db
+    .prepare(
+      `SELECT i.id,i.movement_id AS movement,r.work_id AS work,t.id AS track,t.evidence FROM track_link t
+       CROSS JOIN segment s ON s.track_link_id=t.id CROSS JOIN realization_item i ON i.segment_id=s.id CROSS JOIN realization r ON r.id=i.realization_id
+       JOIN entity e ON e.id=r.work_id AND e.deleted_at IS NULL
+       WHERE t.state='active' AND CAST(json_extract(t.evidence,'$.albumId') AS TEXT)=?`,
+    )
+    .all(String(albumId))
+    .map((item) => ({ ...item, hints: corrected(JSON.parse(item.evidence)).hints || {} }));
+  let index = null;
+  const wrong = items.filter((item) => {
+    const title = String(resolvedName(catalogue, item.work, "title") || "");
+    const composers = composerNames(catalogue, item.work);
+    const own = withoutComposer(item.hints.title, item.hints.composer);
+    if (item.movement) {
+      const part = partOf(own, title, item.hints.work);
+      const { index: on } = movementParts(String(resolvedName(catalogue, item.movement, "title") || ""));
+      return VERSION_NUMERAL.test(part || "") && on != null && on !== movementParts(part).index;
+    }
+    if (splitTitle(own).head || twinName(own).name.split(" ").length < 4 || twinName(own).name === twinName(title).name) return false;
+    const meant = mistypedNumber(catalogue, (index ??= catalogueIndex(catalogue)), own, composers);
+    return meant && meant !== item.work;
+  });
+  for (const [work, tracks] of Map.groupBy(wrong, (item) => item.work)) {
+    const ids = [work, ...workMovements(catalogue, work).map((m) => m.id)];
+    if (editedInEditor(catalogue, ids) || hasManualEdits(catalogue, ids)) continue;
+    takeOut(catalogue, work, tracks, "work.repair_misread_number", albumId, actor);
+  }
 }
 
 // Tracks of one album taken off a work, so matching files them again.
@@ -5339,6 +5405,32 @@ const partsNotTakes = (run) => {
   return run.length > 2 || Math.min(...lengths) < Math.max(...lengths) * 0.75;
 };
 
+// Different parts of a work with other pieces between them ("Les Boréades"
+// here and there on a history of music, two of six songs without words) are
+// one entry of the album, by the same people. Not where the album plays any
+// part twice: which of them go together, nothing says.
+const partsApart = (runs) => {
+  const parts = runs.flat().map((item) => item.movement_id);
+  return runs.length > 1 && parts.every(Boolean) && new Set(parts).size === parts.length;
+};
+// The same people: every name one track gives is on the other, or two are (an
+// opera's scenes share the orchestra and conductor, not the singers). Tracks
+// that name nobody could be anyone's.
+const samePeople = (one, two) => {
+  const [few, many] = [new Set(one), new Set(two)].sort((a, b) => a.size - b.size);
+  const shared = [...few].filter((name) => many.has(name)).length;
+  return shared > 0 && (shared === few.size || shared > 1);
+};
+const gathered = (runs, players) => {
+  const groups = [];
+  for (const run of runs) {
+    const group = groups.find((other) => other.every((a) => run.every((b) => samePeople(players(a), players(b)))));
+    if (group) group.push(...run);
+    else groups.push([...run]);
+  }
+  return groups;
+};
+
 // One release Aurral lists as several albums (its artist twice in the
 // Library, say), whose files share a folder, an album title and an album
 // artist: a work whose tracks fall on both sides was two recordings of it.
@@ -5428,7 +5520,7 @@ function joinSplitAlbums(catalogue, albumId, actor) {
   const players = ({ work, evidence: { hints } }) => {
     const names = [hints.conductor, ...(hints.performers || []).map((name) => String(name).replace(/\s*\([^()]*\)\s*$/, "")), ...performerNames(hints, composersOf(hints))];
     const wrote = new Set([...composersOf(hints), ...composerNames.all(work).map((row) => String(row.name))].map((name) => fold(name).split(" ").at(-1)));
-    return names.filter((name) => typeof name === "string" && name.trim()).map(fold).filter((name) => !wrote.has(name.split(" ").at(-1)));
+    return names.filter((name) => typeof name === "string" && name.trim()).map((name) => fold(name).replace(/\bst\b/g, "saint")).filter((name) => !wrote.has(name.split(" ").at(-1)));
   };
   // An opera's scenes each name their singers.
   const scene = (item) => PLACE.test(splitTitle(clean(item.evidence.hints.title)).head || "");
@@ -5457,7 +5549,7 @@ function joinSplitAlbums(catalogue, albumId, actor) {
     const title = String(resolvedName(catalogue, work, "title") || "");
     const movements = workMovements(catalogue, work);
     const ids = [work, ...movements.map((m) => m.id)];
-    for (const run of runs) {
+    for (const run of partsApart(runs) ? gathered(runs, players) : runs) {
       const realizations = [...new Set(run.map((item) => item.realization))];
       if (realizations.length < 2) continue;
       // The whole of each recording, not its half in this run.
@@ -5804,6 +5896,7 @@ export function autoMatchTaggedWorks(
   if (allowStructuredTitles) repairUntitledRuns(catalogue, albumId, actor);
   const strays = albumId == null ? new Map() : strayWorkTags(albumTracks(catalogue, albumId));
   repairStrayTracks(catalogue, albumId, actor, strays);
+  if (albumId != null) repairMisreadNumbers(catalogue, albumId, actor);
   repairSiblingJoins(catalogue, albumId, actor);
   joinSplitRecordings(catalogue, albumId, actor);
   joinSiblingRuns(catalogue, albumId, actor);
