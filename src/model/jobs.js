@@ -112,10 +112,13 @@ export class ModelJobs {
       )
       .run(id);
   }
+  // `advanced`: the job got further. A run cut short (the plugin turned off
+  // or restarted) uses up an attempt, so a long job starts its count again
+  // each time it gets on, and only one that stops at the same place gives up.
   checkpoint(
     job,
     progress,
-    { done = false, now = Date.now(), leaseMs = 30_000, commit, chunk = null } = {},
+    { done = false, now = Date.now(), leaseMs = 30_000, commit, chunk = null, advanced = false } = {},
   ) {
     return transaction(this.db, () => {
       // Do not parse the full library snapshot and collected evidence at every checkpoint.
@@ -150,7 +153,7 @@ export class ModelJobs {
           .run(`${job.id}#${String(chunk.seq).padStart(6, "0")}`, ModelJobs.chunkKey(job.id), JSON.stringify(chunk.items), now);
       this.db
         .prepare(
-          "UPDATE model_job SET progress=?,state=?,lease_until=?,error=NULL WHERE id=?",
+          `UPDATE model_job SET progress=?,state=?,lease_until=?,error=NULL${advanced ? ",attempt=min(attempt,1)" : ""} WHERE id=?`,
         )
         .run(
           JSON.stringify(progress),

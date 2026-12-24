@@ -197,7 +197,7 @@ export async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 
       });
       progress.offset += list.length;
       if (list.length < PAGE) progress.phase = "albums";
-      if (!jobs.checkpoint(job, progress, { leaseMs: 60_000 })) return;
+      if (!jobs.checkpoint(job, progress, { leaseMs: 60_000, advanced: true })) return;
     }
     while (progress.phase === "albums" && progress.cursor < progress.artists.length) {
       if (Date.now() >= sliceEnd) {
@@ -230,7 +230,7 @@ export async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 
          stats=excluded.stats,albums=excluded.albums,listed_at=excluded.listed_at,crawled_at=excluded.crawled_at`,
       ).run(artistId, artistStats, JSON.stringify(ids), startedAt, startedAt);
       progress.cursor++;
-      if (!jobs.checkpoint(job, progress, { leaseMs: 60_000 })) return;
+      if (!jobs.checkpoint(job, progress, { leaseMs: 60_000, advanced: true })) return;
     }
     // Every artist was read: what this crawl didn't see is gone from the
     // Library, unless it was scanned since the crawl began (an album added

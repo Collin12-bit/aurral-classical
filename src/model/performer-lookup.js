@@ -11,6 +11,7 @@
 //
 // It runs only when nothing else waits, like English names, and every request
 // goes through the shared throttle and disk cache.
+import { answered } from "../mb.js";
 import { transaction } from "./database.js";
 import { ModelJobs } from "./jobs.js";
 import { Metadata } from "./metadata.js";
@@ -255,6 +256,17 @@ function composerIdsOf(catalogue, performance) {
     .map((row) => row.record_id);
 }
 
+async function askWhoPlays(ctx, catalogue, performance, recording) {
+  const found = await ctx.resolver.getRecording(recording);
+  if (!found && ctx.mb.lastResult !== "missing") throw new Error(`MusicBrainz didn't answer for recording ${recording}`);
+  const performers = [];
+  for (const entry of recordingPerformers(found, { composerIds: composerIdsOf(catalogue, performance) })) {
+    const person = await ctx.resolver.person(entry.artist);
+    if (person?.name) performers.push({ ...entry, name: person.name, mbid: entry.artist.id });
+  }
+  return { found, performers, writers: found ? await whoWrote(ctx, tracksOf(catalogue, performance), found, performers) : null };
+}
+
 // Works the job: every unchecked performance, one MusicBrainz recording at a
 // time, progress saved after each. A recording MusicBrainz didn't answer for
 // stays unchecked for a later run.
@@ -274,14 +286,9 @@ export async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, in
         return;
       }
       try {
-        const found = await ctx.resolver.getRecording(recording);
-        if (!found && ctx.mb.lastResult !== "missing") throw new Error(`MusicBrainz didn't answer for recording ${recording}`);
-        const performers = [];
-        for (const entry of recordingPerformers(found, { composerIds: composerIdsOf(catalogue, performance) })) {
-          const person = await ctx.resolver.person(entry.artist);
-          if (person?.name) performers.push({ ...entry, name: person.name, mbid: entry.artist.id });
-        }
-        const writers = found ? await whoWrote(ctx, tracksOf(catalogue, performance), found, performers) : null;
+        const { value, whole } = await answered(ctx.mb, () => askWhoPlays(ctx, catalogue, performance, recording));
+        if (!whole) throw new Error(`MusicBrainz didn't answer for all of recording ${recording}`);
+        const { found, performers, writers } = value;
         index ??= contributorIndex(catalogue);
         if (writers) keepWriters(catalogue, performance, writers, { index });
         progress.credited += replacePerformers(catalogue, performance, performers, { index });
@@ -298,7 +305,7 @@ export async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, in
       }
       progress.cursor++;
       progress.after = performance;
-      jobs.checkpoint(job, progress, { leaseMs: 60_000 });
+      jobs.checkpoint(job, progress, { leaseMs: 60_000, advanced: true });
     }
     // Those MusicBrainz didn't answer for are asked again in an hour.
     jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 60_000 });

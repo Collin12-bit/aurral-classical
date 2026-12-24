@@ -10,9 +10,10 @@ import { autoMatchTaggedWorks, mergeDuplicateAutoWorks, mergeIntoOriginal, catal
 import { originalVersion, topWork } from "../works.js";
 import { ClassicalResolver } from "../resolver.js";
 import { applyQueuedMutations } from "./work-pages.js";
-import { ALBUM_SCAN, PRIORITY, ingestRequests, modelFolder, pendingRequests, runAlbumScan, scanRoots } from "./album-scan.js";
+import { ALBUM_SCAN, PRIORITY, ingestRequests, modelFolder, pendingRequests, queueBackOnline, runAlbumScan, scanRoots } from "./album-scan.js";
 import { ALBUM_LIST, CRAWL, queueCrawlIfDue, runAlbumList, runCrawl } from "./crawl.js";
-import { IDENTIFY, RULES } from "./identify-queue.js";
+import { IDENTIFY, queueUnanswered, RULES } from "./identify-queue.js";
+import { answered } from "../mb.js";
 import { ensureSearchIndex } from "../search/engine.js";
 import { formOf } from "./forms.js";
 import { identifyComposers } from "./composer-ids.js";
@@ -132,6 +133,8 @@ async function englishWorkTitles(ctx, catalogue, albumId, { after = "", step }) 
     if (!current || current.source !== "derived") continue;
     try {
       const data = await ctx.mb.get("work", mbid, "aliases+artist-rels+work-rels");
+      // Left to the English names job, which asks again.
+      if (!data && ctx.mb.lastResult === "failed") continue;
       const english = stillArranged(catalogue, work, JSON.parse(current.value), (data && ClassicalResolver.bestEnglishAlias(data.aliases)?.name) || headingFor(catalogue, work, albumId, JSON.parse(current.value)));
       if (english && english !== JSON.parse(current.value)) metadata.derived(work, "title", english);
     } catch (error) {
@@ -275,78 +278,88 @@ export function retireVersion(catalogue, work, entry, original, kind = null) {
   // title, which for an opera is never enough on its own.
   if (held && held !== work) mergeIntoOriginal(catalogue, held, work, "model-english", { addMissing: kind === "translation" });
 }
+
+// One work's name, and its form, its composers' IDs and the book it is filed
+// under, from its MusicBrainz entry.
+async function nameInEnglish(ctx, catalogue, work, metadata, progress) {
+  const current = catalogue.db
+    .prepare("SELECT a.value,a.source FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id JOIN metadata_target m ON m.id=f.target_id WHERE m.entity_id=? AND f.field='title'")
+    .get(work);
+  const title = current?.source === "derived" ? JSON.parse(current.value) : null;
+  if (typeof title !== "string") return;
+  const { entry, verified } = await englishEntryFor(ctx, catalogue, work);
+  if (!entry && ctx.mb.lastResult === "failed") throw new Error("MusicBrainz didn't answer for its entry");
+  const version = verified && originalVersion(entry);
+  if (version) {
+    retireVersion(catalogue, work, entry.id, version.id, version.kind);
+    progress.retired = (progress.retired || 0) + 1;
+  }
+  // One piece of a set, titled as the set ("Bunte Reihe, S484" for
+  // its No. 19bis): MusicBrainz's name for the piece.
+  const piece = verified && !version && !hasMovements(catalogue, work) ? pieceTitle(entry, title) : null;
+  const english = stillArranged(
+    catalogue,
+    work,
+    title,
+    piece || (!version && ((entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name) || (entry && headingFor(catalogue, work, null, title)))),
+  );
+  const same = verified || (catalogueSubject(title) && [entry?.title, english].some((name) => catalogueSubject(name || "") === catalogueSubject(title)));
+  if (english && same && english !== title) {
+    metadata.derived(work, "title", english);
+    progress.renamed++;
+  }
+  if (entry && same) {
+    const form = formOf("", entry.type);
+    if (form && !formOf(english || title) && typeof resolvedName(catalogue, work, "form") !== "string") metadata.derived(work, "form", entry.type);
+    progress.composers = (progress.composers || 0) + identifyComposers(catalogue, work, entry, "model-english");
+  }
+  // The book above it, as identification would have found it: a
+  // range or collection of works, over a work with parts of its own.
+  const above = entry && !version && (verified || same) && (entry.relations || []).find((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id);
+  const hasParts = (entry?.relations || []).some((rel) => rel.type === "parts" && rel.direction === "forward");
+  if (above && hasParts && (isCollectionLike(above.work.title || "") || namesCatalogueRange(above.work.title || ""))) {
+    const filed = catalogue.db.prepare("SELECT 1 FROM relation WHERE kind='collection_member' AND target_id=?").get(work);
+    if (!filed) {
+      const book = await ctx.mb.get("work", above.work.id, "aliases+artist-rels+work-rels");
+      if (book) {
+        joinCollection(catalogue, metadata, work, { id: book.id, title: collectionTitle(englishTitle(book)) }, "model-english");
+        progress.filed = (progress.filed || 0) + 1;
+      }
+    }
+  }
+}
+
 async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
   try {
+    // Those a stopped run already checked have left the list: it goes on
+    // after the last one it asked about.
+    const progress = { cursor: 0, renamed: 0, after: "", ...job.progress };
     const works = catalogue.db
-      .prepare(`${UNCHECKED_WORKS} ORDER BY e.id`)
-      .all(ENGLISH_VERSION)
+      .prepare(`${UNCHECKED_WORKS} AND e.id>? ORDER BY e.id`)
+      .all(ENGLISH_VERSION, progress.after)
       .map((row) => row.id);
+    progress.total = progress.cursor + works.length;
     const checked = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.englishChecked',?) WHERE id=?");
-    const progress = { cursor: 0, renamed: 0, total: works.length, ...job.progress };
     const metadata = new Metadata(catalogue);
-    while (progress.cursor < works.length) {
+    for (const work of works) {
+      // MusicBrainz down: the rest are asked on a later run.
+      if (ctx.mb.disabled) break;
       if (Date.now() >= deadline || (await interrupt())) {
         jobs.checkpoint(job, progress, { leaseMs: 60_000 });
         jobs.yield(job);
         return;
       }
-      const work = works[progress.cursor];
       // Asked again on a later run when MusicBrainz didn't answer.
-      let answered = true;
+      let whole = false;
       try {
-        const current = catalogue.db
-          .prepare("SELECT a.value,a.source FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id JOIN metadata_target m ON m.id=f.target_id WHERE m.entity_id=? AND f.field='title'")
-          .get(work);
-        const title = current?.source === "derived" ? JSON.parse(current.value) : null;
-        if (typeof title === "string") {
-          const { entry, verified } = await englishEntryFor(ctx, catalogue, work);
-          if (!entry && ctx.mb.lastResult === "failed") answered = false;
-          const version = verified && originalVersion(entry);
-          if (version) {
-            retireVersion(catalogue, work, entry.id, version.id, version.kind);
-            progress.retired = (progress.retired || 0) + 1;
-          }
-          // One piece of a set, titled as the set ("Bunte Reihe, S484" for
-          // its No. 19bis): MusicBrainz's name for the piece.
-          const piece = verified && !version && !hasMovements(catalogue, work) ? pieceTitle(entry, title) : null;
-          const english = stillArranged(
-            catalogue,
-            work,
-            title,
-            piece || (!version && ((entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name) || (entry && headingFor(catalogue, work, null, title)))),
-          );
-          const same = verified || (catalogueSubject(title) && [entry?.title, english].some((name) => catalogueSubject(name || "") === catalogueSubject(title)));
-          if (english && same && english !== title) {
-            metadata.derived(work, "title", english);
-            progress.renamed++;
-          }
-          if (entry && same) {
-            const form = formOf("", entry.type);
-            if (form && !formOf(english || title) && typeof resolvedName(catalogue, work, "form") !== "string") metadata.derived(work, "form", entry.type);
-            progress.composers = (progress.composers || 0) + identifyComposers(catalogue, work, entry, "model-english");
-          }
-          // The book above it, as identification would have found it: a
-          // range or collection of works, over a work with parts of its own.
-          const above = entry && !version && (verified || same) && (entry.relations || []).find((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id);
-          const hasParts = (entry?.relations || []).some((rel) => rel.type === "parts" && rel.direction === "forward");
-          if (above && hasParts && (isCollectionLike(above.work.title || "") || namesCatalogueRange(above.work.title || ""))) {
-            const filed = catalogue.db.prepare("SELECT 1 FROM relation WHERE kind='collection_member' AND target_id=?").get(work);
-            if (!filed) {
-              const book = await ctx.mb.get("work", above.work.id, "aliases+artist-rels+work-rels");
-              if (book) {
-                joinCollection(catalogue, metadata, work, { id: book.id, title: collectionTitle(englishTitle(book)) }, "model-english");
-                progress.filed = (progress.filed || 0) + 1;
-              }
-            }
-          }
-        }
+        ({ whole } = await answered(ctx.mb, () => nameInEnglish(ctx, catalogue, work, metadata, progress)));
       } catch (error) {
-        answered = false;
         ctx.log(`English work name skipped: ${error.message}`);
       }
-      if (answered) checked.run(ENGLISH_VERSION, work);
+      if (whole) checked.run(ENGLISH_VERSION, work);
       progress.cursor++;
-      jobs.checkpoint(job, progress, { leaseMs: 60_000 });
+      progress.after = work;
+      jobs.checkpoint(job, progress, { leaseMs: 60_000, advanced: true });
     }
     // Works only another entry's identity kept apart join their originals.
     if (progress.retired) mergeDuplicateAutoWorks(catalogue, { actor: "model-english" });
@@ -361,6 +374,10 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
 // nothing can renew the job's lease meanwhile: one that ran out threw the
 // finished match away and started it over, until the job gave up.
 const MATCH_LEASE_MS = 10 * 60_000;
+// How long an album waits when MusicBrainz isn't answering, and how often it
+// does before it goes on without the tracks that get no answer.
+const MB_WAIT_MS = 15 * 60_000;
+const MAX_WAITS = 8;
 
 // Works an identification job: its album's pending tracks, one MusicBrainz
 // lookup chain at a time, saving progress after each, so an interrupted run
@@ -393,17 +410,25 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
         streak.push(row.id);
         // MusicBrainz down: stop and try the album again later from the
         // first lookup that failed, instead of skipping those tracks.
-        if (streak.length >= 3) {
-          progress.cursor -= streak.length - 1;
-          progress.failed = progress.failed.filter((id) => !streak.includes(id));
-          jobs.checkpoint(job, progress, { leaseMs: 60_000 });
-          throw new Error(`MusicBrainz unavailable: ${error.message}`);
+        const down = Boolean(ctx.mb?.disabled);
+        if (down || streak.length >= 3) {
+          if (down || (progress.waits ?? 0) < MAX_WAITS) {
+            progress.cursor -= streak.length - 1;
+            progress.failed = progress.failed.filter((id) => !streak.includes(id));
+            if (!down) progress.waits = (progress.waits ?? 0) + 1;
+            jobs.checkpoint(job, progress, { leaseMs: 60_000 });
+            jobs.postpone(job, MB_WAIT_MS);
+            ctx.log(`Classical identification of album ${albumId} waits: ${error.message}`);
+            return;
+          }
+          // It has been answering others all along: go on without these.
+          streak = [];
         }
         progress.failed.push(row.id);
         ctx.log(`Classical work identification of one track failed: ${error.message}`);
       }
       progress.cursor++;
-      jobs.checkpoint(job, progress, { leaseMs: 60_000 });
+      jobs.checkpoint(job, progress, { leaseMs: 60_000, advanced: true });
     }
     if (!progress.done && progress.cursor < rows.length) {
       jobs.yield(job);
@@ -517,6 +542,10 @@ export async function runModelJobs(ctx, { budgetMs = 5000, minPriority = null, c
   let index = english;
   try {
     await verifyDaily(ctx, catalogue);
+    if (crawl && minPriority == null) {
+      queueUnanswered(catalogue);
+      await queueBackOnline(catalogue);
+    }
     for (;;) {
       if (Date.now() >= deadline) return;
       await ingestRequests(ctx, catalogue);
@@ -583,7 +612,14 @@ async function arrangedWork(mb, work, inc) {
 // recording ID: the parent work (or the work itself, when it is a whole
 // piece), its English title, aliases and composers' IDs. Null when there
 // is none. Every request goes through the shared throttle and disk cache.
+// Throws when MusicBrainz left any of it unanswered: a work without its parent
+// or its English name would be kept as if that were all there is.
 export async function identifyTrack(ctx, hints) {
+  const { value, whole } = await answered(ctx.mb, () => identify(ctx, hints));
+  if (!whole) throw new Error(`MusicBrainz didn't answer for all of ${hints.workId ? `work ${hints.workId}` : `recording ${hints.recordingMbid}`}`);
+  return value;
+}
+async function identify(ctx, hints) {
   let workId = hints.workId;
   let composers = hints.composer || [];
   if (!workId && hints.recordingMbid) {

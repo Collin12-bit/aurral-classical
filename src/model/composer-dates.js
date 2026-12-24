@@ -4,6 +4,7 @@
 // each recording (performer-lookup.js), and kept on the composer's record
 // with the ID it was asked for, so it is asked again only when the ID (or
 // DATES_VERSION) changes.
+import { answered } from "../mb.js";
 import { ModelJobs } from "./jobs.js";
 import { OWNED_WORKS } from "./composers.js";
 import { findComposer, giveArtistId, markNamed, unidentifiedComposers } from "./composer-ids.js";
@@ -74,7 +75,7 @@ export async function runComposerDates(ctx, catalogue, jobs, job, deadline, inte
         progress.unanswered++;
         if (++failures >= 3) break;
       }
-      jobs.checkpoint(job, progress, { leaseMs: 60_000 });
+      jobs.checkpoint(job, progress, { leaseMs: 60_000, advanced: !failures });
     }
     // Those already answered have left the list, so a run that was stopped
     // goes on from here.
@@ -84,9 +85,13 @@ export async function runComposerDates(ctx, catalogue, jobs, job, deadline, inte
         jobs.yield(job);
         return;
       }
-      const artist = await ctx.resolver.getArtist(mbid);
-      if (artist || ctx.mb.lastResult === "missing") {
-        const person = artist && (await ctx.resolver.person?.(artist));
+      const { value, whole } = await answered(ctx.mb, async () => {
+        const artist = await ctx.resolver.getArtist(mbid);
+        const missing = !artist && ctx.mb.lastResult === "missing";
+        return { artist, missing, person: artist && (await ctx.resolver.person?.(artist)) };
+      });
+      const { artist, missing, person } = value;
+      if (whole && (artist || missing)) {
         if (person?.name) latinName(catalogue, composer, person.name);
         save.run(JSON.stringify({ checked: `${DATES_VERSION}:${mbid}`, ...lifeOf(artist) }), composer);
         progress.asked++;
@@ -96,7 +101,7 @@ export async function runComposerDates(ctx, catalogue, jobs, job, deadline, inte
         ctx.log(`Composer dates skipped: MusicBrainz didn't answer for artist ${mbid}`);
         if (++failures >= 3) break;
       }
-      jobs.checkpoint(job, progress, { leaseMs: 60_000 });
+      jobs.checkpoint(job, progress, { leaseMs: 60_000, advanced: !failures });
     }
     jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 60_000 });
   } catch (error) {

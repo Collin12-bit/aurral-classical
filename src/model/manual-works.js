@@ -76,7 +76,7 @@ export async function readCatalogue(ctx, read) {
 // Up to 10 "Title — Composer" suggestions for what's typed: works whose
 // title and composer hold every typed word, the tracks' own composer first.
 export async function suggestWorks(ctx, { tracks, query }) {
-  const manual = await readManualWorks(ctx);
+  const manual = await readManualWorks(ctx).catch(() => ({}));
   const clear = (tracks || []).some((track) => track.path && manual[track.path]) ? [CLEAR] : [];
   if (MBID.test(query || "")) return [query.trim(), ...clear];
   const words = plain(query).split(" ").filter(Boolean);

@@ -18,6 +18,7 @@ import { conductorConflicts } from "./contributors.js";
 import { albumListing, readCatalogue } from "./manual-works.js";
 import { IDENTIFY, RULES } from "./identify-queue.js";
 import { fillTotals } from "../fill-tags.js";
+import { unreadableRecords } from "../state-check.js";
 import { clip } from "./presentation.js";
 import { hostHas, workPageKey } from "./page-keys.js";
 import { ALBUM_STATES } from "./admin-changes.js";
@@ -257,6 +258,8 @@ export function buildAdminPage(data, { actions = new Set() } = {}) {
   ].filter(Boolean);
 
   const sections = [{ type: "text", id: "catalogue", title: "Catalogue", items: facts }];
+  if (data.unreadable?.length)
+    sections.unshift({ type: "text", id: "unreadable", title: "Records that can't be read", body: fit(data.unreadable.join("\n\n"), 4000) });
 
   if (data.filled?.tracks)
     sections.push({
@@ -429,7 +432,8 @@ export async function adminPage(input, { declared = [] } = {}) {
   } finally {
     c.close();
   }
-  data.filled = await fillTotals(input);
+  data.unreadable = await unreadableRecords(input);
+  data.filled = await fillTotals(input).catch(() => null);
   return buildAdminPage(data, { actions: pageActions(input, declared) });
 }
 

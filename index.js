@@ -44627,7 +44627,10 @@ var ModelJobs = class _ModelJobs {
          WHERE id=?`
     ).run(id);
   }
-  checkpoint(job, progress, { done = false, now = Date.now(), leaseMs = 3e4, commit, chunk = null } = {}) {
+  // `advanced`: the job got further. A run cut short (the plugin turned off
+  // or restarted) uses up an attempt, so a long job starts its count again
+  // each time it gets on, and only one that stops at the same place gives up.
+  checkpoint(job, progress, { done = false, now = Date.now(), leaseMs = 3e4, commit, chunk = null, advanced = false } = {}) {
     return transaction(this.db, () => {
       const row3 = this.db.prepare(
         "SELECT state,owner,generation,lease_until,cancel_requested FROM model_job WHERE id=?"
@@ -44646,7 +44649,7 @@ var ModelJobs = class _ModelJobs {
              VALUES (?,'scan_chunk',?,?,'done',1,?)`
         ).run(`${job.id}#${String(chunk.seq).padStart(6, "0")}`, _ModelJobs.chunkKey(job.id), JSON.stringify(chunk.items), now);
       this.db.prepare(
-        "UPDATE model_job SET progress=?,state=?,lease_until=?,error=NULL WHERE id=?"
+        `UPDATE model_job SET progress=?,state=?,lease_until=?,error=NULL${advanced ? ",attempt=min(attempt,1)" : ""} WHERE id=?`
       ).run(
         JSON.stringify(progress),
         done ? "done" : "running",
@@ -44865,6 +44868,16 @@ function composerIdsOf(catalogue, performance2) {
        WHERE pw.kind='performance_work' AND pw.source_id=?`
   ).all(performance2).map((row3) => row3.record_id);
 }
+async function askWhoPlays(ctx, catalogue, performance2, recording) {
+  const found = await ctx.resolver.getRecording(recording);
+  if (!found && ctx.mb.lastResult !== "missing") throw new Error(`MusicBrainz didn't answer for recording ${recording}`);
+  const performers = [];
+  for (const entry of recordingPerformers(found, { composerIds: composerIdsOf(catalogue, performance2) })) {
+    const person = await ctx.resolver.person(entry.artist);
+    if (person?.name) performers.push({ ...entry, name: person.name, mbid: entry.artist.id });
+  }
+  return { found, performers, writers: found ? await whoWrote(ctx, tracksOf(catalogue, performance2), found, performers) : null };
+}
 async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt) {
   try {
     const progress = { cursor: 0, credited: 0, after: "", ...job.progress };
@@ -44879,14 +44892,9 @@ async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt
         return;
       }
       try {
-        const found = await ctx.resolver.getRecording(recording);
-        if (!found && ctx.mb.lastResult !== "missing") throw new Error(`MusicBrainz didn't answer for recording ${recording}`);
-        const performers = [];
-        for (const entry of recordingPerformers(found, { composerIds: composerIdsOf(catalogue, performance2) })) {
-          const person = await ctx.resolver.person(entry.artist);
-          if (person?.name) performers.push({ ...entry, name: person.name, mbid: entry.artist.id });
-        }
-        const writers = found ? await whoWrote(ctx, tracksOf(catalogue, performance2), found, performers) : null;
+        const { value, whole: whole2 } = await answered(ctx.mb, () => askWhoPlays(ctx, catalogue, performance2, recording));
+        if (!whole2) throw new Error(`MusicBrainz didn't answer for all of recording ${recording}`);
+        const { found, performers, writers } = value;
         index ??= contributorIndex(catalogue);
         if (writers) keepWriters(catalogue, performance2, writers, { index });
         progress.credited += replacePerformers(catalogue, performance2, performers, { index });
@@ -44902,7 +44910,7 @@ async function runPerformerLookup(ctx, catalogue, jobs, job, deadline, interrupt
       }
       progress.cursor++;
       progress.after = performance2;
-      jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+      jobs.checkpoint(job, progress, { leaseMs: 6e4, advanced: true });
     }
     jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 6e4 });
   } catch (error) {
@@ -47205,6 +47213,28 @@ function pendingIdentification(catalogue, albumId) {
     key: `${IDENTIFY}:${RULES}:${albumId}:${createHash4("sha256").update(tracks.join("\n")).digest("hex").slice(0, 32)}`
   };
 }
+var AGAIN_AFTER_MS = 6 * 60 * 6e4;
+var TRIES = 8;
+function queueUnanswered(catalogue, { now = Date.now() } = {}) {
+  const db = catalogue.db;
+  const stopped = db.prepare(
+    `SELECT id,input FROM model_job WHERE type=? AND max(created_at,lease_until,next_run_at)<=?
+       AND (state='failed' OR (state='done' AND coalesce(json_extract(progress,'$.errors'),0)>0))`
+  ).all(IDENTIFY, now - AGAIN_AFTER_MS);
+  let queued2 = 0;
+  for (const { id, input } of stopped) {
+    const { albumId, tries = 0 } = JSON.parse(input);
+    transaction(db, () => {
+      const album = pendingIdentification(catalogue, albumId);
+      if (album && tries >= TRIES) return;
+      db.prepare("DELETE FROM model_job WHERE id=?").run(id);
+      if (!album || keyRan(catalogue, album.key)) return;
+      new ModelJobs(catalogue).enqueue(IDENTIFY, album.key, { albumId: album.albumId, priority: 0, tries: tries + 1 }, { maxAttempts: 5 });
+      queued2++;
+    });
+  }
+  return queued2;
+}
 var keyRan = (catalogue, key) => Boolean(catalogue.db.prepare("SELECT 1 FROM model_job WHERE key=? LIMIT 1").get(key));
 function queueAlbumIdentification(catalogue, albumId, { priority = 0 } = {}) {
   return transaction(catalogue.db, () => {
@@ -47219,15 +47249,16 @@ function queueAlbumIdentification(catalogue, albumId, { priority = 0 } = {}) {
 import path8 from "node:path";
 var FILE = "manual-works.json";
 var fileOf = (ctx) => path8.join(ctx.dataFolder, "model", FILE);
-var readManualWorks = (ctx) => readJson(fileOf(ctx), {});
+var readManualWorks = (ctx) => readState(fileOf(ctx), {});
 async function updateManualWorks(ctx, change) {
   const file = fileOf(ctx);
   await withLock(`${file}.lock`, 3e4, async () => {
-    const all = await readJson(file, {});
+    const all = await readState(file, {});
     change(all);
-    await writeJson(file, all);
+    await writeJson(file, all, { durable: true });
   });
 }
+var keptManualWork = (hints) => hints?.manualWork ? { work: hints.work, workId: hints.workId, composer: hints.composer } : void 0;
 function withManualWork(evidence, entry) {
   const hints = evidence?.hints;
   if (!hints) return evidence;
@@ -47388,16 +47419,31 @@ function enqueueAlbumScan(catalogue, { albumId, files, priority = PRIORITY.crawl
     );
   });
 }
+var BACK_ONLINE_MS = 60 * 6e4;
+async function queueBackOnline(catalogue, { now = Date.now() } = {}) {
+  const opens = (file) => fs7.access(file.readPath || file.path, fs7.constants.R_OK).then(() => true, () => false);
+  let queued2 = 0;
+  for (const { album_id: albumId, files } of catalogue.db.prepare(`SELECT album_id,files FROM album_source WHERE signature IS NULL AND scanned_at<=? AND files LIKE '%"offline":true%'`).all(now - BACK_ONLINE_MS)) {
+    const listing = JSON.parse(files);
+    let back = false;
+    for (const file of listing) if (file.offline && (back = await opens(file))) break;
+    if (!back) continue;
+    if (enqueueAlbumScan(catalogue, { albumId, files: listing.map(({ offline, ...entry }) => entry) })) queued2++;
+  }
+  return queued2;
+}
 async function scanRoots(ctx) {
   const roots = [];
+  let missing = false;
   const add = async (folder3) => {
     const real = await fs7.realpath(folder3).catch(() => null);
-    if (real && !roots.includes(real)) roots.push(real);
+    if (!real) missing = true;
+    else if (!roots.includes(real)) roots.push(real);
   };
   if (ctx.libraryFolder) await add(ctx.libraryFolder);
   const readOnly = await readOnlyFolders(ctx);
   for (const folder3 of readOnly || []) await add(folder3);
-  if (readOnly === null) roots.unknown = true;
+  if (readOnly === null || missing) roots.unknown = true;
   return roots;
 }
 async function readOnlyFolders(ctx) {
@@ -47419,6 +47465,11 @@ var inside = (root, real) => {
   const relative = path9.relative(root, real);
   return Boolean(relative) && relative !== ".." && !relative.startsWith(`..${path9.sep}`) && !path9.isAbsolute(relative);
 };
+async function isGone(file, error) {
+  if (error?.code !== "ENOENT") return false;
+  const names = await fs7.readdir(path9.dirname(file.readPath || file.path)).catch(() => []);
+  return names.length > 0;
+}
 var emptyTags = () => ({
   title: "",
   artist: "",
@@ -47517,7 +47568,10 @@ async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, { batchS
     const input = job.input;
     const album = String(input.albumId);
     const instance = catalogueInstance(catalogue);
-    const manual = await readManualWorks(ctx);
+    const manual = await readManualWorks(ctx).catch((error) => {
+      ctx.log?.(`Works set by hand stay as last read: ${error.message}`);
+      return null;
+    });
     const withoutFills = ownFills(ctx);
     let cursor = job.progress.cursor || 0;
     let chunks = job.progress.chunks || 0;
@@ -47526,12 +47580,13 @@ async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, { batchS
     const errors = job.progress.errors || [];
     let errorCount = job.progress.errorCount || 0;
     let reused = job.progress.reused || 0;
+    const offline = new Set(job.progress.offline || []);
     const save3 = (extra = {}) => {
       const items = collected.slice(saved);
       const ok = jobs.checkpoint(
         job,
-        { cursor, chunks: chunks + (items.length && !extra.done ? 1 : 0), errors, errorCount, reused, total: input.files.length },
-        { leaseMs: 6e4, chunk: { seq: chunks, items }, ...extra }
+        { cursor, chunks: chunks + (items.length && !extra.done ? 1 : 0), errors, errorCount, reused, ...offline.size && { offline: [...offline] }, total: input.files.length },
+        { leaseMs: 6e4, chunk: { seq: chunks, items }, advanced: true, ...extra }
       );
       if (ok && items.length && !extra.done) {
         chunks++;
@@ -47545,10 +47600,12 @@ async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, { batchS
            AND CAST(json_extract(evidence,'$.albumId') AS TEXT)=?`
       ).all(instance.id, album).map((row3) => [JSON.stringify([row3.core_id, row3.file_id]), JSON.parse(row3.evidence)])
     );
-    const skip = (file, error, prior) => {
+    const skip = async (file, error, prior) => {
       errorCount++;
       if (errors.length < 50) errors.push({ path: file.path, error: String(error?.message ?? error).slice(0, 200) });
-      if (prior && error?.code !== "ENOENT")
+      const gone = await isGone(file, error);
+      if (!gone && error?.syscall) offline.add(file.coreId);
+      if (prior && !gone)
         collected.push({
           ...file,
           observedRealPath: prior.observedRealPath,
@@ -47570,12 +47627,12 @@ async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, { batchS
         const file = input.files[cursor];
         const prior = previous.get(JSON.stringify([file.coreId, file.fileId]));
         try {
-          const evidence = withManualWork(await scanFile(file, roots, prior, withoutFills), manual[file.path]);
+          const evidence = withManualWork(await scanFile(file, roots, prior, withoutFills), manual ? manual[file.path] : keptManualWork(prior?.hints));
           if (evidence[REUSED]) reused++;
           collected.push(evidence);
         } catch (error) {
-          if (error.code === OUTSIDE && roots.unknown) throw new Error("Read-only folders unknown (Aurral's API didn't answer); the album is scanned again later");
-          skip(file, error, prior);
+          if (error.code === OUTSIDE && roots.unknown) throw new Error("Read-only folders unknown (Aurral's API didn't answer, or one is offline); the album is scanned again later");
+          await skip(file, error, prior);
         }
         await new Promise((resolve) => setImmediate(resolve));
       }
@@ -47587,7 +47644,7 @@ async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, { batchS
       }
     }
     const done = cursor === input.files.length;
-    const committed = save3({ done, commit: done ? () => commitAlbum(catalogue, job, instance, collected) : void 0 });
+    const committed = save3({ done, commit: done ? () => commitAlbum(catalogue, job, instance, collected, offline) : void 0 });
     if (committed && !done) jobs.yield(job);
   } catch (error) {
     jobs.fail(job, error.message);
@@ -47606,7 +47663,7 @@ function releaseManualChanges(catalogue, album, collected) {
     }
   }
 }
-function commitAlbum(catalogue, job, instance, collected) {
+function commitAlbum(catalogue, job, instance, collected, offline) {
   const db = catalogue.db;
   const input = job.input;
   const album = String(input.albumId);
@@ -47638,7 +47695,13 @@ function commitAlbum(catalogue, job, instance, collected) {
     db.prepare(
       `INSERT INTO album_source(album_id,files,signature,scanned_at) VALUES (?,?,?,?)
        ON CONFLICT(album_id) DO UPDATE SET files=excluded.files,signature=excluded.signature,scanned_at=excluded.scanned_at`
-    ).run(album, JSON.stringify(input.files.map(({ coreId, path: file, size }) => ({ coreId, path: file, ...size != null && { size } }))), input.signature, Date.now());
+    ).run(
+      album,
+      JSON.stringify(offline.size ? input.files.map((file) => ({ ...file, ...offline.has(file.coreId) && { offline: true } })) : input.files.map(({ coreId, path: file, size }) => ({ coreId, path: file, ...size != null && { size } }))),
+      // Without one, the album is scanned again as soon as anyone asks.
+      offline.size ? null : input.signature,
+      Date.now()
+    );
   for (const old of db.prepare(`SELECT id FROM model_job WHERE type=? AND id!=? AND state IN ('done','cancelled','failed') AND json_extract(input,'$.albumId')=?`).all(ALBUM_SCAN, job.id, album)) {
     db.prepare("DELETE FROM model_job WHERE key=?").run(ModelJobs.chunkKey(old.id));
     db.prepare("DELETE FROM model_job WHERE id=?").run(old.id);
@@ -47979,7 +48042,7 @@ async function readCatalogue(ctx, read) {
   }
 }
 async function suggestWorks(ctx, { tracks, query }) {
-  const manual = await readManualWorks(ctx);
+  const manual = await readManualWorks(ctx).catch(() => ({}));
   const clear = (tracks || []).some((track) => track.path && manual[track.path]) ? [CLEAR] : [];
   if (MBID2.test(query || "")) return [query.trim(), ...clear];
   const words6 = plain3(query).split(" ").filter(Boolean);
@@ -49894,8 +49957,10 @@ async function runIntroductions(ctx, catalogue, jobs, job, deadline, interrupt, 
       progress.asked++;
       if (opening) progress.found++;
     };
+    let asked = progress.asked;
     const paused = async () => {
-      jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+      jobs.checkpoint(job, progress, { leaseMs: 6e4, advanced: progress.asked > asked });
+      asked = progress.asked;
       if (Date.now() < deadline && !await interrupt()) return false;
       jobs.yield(job);
       return true;
@@ -49916,8 +49981,9 @@ async function runIntroductions(ctx, catalogue, jobs, job, deadline, interrupt, 
         let { mbid } = work;
         if (ARRANGEMENT.test(work.title)) mbid = null;
         else if (!mbid) {
-          const { entry } = await entryFor(ctx, catalogue, work.id);
-          if (!entry && ctx.mb?.lastResult === "failed") {
+          const { value, whole: whole2 } = await answered(ctx.mb, () => entryFor(ctx, catalogue, work.id));
+          const { entry } = value;
+          if (!whole2 || !entry && ctx.mb?.lastResult === "failed") {
             if (down = failed("MusicBrainz didn't answer")) break;
             continue;
           }
@@ -51202,7 +51268,7 @@ async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 2e4 } =
       });
       progress.offset += list3.length;
       if (list3.length < PAGE) progress.phase = "albums";
-      if (!jobs.checkpoint(job, progress, { leaseMs: 6e4 })) return;
+      if (!jobs.checkpoint(job, progress, { leaseMs: 6e4, advanced: true })) return;
     }
     while (progress.phase === "albums" && progress.cursor < progress.artists.length) {
       if (Date.now() >= sliceEnd) {
@@ -51234,7 +51300,7 @@ async function runCrawl(ctx, catalogue, jobs, job, deadline, { sliceMs = 2e4 } =
          stats=excluded.stats,albums=excluded.albums,listed_at=excluded.listed_at,crawled_at=excluded.crawled_at`
       ).run(artistId, artistStats, JSON.stringify(ids), startedAt, startedAt);
       progress.cursor++;
-      if (!jobs.checkpoint(job, progress, { leaseMs: 6e4 })) return;
+      if (!jobs.checkpoint(job, progress, { leaseMs: 6e4, advanced: true })) return;
     }
     transaction(db, () => {
       db.prepare("DELETE FROM crawl_artist WHERE crawled_at<?").run(startedAt);
@@ -51285,6 +51351,24 @@ async function runAlbumList(ctx, catalogue, jobs, job, deadline) {
     else if (error.waitMs) jobs.postpone(job, error.waitMs);
     else jobs.fail(job, error.message);
   }
+}
+
+// src/state-check.js
+var RECORDS = [
+  { stops: "Tagging and undoing tags", read: (ctx) => Ledger.open(originalsFile(ctx)) },
+  { stops: "Tagging and filling in tags", read: (ctx) => Ledger.open(fillsFile(ctx)) },
+  { stops: "Tagging", read: readLeftAlone },
+  { stops: "Set classical work\u2026", read: readManualWorks }
+];
+async function unreadableRecords(ctx) {
+  const found = [];
+  for (const { stops, read } of RECORDS)
+    try {
+      await read(ctx);
+    } catch (error) {
+      found.push(`${error.message} ${stops} waits until then.`);
+    }
+  return found;
 }
 
 // src/model/admin-page.js
@@ -51469,6 +51553,8 @@ function buildAdminPage(data, { actions = /* @__PURE__ */ new Set() } = {}) {
     ...types.filter((type) => sum(failed, type)).map((type) => ({ label: JOBS[type] || type, value: `${sum(failed, type)} failed` }))
   ].filter(Boolean);
   const sections = [{ type: "text", id: "catalogue", title: "Catalogue", items: facts }];
+  if (data.unreadable?.length)
+    sections.unshift({ type: "text", id: "unreadable", title: "Records that can't be read", body: fit3(data.unreadable.join("\n\n"), 4e3) });
   if (data.filled?.tracks)
     sections.push({
       type: "links",
@@ -51619,7 +51705,8 @@ async function adminPage(input, { declared = [] } = {}) {
   } finally {
     c.close();
   }
-  data.filled = await fillTotals(input);
+  data.unreadable = await unreadableRecords(input);
+  data.filled = await fillTotals(input).catch(() => null);
   return buildAdminPage(data, { actions: pageActions(input, declared) });
 }
 async function scanAlbums(input, albumIds, { lookUp: lookUp3 = false } = {}) {
@@ -51797,7 +51884,7 @@ async function runComposerDates(ctx, catalogue, jobs, job, deadline, interrupt) 
         progress.unanswered++;
         if (++failures >= 3) break;
       }
-      jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+      jobs.checkpoint(job, progress, { leaseMs: 6e4, advanced: !failures });
     }
     for (const { composer, mbid } of failures >= 3 ? [] : undatedComposers(catalogue)) {
       if (Date.now() >= deadline || await interrupt()) {
@@ -51805,9 +51892,13 @@ async function runComposerDates(ctx, catalogue, jobs, job, deadline, interrupt) 
         jobs.yield(job);
         return;
       }
-      const artist = await ctx.resolver.getArtist(mbid);
-      if (artist || ctx.mb.lastResult === "missing") {
-        const person = artist && await ctx.resolver.person?.(artist);
+      const { value, whole: whole2 } = await answered(ctx.mb, async () => {
+        const artist2 = await ctx.resolver.getArtist(mbid);
+        const missing2 = !artist2 && ctx.mb.lastResult === "missing";
+        return { artist: artist2, missing: missing2, person: artist2 && await ctx.resolver.person?.(artist2) };
+      });
+      const { artist, missing, person } = value;
+      if (whole2 && (artist || missing)) {
         if (person?.name) latinName(catalogue, composer, person.name);
         save3.run(JSON.stringify({ checked: `${DATES_VERSION}:${mbid}`, ...lifeOf(artist) }), composer);
         progress.asked++;
@@ -51817,7 +51908,7 @@ async function runComposerDates(ctx, catalogue, jobs, job, deadline, interrupt) 
         ctx.log(`Composer dates skipped: MusicBrainz didn't answer for artist ${mbid}`);
         if (++failures >= 3) break;
       }
-      jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+      jobs.checkpoint(job, progress, { leaseMs: 6e4, advanced: !failures });
     }
     jobs.checkpoint(job, progress.unanswered ? { ...progress, stopped: `${progress.unanswered} unanswered` } : progress, { done: true, leaseMs: 6e4 });
   } catch (error) {
@@ -52625,6 +52716,7 @@ async function englishWorkTitles(ctx, catalogue, albumId, { after = "", step }) 
     if (!current2 || current2.source !== "derived") continue;
     try {
       const data = await ctx.mb.get("work", mbid, "aliases+artist-rels+work-rels");
+      if (!data && ctx.mb.lastResult === "failed") continue;
       const english = stillArranged(catalogue, work, JSON.parse(current2.value), data && ClassicalResolver.bestEnglishAlias(data.aliases)?.name || headingFor(catalogue, work, albumId, JSON.parse(current2.value)));
       if (english && english !== JSON.parse(current2.value)) metadata.derived(work, "title", english);
     } catch (error) {
@@ -52717,68 +52809,71 @@ function retireVersion(catalogue, work, entry, original, kind = null) {
   catalogue.audit("work.original_version", work, { from: entry, to: original || null }, "model-english");
   if (held2 && held2 !== work) mergeIntoOriginal(catalogue, held2, work, "model-english", { addMissing: kind === "translation" });
 }
+async function nameInEnglish(ctx, catalogue, work, metadata, progress) {
+  const current2 = catalogue.db.prepare("SELECT a.value,a.source FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id JOIN metadata_target m ON m.id=f.target_id WHERE m.entity_id=? AND f.field='title'").get(work);
+  const title = current2?.source === "derived" ? JSON.parse(current2.value) : null;
+  if (typeof title !== "string") return;
+  const { entry, verified } = await englishEntryFor(ctx, catalogue, work);
+  if (!entry && ctx.mb.lastResult === "failed") throw new Error("MusicBrainz didn't answer for its entry");
+  const version2 = verified && originalVersion(entry);
+  if (version2) {
+    retireVersion(catalogue, work, entry.id, version2.id, version2.kind);
+    progress.retired = (progress.retired || 0) + 1;
+  }
+  const piece = verified && !version2 && !hasMovements(catalogue, work) ? pieceTitle2(entry, title) : null;
+  const english = stillArranged(
+    catalogue,
+    work,
+    title,
+    piece || !version2 && (entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name || entry && headingFor(catalogue, work, null, title))
+  );
+  const same5 = verified || catalogueSubject(title) && [entry?.title, english].some((name) => catalogueSubject(name || "") === catalogueSubject(title));
+  if (english && same5 && english !== title) {
+    metadata.derived(work, "title", english);
+    progress.renamed++;
+  }
+  if (entry && same5) {
+    const form = formOf("", entry.type);
+    if (form && !formOf(english || title) && typeof resolvedName(catalogue, work, "form") !== "string") metadata.derived(work, "form", entry.type);
+    progress.composers = (progress.composers || 0) + identifyComposers(catalogue, work, entry, "model-english");
+  }
+  const above = entry && !version2 && (verified || same5) && (entry.relations || []).find((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id);
+  const hasParts = (entry?.relations || []).some((rel) => rel.type === "parts" && rel.direction === "forward");
+  if (above && hasParts && (isCollectionLike(above.work.title || "") || namesCatalogueRange(above.work.title || ""))) {
+    const filed = catalogue.db.prepare("SELECT 1 FROM relation WHERE kind='collection_member' AND target_id=?").get(work);
+    if (!filed) {
+      const book = await ctx.mb.get("work", above.work.id, "aliases+artist-rels+work-rels");
+      if (book) {
+        joinCollection(catalogue, metadata, work, { id: book.id, title: collectionTitle(englishTitle(book)) }, "model-english");
+        progress.filed = (progress.filed || 0) + 1;
+      }
+    }
+  }
+}
 async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
   try {
-    const works = catalogue.db.prepare(`${UNCHECKED_WORKS} ORDER BY e.id`).all(ENGLISH_VERSION).map((row3) => row3.id);
+    const progress = { cursor: 0, renamed: 0, after: "", ...job.progress };
+    const works = catalogue.db.prepare(`${UNCHECKED_WORKS} AND e.id>? ORDER BY e.id`).all(ENGLISH_VERSION, progress.after).map((row3) => row3.id);
+    progress.total = progress.cursor + works.length;
     const checked = catalogue.db.prepare("UPDATE entity SET data=json_set(data,'$.englishChecked',?) WHERE id=?");
-    const progress = { cursor: 0, renamed: 0, total: works.length, ...job.progress };
     const metadata = new Metadata(catalogue);
-    while (progress.cursor < works.length) {
+    for (const work of works) {
+      if (ctx.mb.disabled) break;
       if (Date.now() >= deadline || await interrupt()) {
         jobs.checkpoint(job, progress, { leaseMs: 6e4 });
         jobs.yield(job);
         return;
       }
-      const work = works[progress.cursor];
-      let answered2 = true;
+      let whole2 = false;
       try {
-        const current2 = catalogue.db.prepare("SELECT a.value,a.source FROM field_resolution f JOIN assertion a ON a.id=f.assertion_id JOIN metadata_target m ON m.id=f.target_id WHERE m.entity_id=? AND f.field='title'").get(work);
-        const title = current2?.source === "derived" ? JSON.parse(current2.value) : null;
-        if (typeof title === "string") {
-          const { entry, verified } = await englishEntryFor(ctx, catalogue, work);
-          if (!entry && ctx.mb.lastResult === "failed") answered2 = false;
-          const version2 = verified && originalVersion(entry);
-          if (version2) {
-            retireVersion(catalogue, work, entry.id, version2.id, version2.kind);
-            progress.retired = (progress.retired || 0) + 1;
-          }
-          const piece = verified && !version2 && !hasMovements(catalogue, work) ? pieceTitle2(entry, title) : null;
-          const english = stillArranged(
-            catalogue,
-            work,
-            title,
-            piece || !version2 && (entry && ClassicalResolver.bestEnglishAlias(entry.aliases)?.name || entry && headingFor(catalogue, work, null, title))
-          );
-          const same5 = verified || catalogueSubject(title) && [entry?.title, english].some((name) => catalogueSubject(name || "") === catalogueSubject(title));
-          if (english && same5 && english !== title) {
-            metadata.derived(work, "title", english);
-            progress.renamed++;
-          }
-          if (entry && same5) {
-            const form = formOf("", entry.type);
-            if (form && !formOf(english || title) && typeof resolvedName(catalogue, work, "form") !== "string") metadata.derived(work, "form", entry.type);
-            progress.composers = (progress.composers || 0) + identifyComposers(catalogue, work, entry, "model-english");
-          }
-          const above = entry && !version2 && (verified || same5) && (entry.relations || []).find((rel) => rel.type === "parts" && rel.direction === "backward" && rel.work?.id);
-          const hasParts = (entry?.relations || []).some((rel) => rel.type === "parts" && rel.direction === "forward");
-          if (above && hasParts && (isCollectionLike(above.work.title || "") || namesCatalogueRange(above.work.title || ""))) {
-            const filed = catalogue.db.prepare("SELECT 1 FROM relation WHERE kind='collection_member' AND target_id=?").get(work);
-            if (!filed) {
-              const book = await ctx.mb.get("work", above.work.id, "aliases+artist-rels+work-rels");
-              if (book) {
-                joinCollection(catalogue, metadata, work, { id: book.id, title: collectionTitle(englishTitle(book)) }, "model-english");
-                progress.filed = (progress.filed || 0) + 1;
-              }
-            }
-          }
-        }
+        ({ whole: whole2 } = await answered(ctx.mb, () => nameInEnglish(ctx, catalogue, work, metadata, progress)));
       } catch (error) {
-        answered2 = false;
         ctx.log(`English work name skipped: ${error.message}`);
       }
-      if (answered2) checked.run(ENGLISH_VERSION, work);
+      if (whole2) checked.run(ENGLISH_VERSION, work);
       progress.cursor++;
-      jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+      progress.after = work;
+      jobs.checkpoint(job, progress, { leaseMs: 6e4, advanced: true });
     }
     if (progress.retired) mergeDuplicateAutoWorks(catalogue, { actor: "model-english" });
     jobs.checkpoint(job, progress, { done: true, leaseMs: 6e4 });
@@ -52788,6 +52883,8 @@ async function runEnglishNames(ctx, catalogue, jobs, job, deadline, interrupt) {
   }
 }
 var MATCH_LEASE_MS = 10 * 6e4;
+var MB_WAIT_MS = 15 * 6e4;
+var MAX_WAITS = 8;
 async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt) {
   try {
     const { albumId } = job.input;
@@ -52811,17 +52908,24 @@ async function runIdentification(ctx, catalogue, jobs, job, deadline, interrupt)
         streak = [];
       } catch (error) {
         streak.push(row3.id);
-        if (streak.length >= 3) {
-          progress.cursor -= streak.length - 1;
-          progress.failed = progress.failed.filter((id) => !streak.includes(id));
-          jobs.checkpoint(job, progress, { leaseMs: 6e4 });
-          throw new Error(`MusicBrainz unavailable: ${error.message}`);
+        const down = Boolean(ctx.mb?.disabled);
+        if (down || streak.length >= 3) {
+          if (down || (progress.waits ?? 0) < MAX_WAITS) {
+            progress.cursor -= streak.length - 1;
+            progress.failed = progress.failed.filter((id) => !streak.includes(id));
+            if (!down) progress.waits = (progress.waits ?? 0) + 1;
+            jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+            jobs.postpone(job, MB_WAIT_MS);
+            ctx.log(`Classical identification of album ${albumId} waits: ${error.message}`);
+            return;
+          }
+          streak = [];
         }
         progress.failed.push(row3.id);
         ctx.log(`Classical work identification of one track failed: ${error.message}`);
       }
       progress.cursor++;
-      jobs.checkpoint(job, progress, { leaseMs: 6e4 });
+      jobs.checkpoint(job, progress, { leaseMs: 6e4, advanced: true });
     }
     if (!progress.done && progress.cursor < rows.length) {
       jobs.yield(job);
@@ -52907,6 +53011,10 @@ async function runModelJobs(ctx, { budgetMs = 5e3, minPriority = null, crawl = t
   let index = english;
   try {
     await verifyDaily(ctx, catalogue);
+    if (crawl && minPriority == null) {
+      queueUnanswered(catalogue);
+      await queueBackOnline(catalogue);
+    }
     for (; ; ) {
       if (Date.now() >= deadline) return;
       await ingestRequests(ctx, catalogue);
@@ -52955,6 +53063,11 @@ async function arrangedWork(mb, work, inc) {
   return await mb.get("work", originals[0].work.id, inc) || work;
 }
 async function identifyTrack(ctx, hints) {
+  const { value, whole: whole2 } = await answered(ctx.mb, () => identify(ctx, hints));
+  if (!whole2) throw new Error(`MusicBrainz didn't answer for all of ${hints.workId ? `work ${hints.workId}` : `recording ${hints.recordingMbid}`}`);
+  return value;
+}
+async function identify(ctx, hints) {
   let workId = hints.workId;
   let composers = hints.composer || [];
   if (!workId && hints.recordingMbid) {
@@ -53152,6 +53265,8 @@ var index_default = {
   async test(input) {
     const ctx = makeContext(input);
     if (ctx.settingsProblem) throw new Error(`${ctx.settingsProblem} Downloads still work; tagging waits until it's fixed.`);
+    const unreadable = await unreadableRecords(ctx);
+    if (unreadable.length) throw new Error(unreadable.join(" ").slice(0, 500));
     const parts = [];
     const host = new URL(mbBaseUrl(ctx.settings)).host;
     const reached = await ctx.mb.ping();

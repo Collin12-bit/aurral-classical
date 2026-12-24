@@ -8,6 +8,7 @@ import { tempFolders, emptyMusicBrainz } from "./helpers.js";
 import { tagAlbum, fifth } from "./library-album.js";
 import plugin, { waitForModel } from "../src/index.js";
 import { PAGE_ACTIONS } from "../src/page-actions.js";
+import { pageProblems } from "./page-schema.js";
 import { LIMITS, workPageKey } from "../src/model/work-pages.js";
 import { buildAdminPage } from "../src/model/admin-page.js";
 
@@ -53,6 +54,17 @@ test("only an admin sees the admin page, and only with the catalogue made", asyn
   t.after(() => fs.rm(empty.root, { recursive: true, force: true }));
   assert.equal(await plugin.page({ ...page(), dataFolder: empty.dataFolder }), null);
   assert.ok(folders);
+});
+
+test("a record of the plugin's own that can't be read is said on the admin page and by Test", async (t) => {
+  const { page, base, folders } = await setup(t);
+  await fs.writeFile(path.join(folders.dataFolder, "originals.json"), '{"/music/old.flac":');
+  await fs.writeFile(path.join(folders.dataFolder, "fills.json"), "");
+  const answer = await plugin.page(page());
+  assert.deepEqual(pageProblems(answer), []);
+  const { body } = answer.sections[0];
+  assert.match(body, /^originals\.json in the plugin's data folder is damaged\. Put back .* Tagging and undoing tags waits until then\.\n\nfills\.json /);
+  await assert.rejects(plugin.test({ ...base, user: ADMIN }), /originals\.json in the plugin's data folder is damaged/);
 });
 
 test("the album menu opens the admin page, for admins on an Aurral with pages", async (t) => {

@@ -206,6 +206,10 @@ is No. 19bis) takes the piece's own name.
 Admins also get **Rescan classical works** in the album menu: it reads the album's files
 again now and looks its unplaced classical tracks up on MusicBrainz.
 
+An album stays as last read while the disk or share it's on is away, and is read again
+once it's back. Lookups wait while MusicBrainz doesn't answer; a track it answered only
+in part is asked about again some hours later.
+
 **By work** takes a track as classical from its own tags: a classical genre (in any
 language: Clásica, Klassik, Classique), a catalogue number, a numbered movement, a form
 or a credited composer. A soundtrack, pop or jazz genre counts against it, unless the
@@ -534,6 +538,8 @@ look at, and override, only if you want to.
 - **Catalogue**: albums read, classical albums (and those only partly classical),
   works, recordings, performers, when an album was last read, and what the
   background worker still has to do or failed to.
+- **Records that can't be read**: shown only when one of the plugin's own files is
+  damaged ([Data folder](#data-folder)).
 - **Filled-in tags**: how many the plugin [filled in](#filling-in-tags), with **Undo all**.
 - **Tracks the rules couldn't decide**: albums with tracks left out of the classical
   views, with **All classical** and **Not classical** for the whole album.
@@ -612,9 +618,15 @@ without it the download stops, or the file goes to Aurral untagged.
 
 The plugin keeps its queue, the files it has processed, the original tags of files it
 changed, the tags it filled in, recent searches and a MusicBrainz cache in its Aurral
-data folder. The
-By work catalogue is `model/classical.sqlite` there; deleting the `model` folder
-makes the plugin read the Library again from the start.
+data folder. The By work catalogue is `model/classical.sqlite` there; deleting the
+`model` folder makes the plugin read the Library again from the start.
+
+If a file nothing else could make again is damaged (`originals.json`, `fills.json`,
+`excluded.json`, `fill-excluded.json`, `model/manual-works.json`), the plugin leaves it
+as it is, keeps a copy ending in `.damaged`, and stops whatever would write over it.
+**Test** in the plugin's settings and the admin page say which one: put back a copy
+from a backup, or delete it to start it again. The first two have a `.log` file beside
+them with the latest changes, which belongs with them in a backup.
 
 ## Problems and ideas
 

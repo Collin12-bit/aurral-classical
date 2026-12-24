@@ -16,6 +16,7 @@
 // Asked in the background once nothing else waits, like composers' dates
 // (composer-dates.js), and kept on the work with the title and ID it was
 // asked for. Text an editor wrote as the work's description comes first.
+import { answered } from "../mb.js";
 import { ModelJobs } from "./jobs.js";
 import { ARRANGEMENT, catalogueSubject, spellingsAgree } from "./auto-match.js";
 import { OWNED_WORKS } from "./composers.js";
@@ -130,8 +131,10 @@ export async function runIntroductions(ctx, catalogue, jobs, job, deadline, inte
     };
     // Works already answered have left the list, so a run that was stopped
     // goes on from here; what MusicBrainz said meanwhile is in its cache.
+    let asked = progress.asked;
     const paused = async () => {
-      jobs.checkpoint(job, progress, { leaseMs: 60_000 });
+      jobs.checkpoint(job, progress, { leaseMs: 60_000, advanced: progress.asked > asked });
+      asked = progress.asked;
       if (Date.now() < deadline && !(await interrupt())) return false;
       jobs.yield(job);
       return true;
@@ -152,8 +155,9 @@ export async function runIntroductions(ctx, catalogue, jobs, job, deadline, inte
         let { mbid } = work;
         if (ARRANGEMENT.test(work.title)) mbid = null;
         else if (!mbid) {
-          const { entry } = await entryFor(ctx, catalogue, work.id);
-          if (!entry && ctx.mb?.lastResult === "failed") {
+          const { value, whole } = await answered(ctx.mb, () => entryFor(ctx, catalogue, work.id));
+          const { entry } = value;
+          if (!whole || (!entry && ctx.mb?.lastResult === "failed")) {
             if ((down = failed("MusicBrainz didn't answer"))) break;
             continue;
           }

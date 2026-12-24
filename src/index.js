@@ -26,6 +26,7 @@ import { hostHas, parsePageKey } from "./model/page-keys.js";
 import { PAGE_ACTIONS } from "./page-actions.js";
 import { PRIORITY, requestAlbumScan } from "./model/album-scan.js";
 import { canCrawl, requestModelSync } from "./model/crawl.js";
+import { unreadableRecords } from "./state-check.js";
 import { IDENTIFY, RULES } from "./model/identify-queue.js";
 import { albumMatchResult, runModelJobs } from "./model/runtime.js";
 import { randomUUID } from "node:crypto";
@@ -211,6 +212,8 @@ export default {
   async test(input) {
     const ctx = makeContext(input);
     if (ctx.settingsProblem) throw new Error(`${ctx.settingsProblem} Downloads still work; tagging waits until it's fixed.`);
+    const unreadable = await unreadableRecords(ctx);
+    if (unreadable.length) throw new Error(unreadable.join(" ").slice(0, 500));
     const parts = [];
     const host = new URL(mbBaseUrl(ctx.settings)).host;
     const reached = await ctx.mb.ping();

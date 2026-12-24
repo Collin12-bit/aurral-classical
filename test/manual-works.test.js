@@ -8,6 +8,8 @@ import { tempFolders, emptyMusicBrainz } from "./helpers.js";
 import { tagAlbum } from "./library-album.js";
 import { withManualWork } from "../src/model/manual-work-store.js";
 import { CLEAR } from "../src/model/manual-works.js";
+import { PRIORITY, requestAlbumScan } from "../src/model/album-scan.js";
+import { runModelJobs } from "../src/model/runtime.js";
 import plugin, { waitForModel } from "../src/index.js";
 
 const manifest = JSON.parse(await fs.readFile(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -79,6 +81,21 @@ test("a work named by hand groups the tracks, survives a rescan, and clears back
   await waitForModel();
   const after = await groups();
   assert.deepEqual(after.find((group) => group.title === CONCERTO).tracks.map((track) => track.trackId), album.tracks.slice(0, 2).map((track) => track.id));
+});
+
+test("works set by hand stay while their list can't be read, and it is never written over", async (t) => {
+  const { folders, album, set, groups } = await setup(t);
+  await set(`${CONCERTO} — ${RACH}`);
+  await waitForModel();
+  const list = path.join(folders.dataFolder, "model", "manual-works.json");
+  const whole = await fs.readFile(list, "utf8");
+  await fs.writeFile(list, whole.slice(0, 40));
+  const ctx = { ...folders, settings: {}, log: () => {}, resolver: { resolve: async () => null }, mb: { get: async () => null } };
+  await requestAlbumScan(ctx, album, { priority: PRIORITY.action, force: true });
+  await runModelJobs(ctx, { budgetMs: 60_000, crawl: false });
+  assert.deepEqual((await groups()).map((group) => group.title), [CONCERTO]);
+  await assert.rejects(set("Something else"), /manual-works\.json in the plugin's data folder is damaged/);
+  assert.equal(await fs.readFile(list, "utf8"), whole.slice(0, 40));
 });
 
 test("a suggestion picked from the list is the catalogue's work, with its composer", async (t) => {

@@ -33,6 +33,34 @@ function pendingIdentification(catalogue, albumId) {
   };
 }
 
+// Albums with tracks MusicBrainz didn't answer for, looked up again some hours
+// later: their keys ran, so nothing else would. A few times, and then the job
+// stays failed, for the admin page.
+const AGAIN_AFTER_MS = 6 * 60 * 60_000;
+const TRIES = 8;
+export function queueUnanswered(catalogue, { now = Date.now() } = {}) {
+  const db = catalogue.db;
+  const stopped = db
+    .prepare(
+      `SELECT id,input FROM model_job WHERE type=? AND max(created_at,lease_until,next_run_at)<=?
+       AND (state='failed' OR (state='done' AND coalesce(json_extract(progress,'$.errors'),0)>0))`,
+    )
+    .all(IDENTIFY, now - AGAIN_AFTER_MS);
+  let queued = 0;
+  for (const { id, input } of stopped) {
+    const { albumId, tries = 0 } = JSON.parse(input);
+    transaction(db, () => {
+      const album = pendingIdentification(catalogue, albumId);
+      if (album && tries >= TRIES) return;
+      db.prepare("DELETE FROM model_job WHERE id=?").run(id);
+      if (!album || keyRan(catalogue, album.key)) return;
+      new ModelJobs(catalogue).enqueue(IDENTIFY, album.key, { albumId: album.albumId, priority: 0, tries: tries + 1 }, { maxAttempts: 5 });
+      queued++;
+    });
+  }
+  return queued;
+}
+
 const keyRan = (catalogue, key) => Boolean(catalogue.db.prepare("SELECT 1 FROM model_job WHERE key=? LIMIT 1").get(key));
 
 // After an album's scan: queues its lookup when it has tracks to look up

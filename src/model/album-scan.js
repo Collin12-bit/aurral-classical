@@ -12,7 +12,7 @@ import { ModelJobs } from "./jobs.js";
 import { reconcileAlbum, classify, liftAlbumMajority } from "./reconcile.js";
 import { autoMatchTaggedWorks } from "./auto-match.js";
 import { IDENTIFY, queueAlbumIdentification } from "./identify-queue.js";
-import { readManualWorks, withManualWork } from "./manual-work-store.js";
+import { keptManualWork, readManualWorks, withManualWork } from "./manual-work-store.js";
 
 export const modelFolder = (ctx) => path.join(ctx.dataFolder, "model");
 export const ALBUM_SCAN = "album_scan";
@@ -196,21 +196,44 @@ export function enqueueAlbumScan(catalogue, { albumId, files, priority = PRIORIT
   });
 }
 
+// Albums whose files a scan couldn't open, scanned again once one can be: the
+// disk or the share they are on is back. Their whole listing was kept. Not
+// sooner than an hour after the last scan, for a file that opens and still
+// can't be read.
+const BACK_ONLINE_MS = 60 * 60_000;
+export async function queueBackOnline(catalogue, { now = Date.now() } = {}) {
+  const opens = (file) => fs.access(file.readPath || file.path, fs.constants.R_OK).then(() => true, () => false);
+  let queued = 0;
+  for (const { album_id: albumId, files } of catalogue.db
+    .prepare(`SELECT album_id,files FROM album_source WHERE signature IS NULL AND scanned_at<=? AND files LIKE '%"offline":true%'`)
+    .all(now - BACK_ONLINE_MS)) {
+    const listing = JSON.parse(files);
+    let back = false;
+    for (const file of listing) if (file.offline && (back = await opens(file))) break;
+    if (!back) continue;
+    if (enqueueAlbumScan(catalogue, { albumId, files: listing.map(({ offline, ...entry }) => entry) })) queued++;
+  }
+  return queued;
+}
+
 // The folders a scanned file may be in: the Library folder and Aurral's
 // read-only folders (Settings > Library), each as its real path. A file
 // anywhere else is never opened.
 export async function scanRoots(ctx) {
   const roots = [];
+  let missing = false;
   const add = async (folder) => {
     const real = await fs.realpath(folder).catch(() => null);
-    if (real && !roots.includes(real)) roots.push(real);
+    if (!real) missing = true;
+    else if (!roots.includes(real)) roots.push(real);
   };
   if (ctx.libraryFolder) await add(ctx.libraryFolder);
   const readOnly = await readOnlyFolders(ctx);
   for (const folder of readOnly || []) await add(folder);
-  // Aurral didn't say which folders are read-only: a file outside the
-  // Library folder may be in one, so it is tried again later, not refused.
-  if (readOnly === null) roots.unknown = true;
+  // Aurral didn't say which folders are read-only, or one isn't there now (a
+  // disk or a share that is offline): a file outside the others may be in
+  // it, so it is tried again later, not refused.
+  if (readOnly === null || missing) roots.unknown = true;
   return roots;
 }
 // Aurral's read-only folders: [] without API access, null when it didn't answer.
@@ -233,6 +256,16 @@ const inside = (root, real) => {
   const relative = path.relative(root, real);
   return Boolean(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 };
+
+// Whether a file that couldn't be opened is really gone: its folder is there,
+// with other files in it. Otherwise the folder may be offline (a disk not
+// mounted, a share not connected), which leaves no folder or an empty one, and
+// the file is as it was until Aurral says otherwise.
+async function isGone(file, error) {
+  if (error?.code !== "ENOENT") return false;
+  const names = await fs.readdir(path.dirname(file.readPath || file.path)).catch(() => []);
+  return names.length > 0;
+}
 
 const emptyTags = () => ({
   title: "",
@@ -364,7 +397,10 @@ export async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, {
     const album = String(input.albumId);
     const instance = catalogueInstance(catalogue);
     // Works set by hand for these files (Set classical work…).
-    const manual = await readManualWorks(ctx);
+    const manual = await readManualWorks(ctx).catch((error) => {
+      ctx.log?.(`Works set by hand stay as last read: ${error.message}`);
+      return null;
+    });
     const withoutFills = ownFills(ctx);
     let cursor = job.progress.cursor || 0;
     let chunks = job.progress.chunks || 0;
@@ -373,12 +409,14 @@ export async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, {
     const errors = job.progress.errors || [];
     let errorCount = job.progress.errorCount || 0;
     let reused = job.progress.reused || 0;
+    // Files that may only be offline, by Aurral's track id.
+    const offline = new Set(job.progress.offline || []);
     const save = (extra = {}) => {
       const items = collected.slice(saved);
       const ok = jobs.checkpoint(
         job,
-        { cursor, chunks: chunks + (items.length && !extra.done ? 1 : 0), errors, errorCount, reused, total: input.files.length },
-        { leaseMs: 60_000, chunk: { seq: chunks, items }, ...extra },
+        { cursor, chunks: chunks + (items.length && !extra.done ? 1 : 0), errors, errorCount, reused, ...(offline.size && { offline: [...offline] }), total: input.files.length },
+        { leaseMs: 60_000, chunk: { seq: chunks, items }, advanced: true, ...extra },
       );
       if (ok && items.length && !extra.done) {
         chunks++;
@@ -397,10 +435,12 @@ export async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, {
         .all(instance.id, album)
         .map((row) => [JSON.stringify([row.core_id, row.file_id]), JSON.parse(row.evidence)]),
     );
-    const skip = (file, error, prior) => {
+    const skip = async (file, error, prior) => {
       errorCount++;
       if (errors.length < 50) errors.push({ path: file.path, error: String(error?.message ?? error).slice(0, 200) });
-      if (prior && error?.code !== "ENOENT")
+      const gone = await isGone(file, error);
+      if (!gone && error?.syscall) offline.add(file.coreId);
+      if (prior && !gone)
         collected.push({
           ...file,
           observedRealPath: prior.observedRealPath,
@@ -422,12 +462,12 @@ export async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, {
         const file = input.files[cursor];
         const prior = previous.get(JSON.stringify([file.coreId, file.fileId]));
         try {
-          const evidence = withManualWork(await scanFile(file, roots, prior, withoutFills), manual[file.path]);
+          const evidence = withManualWork(await scanFile(file, roots, prior, withoutFills), manual ? manual[file.path] : keptManualWork(prior?.hints));
           if (evidence[REUSED]) reused++;
           collected.push(evidence);
         } catch (error) {
-          if (error.code === OUTSIDE && roots.unknown) throw new Error("Read-only folders unknown (Aurral's API didn't answer); the album is scanned again later");
-          skip(file, error, prior);
+          if (error.code === OUTSIDE && roots.unknown) throw new Error("Read-only folders unknown (Aurral's API didn't answer, or one is offline); the album is scanned again later");
+          await skip(file, error, prior);
         }
         // Tag reading is synchronous; let other work on this thread run
         // between files.
@@ -442,7 +482,7 @@ export async function runAlbumScan(ctx, catalogue, jobs, job, deadline, roots, {
       }
     }
     const done = cursor === input.files.length;
-    const committed = save({ done, commit: done ? () => commitAlbum(catalogue, job, instance, collected) : undefined });
+    const committed = save({ done, commit: done ? () => commitAlbum(catalogue, job, instance, collected, offline) : undefined });
     if (committed && !done) jobs.yield(job);
   } catch (error) {
     jobs.fail(job, error.message);
@@ -466,7 +506,7 @@ function releaseManualChanges(catalogue, album, collected) {
   }
 }
 
-function commitAlbum(catalogue, job, instance, collected) {
+function commitAlbum(catalogue, job, instance, collected, offline) {
   const db = catalogue.db;
   const input = job.input;
   const album = String(input.albumId);
@@ -503,7 +543,13 @@ function commitAlbum(catalogue, job, instance, collected) {
     db.prepare(
       `INSERT INTO album_source(album_id,files,signature,scanned_at) VALUES (?,?,?,?)
        ON CONFLICT(album_id) DO UPDATE SET files=excluded.files,signature=excluded.signature,scanned_at=excluded.scanned_at`,
-    ).run(album, JSON.stringify(input.files.map(({ coreId, path: file, size }) => ({ coreId, path: file, ...(size != null && { size }) }))), input.signature, Date.now());
+    ).run(
+      album,
+      JSON.stringify(offline.size ? input.files.map((file) => ({ ...file, ...(offline.has(file.coreId) && { offline: true }) })) : input.files.map(({ coreId, path: file, size }) => ({ coreId, path: file, ...(size != null && { size }) }))),
+      // Without one, the album is scanned again as soon as anyone asks.
+      offline.size ? null : input.signature,
+      Date.now(),
+    );
   // Earlier scans of this album are only history now.
   for (const old of db
     .prepare(`SELECT id FROM model_job WHERE type=? AND id!=? AND state IN ('done','cancelled','failed') AND json_extract(input,'$.albumId')=?`)
