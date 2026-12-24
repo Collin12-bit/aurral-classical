@@ -6,7 +6,8 @@
 import { ENSEMBLE, LIST } from "./credits.js";
 import { creditParts } from "./own-credit.js";
 import { catalogueOwner } from "../works.js";
-import { mergeContributor, namesOfAll, resolvedName } from "./auto-match.js";
+import { namesOfAll, resolvedName } from "./matching/names.js";
+import { mergeContributor } from "./matching/merges.js";
 import { Metadata } from "./metadata.js";
 import { plainWords } from "../text.js";
 

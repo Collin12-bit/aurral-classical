@@ -300,7 +300,7 @@ test("identity: an artist ID paired by position is taken back, the record it mad
 });
 
 test("a name mapped to a known contributor: later albums with that spelling land on them", async (t) => {
-  const { mergeContributor } = await import("../src/model/auto-match.js");
+  const { mergeContributor } = await import("../src/model/matching/merges.js");
   const c = await catalogueWith(t, [
     { id: "first", artist: "S. Richter", titles: fifth },
     { id: "second", artist: "S. Richter", titles: fifth.map((track) => ({ ...track, title: track.title.replace("Symphony No. 5", "Symphony No.5") })) },

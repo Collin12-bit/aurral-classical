@@ -11,7 +11,13 @@ import { tempFolders } from "./helpers.js";
 import { matchAllAlbums } from "./match-all.js";
 import { artistCredits, composersOf } from "../src/model/credits.js";
 import { classificationEvidence } from "../src/model/classify-evidence.js";
-import { recordTaggedLeaves, splitTitle, stripWorkPrefix, autoMatchTaggedWorks, withoutComposer, mapToMovements, movementParts, sectionTitles, catalogueSubject, workKey, mergeWork, mergeDuplicateAutoWorks, provablyDifferent, numberedPart, resolvedName, movementTitle, besideTheirOriginals } from "../src/model/auto-match.js";
+import { splitTitle, stripWorkPrefix, withoutComposer, movementParts, catalogueSubject, workKey, provablyDifferent, movementTitle } from "../src/model/matching/titles.js";
+import { resolvedName } from "../src/model/matching/names.js";
+import { mapToMovements, sectionTitles, numberedPart } from "../src/model/matching/movements.js";
+import { recordTaggedLeaves } from "../src/model/matching/filing.js";
+import { mergeWork, mergeDuplicateAutoWorks } from "../src/model/matching/merges.js";
+import { besideTheirOriginals } from "../src/model/matching/tidy.js";
+import { autoMatchTaggedWorks } from "../src/model/auto-match.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, reconcileAlbum, classify } from "../src/model/reconcile.js";
@@ -1784,7 +1790,7 @@ test("L9: a Hoboken number's colon stays in the work, and titles already cut at 
   assert.equal(made.length, 1);
   assert.deepEqual(workMovementTitles(c, made[0].id), ["I. Allegro", "II. Adagio", "III. Finale. Presto"]);
   // A title stored before the fix is repaired; an admin's own title is not.
-  const { repairMovementTitles } = await import("../src/model/auto-match.js");
+  const { repairMovementTitles } = await import("../src/model/matching/tidy.js");
   const [first, second] = workMovementTitles(c, made[0].id, true);
   const m = new Metadata(c);
   m.derived(first, "title", "52: I. Allegro");

@@ -45,7 +45,7 @@ export function skeleton(word) {
 // Catalogue systems, by the prefixes people write. Longer prefixes first.
 // This is the reader for what is shown, searched and sorted, and for whose
 // number a title has. A work's identity reads its number its own way
-// (catalogueSubject in auto-match.js), as it is stored with the work.
+// (catalogueSubject in src/model/matching/titles.js), as it is stored with the work.
 const SYSTEMS = [
   ["bwv", "bwv"], ["buxwv", "buxwv"], ["swv", "swv"], ["hwv", "hwv"], ["fp", "fp"], ["jb", "jb"], ["cd", "cd"], ["z", "z"], ["twv", "twv"], ["wwv", "wwv"], ["rv", "rv"], ["hob", "hob"], ["wab", "wab"],
   ["woo", "woo"], ["kv", "k"], ["k", "k"], ["d", "d"], ["s", "s"], ["sz", "sz"], ["bb", "bb"], ["trv", "trv"],

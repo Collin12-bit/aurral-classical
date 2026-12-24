@@ -1,7 +1,7 @@
 // Who plays and conducts the recordings in the Library. Reads only.
 import { groupRecordings, lazyValues, ownedRecordings, reissueState } from "../search/engine.js";
 import { artistFinder, byCatalogue, mbidOf } from "./composers.js";
-import { resolvedName } from "./auto-match.js";
+import { resolvedName } from "./matching/names.js";
 import { FIRST_RECORDS, NO_ARTIST, PERFORMING_ROLES } from "./contributors.js";
 import { DisplayValues } from "./presentation.js";
 

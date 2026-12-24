@@ -1,6 +1,8 @@
 import path from "node:path";
 import { transaction } from "./database.js";
-import { NUMBERED_SET, listHasGaps, looseHead, namesWhole, numberedPiece, movementTitle, partOf, splitTitle, withoutComposer } from "./auto-match.js";
+import { NUMBERED_SET, numberedPiece, movementTitle, splitTitle, withoutComposer } from "./matching/titles.js";
+import { listHasGaps, namesWhole, partOf } from "./matching/movements.js";
+import { looseHead } from "./matching/groups.js";
 import { catalogueNumber, foldedCatalogue } from "../works.js";
 import { composersOf } from "./credits.js";
 import { groupRecordings, ownedRecordings, reissueState } from "../search/engine.js";

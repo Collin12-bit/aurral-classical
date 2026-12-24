@@ -17,7 +17,7 @@ import { enqueueLookup, runLookup } from "./background-lookup.js";
 import { Metadata } from "./metadata.js";
 import { PERFORMING_ROLES, contributorFor, contributorIndex, contributorKey, ensembleRole as roleByName, performerNames } from "./contributors.js";
 import { ENSEMBLE } from "./credits.js";
-import { resolvedName } from "./auto-match.js";
+import { resolvedName } from "./matching/names.js";
 
 export const PERFORMERS = "performer_lookup";
 // p2: also when the recording was first released. p3: also who only wrote or

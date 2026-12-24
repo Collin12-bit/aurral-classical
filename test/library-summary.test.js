@@ -8,7 +8,7 @@ import { emptyMusicBrainz, tempFolders } from "./helpers.js";
 import { fifth, tagAlbum } from "./library-album.js";
 import { library } from "./search-library.js";
 import plugin, { waitForModel } from "../src/index.js";
-import { namesOfAll } from "../src/model/auto-match.js";
+import { namesOfAll } from "../src/model/matching/names.js";
 import { transaction } from "../src/model/database.js";
 import { ensureSummary, librarySummary, readSummary } from "../src/model/library-summary.js";
 import { runModelJobs } from "../src/model/runtime.js";

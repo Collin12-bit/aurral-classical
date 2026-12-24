@@ -9,7 +9,7 @@ import { tempFolders, emptyMusicBrainz } from "./helpers.js";
 import { tagAlbum } from "./library-album.js";
 import plugin, { waitForModel } from "../src/index.js";
 import { openCatalogue } from "../src/model/catalogue.js";
-import { spellingsAgree } from "../src/model/auto-match.js";
+import { spellingsAgree } from "../src/model/matching/names.js";
 
 const ADMIN = { id: 1, username: "admin", role: "admin" };
 const SECOND = "Piano Concerto No. 2 in C minor, Op. 18";

@@ -39,7 +39,8 @@ rules a change must keep.
 | `src/model/album-scan.js` | Album scans: an album page's request, reading its files' tags, and reconciling, classifying and matching that one album |
 | `src/model/crawl.js` | The background crawl of Aurral's Library API (never MusicBrainz), queueing scans of albums that changed |
 | `src/model/runtime.js` | The model worker's job loop, MusicBrainz identification and English work names |
-| `src/model/` (the rest) | The classical catalogue: SQLite schema and migrations, jobs, reconcile, classification, matching works from tags, and the album presentation |
+| `src/model/auto-match.js`, `src/model/matching/` | Matching one album's tracks to works, from their tags and MusicBrainz: the pass, and its parts. Each file uses only those before it: `titles.js` (reads titles, text only), `names.js`, `movements.js`, `arrangements.js`, `groups.js` (which tracks are one work), `filing.js`, `merges.js`, `works.js` (finds or makes the work), `repairs.js`, `recordings.js`, `tidy.js` |
+| `src/model/` (the rest) | The classical catalogue: SQLite schema and migrations, jobs, reconcile, classification, and the album presentation |
 | `index.js` | **Built** from `src/` with dependencies bundled; Aurral loads this file |
 | `test/` | `node:test` suites with fake MusicBrainz, slskd and Aurral (`test/helpers.js`) |
 | `scripts/mcp.mjs`, `src/dev.js` | Optional: install a `classical-dev` build through Aurral's plugin developer tools |

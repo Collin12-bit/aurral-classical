@@ -1,7 +1,7 @@
 // What a few releases' tags say wrongly or too loosely for any rule to read,
 // by MusicBrainz recording ID, so everyone with the same release gets it and
 // no other track is touched. For one track at a time, checked by hand: what a
-// rule can read belongs in auto-match.js. `title` and `composer` stand in for
+// rule can read belongs in matching/. `title` and `composer` stand in for
 // the tags when works are matched; `movements` names where in the work's list
 // a track belongs, when the list has it; files and tags are never changed.
 const whole = (title) => ({ title, work: title });

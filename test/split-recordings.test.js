@@ -5,7 +5,9 @@ import path from "node:path";
 import { tempFolders } from "./helpers.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { reconcile, classify } from "../src/model/reconcile.js";
-import { autoMatchTaggedWorks, resolvedName, splitTitle } from "../src/model/auto-match.js";
+import { splitTitle } from "../src/model/matching/titles.js";
+import { resolvedName } from "../src/model/matching/names.js";
+import { autoMatchTaggedWorks } from "../src/model/auto-match.js";
 
 async function setup(t) {
   const folders = await tempFolders();

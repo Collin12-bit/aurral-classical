@@ -7,12 +7,10 @@ import { matchAllAlbums } from "./match-all.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { Metadata } from "../src/model/metadata.js";
 import { reconcile, classify } from "../src/model/reconcile.js";
-import {
-  autoMatchTaggedWorks,
-  mergeDuplicateAutoWorks,
-  resolvedName,
-  workKey,
-} from "../src/model/auto-match.js";
+import { workKey } from "../src/model/matching/titles.js";
+import { resolvedName } from "../src/model/matching/names.js";
+import { mergeDuplicateAutoWorks } from "../src/model/matching/merges.js";
+import { autoMatchTaggedWorks } from "../src/model/auto-match.js";
 import { workData } from "../src/model/presentation.js";
 
 async function setup(t) {

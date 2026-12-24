@@ -14,7 +14,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { PRIORITY, modelFolder, requestAlbumListing, requestScanOf } from "./album-scan.js";
 import { canCrawl } from "./crawl.js";
-import { resolvedName } from "./auto-match.js";
+import { resolvedName } from "./matching/names.js";
 import { conductorConflicts } from "./contributors.js";
 import { albumListing, readCatalogue } from "./manual-works.js";
 import { IDENTIFY, RULES } from "./identify-queue.js";

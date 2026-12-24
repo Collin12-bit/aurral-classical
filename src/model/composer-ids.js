@@ -4,7 +4,8 @@
 // that reads it for an English title gives them the ID (identifyComposers).
 // Those left are looked up once by their exact name, before their dates
 // (composer-dates.js).
-import { mergeContributor, resolvedName, spellingsAgree } from "./auto-match.js";
+import { resolvedName, spellingsAgree } from "./matching/names.js";
+import { mergeContributor } from "./matching/merges.js";
 import { OWNED_WORKS } from "./composers.js";
 import { plainWords } from "../text.js";
 

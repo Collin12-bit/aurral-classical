@@ -4,7 +4,7 @@ import { groupRecordings, lazyValues, ownedRecordings, reissueState } from "../s
 import { catalogueKeys, fold } from "../search/normalize.js";
 import { formOf, isBroad } from "./forms.js";
 import { withScoring } from "./scoring.js";
-import { bareSurname, resolvedName, spellingsAgree } from "./auto-match.js";
+import { bareSurname, resolvedName, spellingsAgree } from "./matching/names.js";
 import { DisplayValues } from "./presentation.js";
 import { fromRoman } from "../text.js";
 

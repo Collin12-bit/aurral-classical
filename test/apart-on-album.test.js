@@ -8,7 +8,9 @@ import { tempFolders } from "./helpers.js";
 import { openCatalogue } from "../src/model/catalogue.js";
 import { migrations } from "../src/model/schema.js";
 import { reconcile, classify } from "../src/model/reconcile.js";
-import { autoMatchTaggedWorks, movementParts, resolvedName } from "../src/model/auto-match.js";
+import { movementParts } from "../src/model/matching/titles.js";
+import { resolvedName } from "../src/model/matching/names.js";
+import { autoMatchTaggedWorks } from "../src/model/auto-match.js";
 
 async function setup(t) {
   const folders = await tempFolders();

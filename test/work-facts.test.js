@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { catalogueNumber } from "../src/works.js";
-import { catalogueSubject } from "../src/model/auto-match.js";
+import { catalogueSubject } from "../src/model/matching/titles.js";
 import { artistCredits } from "../src/model/credits.js";
 import { factsIn, workFacts } from "../src/model/work-facts.js";
 import { catalogueKeys } from "../src/search/normalize.js";

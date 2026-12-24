@@ -18,7 +18,8 @@
 // asked for. Text an editor wrote as the work's description comes first.
 import { answered } from "../mb.js";
 import { enqueueLookup, runLookup } from "./background-lookup.js";
-import { ARRANGEMENT, catalogueSubject, spellingsAgree } from "./auto-match.js";
+import { ARRANGEMENT, catalogueSubject } from "./matching/titles.js";
+import { spellingsAgree } from "./matching/names.js";
 import { OWNED_WORKS } from "./composers.js";
 import { fold } from "../search/normalize.js";
 

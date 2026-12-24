@@ -1,7 +1,7 @@
 // Go to work, in a track's menu: opens the page of the work the track plays.
 import { openForPage } from "./album-groups.js";
 import { modelFolder } from "./album-scan.js";
-import { resolvedName } from "./auto-match.js";
+import { resolvedName } from "./matching/names.js";
 import { readTransaction } from "./database.js";
 import { hostHas, workPageKey } from "./page-keys.js";
 import { clip } from "./presentation.js";

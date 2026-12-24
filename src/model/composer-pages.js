@@ -6,7 +6,7 @@
 // some of their works (`sections.artist`). Like the work pages, a call has
 // 5 seconds and only reads the catalogue.
 import { openForPage } from "./album-groups.js";
-import { bareSurname, spellingsAgree } from "./auto-match.js";
+import { bareSurname, spellingsAgree } from "./matching/names.js";
 import { modelFolder } from "./album-scan.js";
 import { readTransaction } from "./database.js";
 import { lifeText } from "./composer-dates.js";
