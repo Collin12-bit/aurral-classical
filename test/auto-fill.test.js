@@ -56,9 +56,16 @@ test("the Library pass fills blanks and changes no tag that has a value", async 
   assert.deepEqual(await fs.readFile(file), bytes);
 });
 
+test("a recording up to 10 seconds longer or shorter is the same one", async (t) => {
+  const { file, run } = await setup(t, { change: (_, recording) => (recording.length += 8_000) });
+  assert.match(await run(), /filled in on 1 file$/);
+  assert.notDeepEqual(readValues(file, ["conductor"]).conductor, []);
+});
+
 test("without a preview, more is left alone", async (t) => {
   for (const [reason, change, tags] of [
-    [/length and MusicBrainz's differ/, (_, recording) => (recording.length += 20_000)],
+    // The recording is 1.5 seconds longer already.
+    [/length and MusicBrainz's differ/, (_, recording) => (recording.length += 9_000)],
     [/no length/, (_, recording) => delete recording.length],
     // Nothing says it's classical: enough for an admin's own request only.
     [/skipped|evidence|classical/, (entities) => {

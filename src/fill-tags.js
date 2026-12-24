@@ -44,7 +44,7 @@ const SHARED_FIELDS = ["composer", "work", "workId"];
 const MAX_DEPTH = 3;
 // MusicBrainz gives one length for all the releases of a recording, whose
 // silence at the ends differs a little.
-const LENGTH_TOLERANCE_MS = 5_000;
+const LENGTH_TOLERANCE_MS = 10_000;
 const KEEP_MS = 7 * 86_400_000;
 const LOCK_STALE_MS = 2 * 60_000;
 const SAVE_EVERY_MS = 2_000;

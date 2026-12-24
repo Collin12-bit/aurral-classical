@@ -153,7 +153,7 @@ every 15 minutes, for files in Aurral's Library folder it hasn't checked yet. Wi
 preview to look at, it leaves more alone than the menu item does:
 
 - music that nothing on MusicBrainz shows to be classical, or whose own genres say it isn't;
-- files whose length is more than 5 seconds off the recording's on MusicBrainz, or whose
+- files whose length is more than 10 seconds off the recording's on MusicBrainz, or whose
   recording has no length there;
 - files MusicBrainz didn't fully answer for, until a later run;
 - a filled-in tag you've since cleared, and recordings you've used **Undo filled-in tags**
